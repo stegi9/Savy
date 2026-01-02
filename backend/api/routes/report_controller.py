@@ -1,0 +1,75 @@
+"""
+Controller (API Router) for spending reports.
+"""
+from fastapi import APIRouter, Depends, HTTPException, Body
+from sqlalchemy.orm import Session
+from typing import Optional
+from pydantic import BaseModel, Field
+import structlog
+
+from db.database import get_db
+from repositories.report_repository import ReportRepository
+from services.report_service import ReportService
+from schemas import SpendingReportResponse
+
+logger = structlog.get_logger()
+
+router = APIRouter(prefix="/api/v1/reports", tags=["reports"])
+
+
+class SpendingReportRequest(BaseModel):
+    """Request body for spending report."""
+    user_id: str = Field(..., description="User ID")
+    period: str = Field("monthly", description="Report period: weekly, monthly, or yearly")
+
+
+@router.post("/spending", response_model=SpendingReportResponse)
+async def get_spending_report(
+    request: SpendingReportRequest = Body(...),
+    db: Session = Depends(get_db)
+):
+    """
+    Generate a spending report for the user.
+    
+    - **user_id**: The ID of the user
+    - **period**: Report period (weekly, monthly, yearly) - defaults to monthly
+    """
+    try:
+        logger.info("get_spending_report_request", user_id=request.user_id, period=request.period)
+        
+        # Validate period
+        if request.period not in ["weekly", "monthly", "yearly"]:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid period '{request.period}'. Must be: weekly, monthly, or yearly"
+            )
+        
+        # Initialize repository and service
+        report_repository = ReportRepository(db)
+        report_service = ReportService(report_repository)
+        
+        # Generate report
+        report = report_service.generate_spending_report(
+            user_id=request.user_id,
+            period=request.period
+        )
+        
+        logger.info(
+            "get_spending_report_success",
+            user_id=request.user_id,
+            period=request.period,
+            total_spent=report['total_spent']
+        )
+        
+        return {"success": True, "data": report}
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("get_spending_report_failed", error=str(e), user_id=request.user_id)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Errore nella generazione del report: {str(e)}"
+        )
+
+

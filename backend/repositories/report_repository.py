@@ -1,0 +1,138 @@
+"""
+Repository for spending reports.
+"""
+from sqlalchemy.orm import Session
+from sqlalchemy import func
+from datetime import datetime, timedelta
+from typing import List, Dict, Any
+import structlog
+
+from models.transaction import Transaction
+from models.category import UserCategory
+
+logger = structlog.get_logger()
+
+
+class ReportRepository:
+    """Repository for generating spending reports."""
+    
+    def __init__(self, db: Session):
+        self.db = db
+    
+    def get_spending_by_category(
+        self,
+        user_id: str,
+        start_date: datetime,
+        end_date: datetime
+    ) -> List[Dict[str, Any]]:
+        """
+        Get spending grouped by category for a date range.
+        
+        Args:
+            user_id: User ID
+            start_date: Start date for report
+            end_date: End date for report
+            
+        Returns:
+            List of dicts with category_id, category_name, total_spent, budget_monthly
+        """
+        try:
+            # Query transactions grouped by category
+            results = (
+                self.db.query(
+                    Transaction.category_id,
+                    UserCategory.name.label('category_name'),
+                    UserCategory.icon,
+                    UserCategory.color,
+                    UserCategory.budget_monthly,
+                    func.sum(Transaction.amount).label('total_spent'),
+                    func.count(Transaction.id).label('transaction_count')
+                )
+                .join(UserCategory, Transaction.category_id == UserCategory.id)
+                .filter(
+                    Transaction.user_id == user_id,
+                    Transaction.date >= start_date,
+                    Transaction.date <= end_date
+                )
+                .group_by(
+                    Transaction.category_id,
+                    UserCategory.name,
+                    UserCategory.icon,
+                    UserCategory.color,
+                    UserCategory.budget_monthly
+                )
+                .all()
+            )
+            
+            # Convert to list of dicts
+            report_data = []
+            for row in results:
+                report_data.append({
+                    'category_id': row.category_id,
+                    'category_name': row.category_name,
+                    'icon': row.icon,
+                    'color': row.color,
+                    'budget_monthly': float(row.budget_monthly) if row.budget_monthly else 0.0,
+                    'total_spent': float(row.total_spent) if row.total_spent else 0.0,
+                    'transaction_count': row.transaction_count
+                })
+            
+            logger.info(
+                "spending_by_category_retrieved",
+                user_id=user_id,
+                categories_count=len(report_data),
+                start_date=start_date.isoformat(),
+                end_date=end_date.isoformat()
+            )
+            
+            return report_data
+            
+        except Exception as e:
+            logger.error("get_spending_by_category_failed", error=str(e), user_id=user_id)
+            raise
+    
+    def get_total_spending(
+        self,
+        user_id: str,
+        start_date: datetime,
+        end_date: datetime
+    ) -> float:
+        """
+        Get total spending for a date range.
+        
+        Args:
+            user_id: User ID
+            start_date: Start date
+            end_date: End date
+            
+        Returns:
+            Total spending amount
+        """
+        try:
+            result = (
+                self.db.query(func.sum(Transaction.amount))
+                .filter(
+                    Transaction.user_id == user_id,
+                    Transaction.date >= start_date,
+                    Transaction.date <= end_date
+                )
+                .scalar()
+            )
+            
+            total = float(result) if result else 0.0
+            
+            logger.info(
+                "total_spending_retrieved",
+                user_id=user_id,
+                total=total,
+                start_date=start_date.isoformat(),
+                end_date=end_date.isoformat()
+            )
+            
+            return total
+            
+        except Exception as e:
+            logger.error("get_total_spending_failed", error=str(e), user_id=user_id)
+            raise
+
+
