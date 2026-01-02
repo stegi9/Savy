@@ -205,3 +205,4 @@ class OptimizationService:
             logger.error("get_user_optimization_leads_failed", error=str(e), user_id=user_id)
             raise
 
+

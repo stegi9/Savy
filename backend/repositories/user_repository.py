@@ -37,3 +37,4 @@ class UserRepository(BaseRepository[User]):
         return self.update(user_id, {"current_balance": new_balance})
 
 
+

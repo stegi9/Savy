@@ -14,7 +14,7 @@ from schemas import SpendingReportResponse
 
 logger = structlog.get_logger()
 
-router = APIRouter(prefix="/api/v1/reports", tags=["reports"])
+router = APIRouter(prefix="/reports", tags=["reports"])
 
 
 class SpendingReportRequest(BaseModel):

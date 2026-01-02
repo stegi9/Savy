@@ -13,7 +13,7 @@ from services.optimization_service import OptimizationService
 
 logger = structlog.get_logger()
 
-router = APIRouter(prefix="/api/v1/optimizations", tags=["optimizations"])
+router = APIRouter(prefix="/optimizations", tags=["optimizations"])
 
 
 class OptimizationScanRequest(BaseModel):

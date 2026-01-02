@@ -183,3 +183,4 @@ class OptimizationRepository:
             logger.error("update_lead_status_failed", error=str(e), lead_id=lead_id)
             raise
 
+

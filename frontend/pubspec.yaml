@@ -34,6 +34,17 @@ dependencies:
   google_fonts: ^6.1.0
   flutter_svg: ^2.0.9
   intl: ^0.18.1
+  fl_chart: ^0.66.0
+
+  # Notifications
+  # flutter_local_notifications: ^15.1.0  # TEMPORANEAMENTE DISABILITATO - Bug con Java 17
+  # TODO: Riabilitare quando il package sarà compatibile
+
+  # Onboarding
+  introduction_screen: ^3.1.12
+
+  # Preferences
+  shared_preferences: ^2.2.2
 
   # Utilities
   logger: ^2.0.2
