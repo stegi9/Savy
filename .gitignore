@@ -364,3 +364,17 @@ QUICK_*.md
 # Build artifacts
 *.pyc
 *.pyo
+
+# Frontend coverage
+frontend/coverage/
+
+# Pubspec lock (optional - some prefer to commit it)
+# frontend/pubspec.lock
+
+# Generated Dart files
+*.g.dart
+*.freezed.dart
+
+# Android/iOS build
+frontend/android/.cxx/
+frontend/ios/Pods/

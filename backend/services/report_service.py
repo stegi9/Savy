@@ -42,8 +42,15 @@ class ReportService:
             else:  # monthly (default)
                 start_date = end_date.replace(day=1)
             
-            # Get spending by category
+            # Get spending by category (only expenses)
             categories = self.report_repository.get_spending_by_category(
+                user_id=user_id,
+                start_date=start_date,
+                end_date=end_date
+            )
+            
+            # Get total income for the period
+            total_income = self.report_repository.get_total_income(
                 user_id=user_id,
                 start_date=start_date,
                 end_date=end_date
@@ -84,6 +91,8 @@ class ReportService:
                 'start_date': start_date.isoformat(),
                 'end_date': end_date.isoformat(),
                 'total_spent': total_spent,
+                'total_income': total_income,
+                'net_balance': total_income - total_spent,  # Entrate - Uscite
                 'total_budget': total_budget,
                 'budget_remaining': total_budget - total_spent,
                 'budget_percentage': (total_spent / total_budget * 100) if total_budget > 0 else 0.0,

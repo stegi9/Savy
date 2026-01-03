@@ -145,63 +145,83 @@ async def get_financial_advice(
 async def categorize_with_ai(
     merchant: str,
     amount: float,
+    user_categories: list[dict],
     description: str = "",
     date: str = ""
 ) -> Dict[str, Any]:
     """
-    Categorizes a transaction using AI context awareness.
+    Categorizes a transaction using AI - CHOOSES from user's OWN categories.
     
     Args:
         merchant: Merchant/store name
         amount: Transaction amount
+        user_categories: List of user's categories with id and name
         description: Optional transaction description
         date: Transaction date
         
     Returns:
-        Dict with category, subcategory, confidence, needs_review, reasoning
+        Dict with category_id, category_name, confidence, needs_review, reasoning
     """
-    logger.info("ai_categorization_started", merchant=merchant, amount=amount)
+    logger.info("ai_categorization_started", merchant=merchant, amount=amount, 
+                user_categories_count=len(user_categories))
+    
+    # If no user categories, can't categorize
+    if not user_categories:
+        logger.info("no_user_categories_available", merchant=merchant)
+        return {
+            "category_id": None,
+            "category_name": None,
+            "confidence": 0.0,
+            "needs_review": True,
+            "reasoning": "L'utente non ha ancora configurato categorie"
+        }
     
     try:
         llm = get_llm_client()
         
-        system_prompt = """
-        Sei Savy, un assistente AI esperto nella categorizzazione intelligente di transazioni finanziarie.
+        # Build category list for prompt
+        categories_text = "\n".join([
+            f"- ID: {cat['id']} | Nome: {cat['name']}" 
+            for cat in user_categories
+        ])
+        category_names = [cat['name'] for cat in user_categories]
         
-        Il tuo compito è analizzare una transazione e assegnare:
-        1. **Categoria principale** (es: "groceries", "transport", "dining", "utilities", "entertainment", "shopping", "health")
-        2. **Sottocategoria** (es: "supermarket", "pharmacy", "electronics", "clothing")
-        3. **Livello di confidenza** (0.00-1.00)
-        4. **Necessità di revisione** (true/false)
-        
-        REGOLE IMPORTANTI:
-        - "Amazon" NON è sempre "shopping" - dipende dal contesto!
-        - Se trovi "cuffie", "telefono", "laptop" → "electronics"
-        - Se trovi "detersivo", "carta igienica", "spazzolino" → "home_household"
-        - "Esselunga", "Carrefour", "Conad" → sempre "groceries"
-        - "ATM", "Trenord", "Uber" → sempre "transport"
-        - Se non sei sicuro (confidence < 0.70) → needs_review: true
-        
-        Rispondi SOLO con JSON:
-        {
-            "category": "categoria_principale",
-            "subcategory": "sottocategoria opzionale",
-            "confidence": 0.95,
-            "needs_review": false,
-            "reasoning": "Breve spiegazione"
-        }
-        """
+        system_prompt = f"""
+Sei Savy, un assistente AI esperto nella categorizzazione di transazioni finanziarie.
+
+L'utente ha definito QUESTE categorie di spesa:
+{categories_text}
+
+Il tuo compito è scegliere la categoria PIÙ APPROPRIATA dalla lista sopra.
+
+REGOLE:
+1. DEVI scegliere SOLO tra le categorie dell'utente elencate sopra
+2. Se la transazione sembra "Spesa" o "Alimentari" → scegli la categoria con nome simile
+3. Se "Amazon" o "Shopping" → cerca una categoria simile a Shopping/Acquisti
+4. Se non trovi una categoria adatta → scegli la più generica (tipo "Altro" se esiste)
+5. Restituisci l'ID esatto della categoria scelta
+
+Rispondi SOLO con JSON:
+{{
+    "category_id": "ID_ESATTO_DALLA_LISTA",
+    "category_name": "NOME_ESATTO_DALLA_LISTA",
+    "confidence": 0.95,
+    "needs_review": false,
+    "reasoning": "Breve spiegazione"
+}}
+"""
         
         human_prompt = f"""
-        Categorizza questa transazione:
-        
-        - Merchant: {merchant}
-        - Importo: €{amount:.2f}
-        - Descrizione: {description or "Non disponibile"}
-        - Data: {date}
-        
-        Fornisci la categorizzazione in formato JSON.
-        """
+Categorizza questa transazione scegliendo tra le categorie dell'utente:
+
+- Merchant: {merchant}
+- Importo: €{amount:.2f}
+- Descrizione: {description or "Non disponibile"}
+
+Categorie disponibili: {', '.join(category_names)}
+
+Rispondi con il JSON contenente l'ID e nome della categoria scelta.
+"""
         
         messages = [
             SystemMessage(content=system_prompt),
@@ -222,20 +242,40 @@ async def categorize_with_ai(
             
             result = json.loads(content)
             
-            # Validate required fields
-            if "category" not in result:
-                raise ValueError("Missing 'category' field")
+            # Validate that the returned category_id exists in user's categories
+            returned_id = result.get("category_id")
+            returned_name = result.get("category_name")
             
-            # Set defaults for missing fields
-            result.setdefault("subcategory", None)
-            result.setdefault("confidence", 0.5)
-            result.setdefault("needs_review", False)
-            result.setdefault("reasoning", "Categorizzazione automatica")
+            # Verify the ID is valid
+            valid_ids = {cat['id'] for cat in user_categories}
+            if returned_id not in valid_ids:
+                # Try to match by name instead
+                for cat in user_categories:
+                    if cat['name'].lower() == str(returned_name).lower():
+                        returned_id = cat['id']
+                        returned_name = cat['name']
+                        break
+                else:
+                    # Still no match - use first category as fallback
+                    logger.warning("ai_returned_invalid_category", 
+                                   returned_id=returned_id, 
+                                   valid_ids=list(valid_ids))
+                    returned_id = user_categories[0]['id']
+                    returned_name = user_categories[0]['name']
+                    result["confidence"] = 0.5
+                    result["needs_review"] = True
+            
+            result["category_id"] = returned_id
+            result["category_name"] = returned_name
+            result.setdefault("confidence", 0.8)
+            result.setdefault("needs_review", result.get("confidence", 0.8) < 0.7)
+            result.setdefault("reasoning", "Categorizzazione AI")
             
             logger.info(
                 "ai_categorization_completed",
                 merchant=merchant,
-                category=result["category"],
+                category_id=returned_id,
+                category_name=returned_name,
                 confidence=result["confidence"]
             )
             
@@ -244,36 +284,48 @@ async def categorize_with_ai(
         except (json.JSONDecodeError, ValueError) as e:
             logger.warning("ai_categorization_parse_error", error=str(e), content=response.content)
             
-            # Fallback: simple rule-based categorization
+            # Fallback: try to match merchant to common patterns
             merchant_lower = merchant.lower()
             
-            if any(store in merchant_lower for store in ["esselunga", "carrefour", "conad", "lidl", "aldi"]):
-                category = "groceries"
-                confidence = 0.90
-            elif any(word in merchant_lower for word in ["atm", "trenord", "uber", "taxi", "metro"]):
-                category = "transport"
-                confidence = 0.85
-            elif "amazon" in merchant_lower or "ebay" in merchant_lower:
-                category = "shopping"
-                confidence = 0.60  # Low confidence because context is needed
-            else:
-                category = "uncategorized"
-                confidence = 0.30
+            # Try to find a matching category by common patterns
+            for cat in user_categories:
+                cat_lower = cat['name'].lower()
+                # Common grocery store names
+                if any(store in merchant_lower for store in ["esselunga", "carrefour", "conad", "lidl", "aldi", "coop", "eurospin"]):
+                    if any(word in cat_lower for word in ["spesa", "alimentari", "groceries", "cibo"]):
+                        return {
+                            "category_id": cat['id'],
+                            "category_name": cat['name'],
+                            "confidence": 0.85,
+                            "needs_review": False,
+                            "reasoning": f"Riconosciuto supermercato: {merchant}"
+                        }
+                # Transport
+                if any(word in merchant_lower for word in ["atm", "trenord", "uber", "taxi", "metro", "autostrada"]):
+                    if any(word in cat_lower for word in ["trasport", "transport", "auto", "viaggio"]):
+                        return {
+                            "category_id": cat['id'],
+                            "category_name": cat['name'],
+                            "confidence": 0.85,
+                            "needs_review": False,
+                            "reasoning": f"Riconosciuto trasporto: {merchant}"
+                        }
             
+            # No pattern match - return first category with low confidence for review
             return {
-                "category": category,
-                "subcategory": None,
-                "confidence": confidence,
-                "needs_review": confidence < 0.70,
-                "reasoning": f"Categorizzazione fallback per {merchant}"
+                "category_id": user_categories[0]['id'],
+                "category_name": user_categories[0]['name'],
+                "confidence": 0.4,
+                "needs_review": True,
+                "reasoning": f"Categoria non determinata per {merchant}, da rivedere"
             }
     
     except Exception as e:
         logger.error("ai_categorization_failed", error=str(e))
         return {
-            "category": "uncategorized",
-            "subcategory": None,
+            "category_id": None,
+            "category_name": None,
             "confidence": 0.0,
             "needs_review": True,
-            "reasoning": f"Errore: {str(e)}"
+            "reasoning": f"Errore AI: {str(e)}"
         }

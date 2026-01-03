@@ -57,10 +57,25 @@ class UserRepository(BaseRepository[User]):
         user = self.get_by_id(user_id)
         if not user:
             return None
+        
+        # Convert Decimal to float properly
+        balance = user.current_balance
+        if balance is not None:
+            balance = float(balance)
+        else:
+            balance = 0.0
+            
+        budget = user.monthly_budget
+        if budget is not None:
+            budget = float(budget)
+        else:
+            budget = 2000.0
+            
         return {
             "full_name": user.full_name,
-            "monthly_budget": float(user.monthly_budget) if user.monthly_budget else 2000.0,
-            "currency": user.currency,
+            "current_balance": balance,
+            "monthly_budget": budget,
+            "currency": user.currency or "EUR",
             "budget_notifications": user.budget_notifications if user.budget_notifications is not None else True,
             "ai_tips_enabled": user.ai_tips_enabled if user.ai_tips_enabled is not None else True,
             "optimization_alerts": user.optimization_alerts if user.optimization_alerts is not None else True,

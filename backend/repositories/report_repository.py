@@ -2,8 +2,8 @@
 Repository for spending reports.
 """
 from sqlalchemy.orm import Session
-from sqlalchemy import func
-from datetime import datetime, timedelta
+from sqlalchemy import func, or_
+from datetime import datetime, date as date_type
 from typing import List, Dict, Any
 import structlog
 
@@ -27,6 +27,8 @@ class ReportRepository:
     ) -> List[Dict[str, Any]]:
         """
         Get spending grouped by category for a date range.
+        ONLY includes 'expense' transactions, not 'income'.
+        Uses LEFT JOIN to include uncategorized transactions.
         
         Args:
             user_id: User ID
@@ -37,7 +39,11 @@ class ReportRepository:
             List of dicts with category_id, category_name, total_spent, budget_monthly
         """
         try:
-            # Query transactions grouped by category
+            # Convert datetime to date for comparison with Transaction.date
+            start = start_date.date() if isinstance(start_date, datetime) else start_date
+            end = end_date.date() if isinstance(end_date, datetime) else end_date
+            
+            # Query transactions grouped by category (LEFT JOIN to include uncategorized)
             results = (
                 self.db.query(
                     Transaction.category_id,
@@ -48,11 +54,16 @@ class ReportRepository:
                     func.sum(Transaction.amount).label('total_spent'),
                     func.count(Transaction.id).label('transaction_count')
                 )
-                .join(UserCategory, Transaction.category_id == UserCategory.id)
+                .outerjoin(UserCategory, Transaction.category_id == UserCategory.id)
                 .filter(
                     Transaction.user_id == user_id,
-                    Transaction.date >= start_date,
-                    Transaction.date <= end_date
+                    Transaction.date >= start,
+                    Transaction.date <= end,
+                    # Only include EXPENSES, not income
+                    or_(
+                        Transaction.transaction_type == 'expense',
+                        Transaction.transaction_type.is_(None)  # Legacy transactions
+                    )
                 )
                 .group_by(
                     Transaction.category_id,
@@ -69,9 +80,9 @@ class ReportRepository:
             for row in results:
                 report_data.append({
                     'category_id': row.category_id,
-                    'category_name': row.category_name,
-                    'icon': row.icon,
-                    'color': row.color,
+                    'category_name': row.category_name or 'Non categorizzate',
+                    'icon': row.icon or 'help_outline',
+                    'color': row.color or '#9CA3AF',  # Grey for uncategorized
                     'budget_monthly': float(row.budget_monthly) if row.budget_monthly else 0.0,
                     'total_spent': float(row.total_spent) if row.total_spent else 0.0,
                     'transaction_count': row.transaction_count
@@ -99,6 +110,7 @@ class ReportRepository:
     ) -> float:
         """
         Get total spending for a date range.
+        ONLY includes 'expense' transactions, not 'income'.
         
         Args:
             user_id: User ID
@@ -109,12 +121,21 @@ class ReportRepository:
             Total spending amount
         """
         try:
+            # Convert datetime to date for comparison with Transaction.date
+            start = start_date.date() if isinstance(start_date, datetime) else start_date
+            end = end_date.date() if isinstance(end_date, datetime) else end_date
+            
             result = (
                 self.db.query(func.sum(Transaction.amount))
                 .filter(
                     Transaction.user_id == user_id,
-                    Transaction.date >= start_date,
-                    Transaction.date <= end_date
+                    Transaction.date >= start,
+                    Transaction.date <= end,
+                    # Only include EXPENSES
+                    or_(
+                        Transaction.transaction_type == 'expense',
+                        Transaction.transaction_type.is_(None)  # Legacy transactions
+                    )
                 )
                 .scalar()
             )
@@ -134,7 +155,52 @@ class ReportRepository:
         except Exception as e:
             logger.error("get_total_spending_failed", error=str(e), user_id=user_id)
             raise
-
-
-
-
+    
+    def get_total_income(
+        self,
+        user_id: str,
+        start_date: datetime,
+        end_date: datetime
+    ) -> float:
+        """
+        Get total income for a date range.
+        
+        Args:
+            user_id: User ID
+            start_date: Start date
+            end_date: End date
+            
+        Returns:
+            Total income amount
+        """
+        try:
+            # Convert datetime to date for comparison with Transaction.date
+            start = start_date.date() if isinstance(start_date, datetime) else start_date
+            end = end_date.date() if isinstance(end_date, datetime) else end_date
+            
+            result = (
+                self.db.query(func.sum(Transaction.amount))
+                .filter(
+                    Transaction.user_id == user_id,
+                    Transaction.date >= start,
+                    Transaction.date <= end,
+                    Transaction.transaction_type == 'income'
+                )
+                .scalar()
+            )
+            
+            total = float(result) if result else 0.0
+            
+            logger.info(
+                "total_income_retrieved",
+                user_id=user_id,
+                total=total,
+                start_date=str(start),
+                end_date=str(end)
+            )
+            
+            return total
+            
+        except Exception as e:
+            logger.error("get_total_income_failed", error=str(e), user_id=user_id)
+            raise

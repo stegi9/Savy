@@ -10,6 +10,9 @@ import structlog
 
 from db.database import get_db
 from repositories.transaction_repository import TransactionRepository
+from repositories.user_repository import UserRepository
+from repositories.category_repository import CategoryRepository
+from repositories.merchant_rule_repository import MerchantRuleRepository
 from services.llm_service import categorize_with_ai
 from schemas import StandardResponse
 from api.dependencies.auth import get_current_user
@@ -24,6 +27,7 @@ class TransactionCreateRequest(BaseModel):
     """Request to create a transaction."""
     merchant: str = Field(..., description="Merchant/store name")
     amount: float = Field(..., description="Transaction amount")
+    transaction_type: str = Field("expense", description="Transaction type: 'expense' or 'income'")
     description: Optional[str] = Field(None, description="Transaction description")
     date: str = Field(..., description="Transaction date (YYYY-MM-DD)")
     auto_categorize: bool = Field(True, description="Auto-categorize with AI")
@@ -67,47 +71,117 @@ async def create_transaction(
         
         transaction_repo = TransactionRepository(db)
         
-        # AI Categorization
+        # Validate transaction type FIRST
+        tx_type = request.transaction_type.lower()
+        if tx_type not in ["expense", "income"]:
+            tx_type = "expense"
+        
+        # Initialize categorization variables
         category_id = None
         category_name = None
         ai_confidence = None
         needs_review = False
         
-        if request.auto_categorize:
-            try:
-                ai_result = await categorize_with_ai(
-                    merchant=request.merchant,
-                    amount=request.amount,
-                    description=request.description or ""
-                )
-                
-                category_name = ai_result.get('category')
-                ai_confidence = ai_result.get('confidence', 0.0)
-                needs_review = ai_result.get('needs_review', False)
-                
-                # Find matching category_id (simplified, in production use proper matching)
-                # TODO: Match AI category to user's custom categories
-                
+        # ============================================================
+        # INCOME transactions: NO categorization needed!
+        # Just add to balance, no category, no AI, no review
+        # ============================================================
+        if tx_type == "income":
+            logger.info(
+                "income_transaction_no_categorization",
+                merchant=request.merchant,
+                amount=request.amount,
+                user_id=current_user.id
+            )
+            # Leave category_id = None, needs_review = False
+        
+        # ============================================================
+        # EXPENSE transactions: Categorize with AI or merchant rules
+        # ============================================================
+        else:
+            category_repo = CategoryRepository(db)
+            user_categories = category_repo.get_user_categories(current_user.id)
+            merchant_rule_repo = MerchantRuleRepository(db)
+            
+            if not user_categories:
+                # User has no categories - save as uncategorized, needs review
+                needs_review = True
                 logger.info(
-                    "transaction_categorized_by_ai",
+                    "transaction_uncategorized_no_user_categories",
                     merchant=request.merchant,
-                    category=category_name,
-                    confidence=ai_confidence
+                    user_id=current_user.id
                 )
+            else:
+                # STEP 1: Check if we have a learned rule for this merchant
+                merchant_rule = merchant_rule_repo.find_rule(current_user.id, request.merchant)
                 
-            except Exception as e:
-                logger.warning(
-                    "ai_categorization_failed",
-                    error=str(e),
-                    merchant=request.merchant
-                )
-                # Continue without categorization
+                if merchant_rule:
+                    # Use the learned rule - user taught us this before!
+                    category_id = merchant_rule.category_id
+                    # Find category name
+                    for cat in user_categories:
+                        if cat.id == category_id:
+                            category_name = cat.name
+                            break
+                    ai_confidence = 1.0  # User-defined = 100% confidence
+                    needs_review = False
+                    
+                    logger.info(
+                        "transaction_categorized_by_merchant_rule",
+                        merchant=request.merchant,
+                        category=category_name,
+                        category_id=category_id
+                    )
+                
+                # STEP 2: If no rule and auto_categorize enabled, use AI
+                elif request.auto_categorize:
+                    try:
+                        # Pass user's categories to AI so it can choose from THEM
+                        user_categories_for_ai = [
+                            {"id": cat.id, "name": cat.name}
+                            for cat in user_categories
+                        ]
+                        
+                        ai_result = await categorize_with_ai(
+                            merchant=request.merchant,
+                            amount=request.amount,
+                            user_categories=user_categories_for_ai,
+                            description=request.description or ""
+                        )
+                        
+                        # AI now returns category_id and category_name directly
+                        category_id = ai_result.get('category_id')
+                        category_name = ai_result.get('category_name')
+                        ai_confidence = ai_result.get('confidence', 0.0)
+                        needs_review = ai_result.get('needs_review', ai_confidence < 0.7)
+                        
+                        logger.info(
+                            "transaction_categorized_by_ai",
+                            merchant=request.merchant,
+                            category_id=category_id,
+                            category_name=category_name,
+                            confidence=ai_confidence,
+                            needs_review=needs_review
+                        )
+                        
+                    except Exception as e:
+                        logger.warning(
+                            "ai_categorization_failed",
+                            error=str(e),
+                            merchant=request.merchant
+                        )
+                        # Continue without categorization
+                        needs_review = True
+                else:
+                    # No rule and no auto-categorize
+                    needs_review = True
         
         # Create transaction
         transaction = transaction_repo.create_transaction(
             user_id=current_user.id,
             merchant=request.merchant,
             amount=request.amount,
+            transaction_type=tx_type,
             category_id=category_id,
             category=category_name,
             description=request.description,
@@ -116,10 +190,21 @@ async def create_transaction(
             needs_review=needs_review
         )
         
+        # Update user balance based on transaction type
+        user_repo = UserRepository(db)
+        current_balance = float(current_user.current_balance or 0)
+        if tx_type == "income":
+            new_balance = current_balance + request.amount  # Income adds to balance
+        else:
+            new_balance = current_balance - request.amount  # Expense subtracts
+        user_repo.update_balance(current_user.id, new_balance)
+        
         logger.info(
             "transaction_created",
             transaction_id=transaction.id,
-            user_id=current_user.id
+            user_id=current_user.id,
+            balance_updated=True,
+            new_balance=new_balance
         )
         
         return {
@@ -227,6 +312,7 @@ async def update_transaction_category(
 ):
     """
     Update transaction category (manual override after AI suggestion).
+    Also saves a merchant rule so the AI learns for next time.
     
     - **transaction_id**: The transaction ID
     - **category_id**: The new category ID
@@ -240,10 +326,35 @@ async def update_transaction_category(
         )
         
         transaction_repo = TransactionRepository(db)
+        
+        # Get transaction first to access merchant name
+        existing_transaction = transaction_repo.get_by_id(transaction_id)
+        if not existing_transaction:
+            raise HTTPException(status_code=404, detail="Transazione non trovata")
+        
+        if existing_transaction.user_id != current_user.id:
+            raise HTTPException(status_code=403, detail="Non autorizzato")
+        
+        # Update the transaction category
         transaction = transaction_repo.update_transaction_category(
             transaction_id=transaction_id,
             category_id=category_id
         )
+        
+        # SAVE MERCHANT RULE - AI will remember this for next time!
+        if existing_transaction.merchant:
+            merchant_rule_repo = MerchantRuleRepository(db)
+            merchant_rule_repo.save_rule(
+                user_id=current_user.id,
+                merchant=existing_transaction.merchant,
+                category_id=category_id
+            )
+            logger.info(
+                "merchant_rule_saved",
+                merchant=existing_transaction.merchant,
+                category_id=category_id,
+                user_id=current_user.id
+            )
         
         logger.info(
             "transaction_category_updated",
@@ -256,9 +367,11 @@ async def update_transaction_category(
                 "id": transaction.id,
                 "category_id": transaction.category_id
             },
-            "message": "Categoria aggiornata"
+            "message": "Categoria aggiornata. L'AI ricorderà questa scelta!"
         }
         
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(
             "update_transaction_category_failed",
@@ -268,6 +381,83 @@ async def update_transaction_category(
         raise HTTPException(
             status_code=500,
             detail=f"Errore nell'aggiornamento della categoria: {str(e)}"
+        )
+
+
+@router.delete("/{transaction_id}", response_model=StandardResponse)
+async def delete_transaction(
+    transaction_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Delete a transaction and restore the balance.
+    
+    - **transaction_id**: The transaction ID to delete
+    """
+    try:
+        logger.info(
+            "delete_transaction_request",
+            transaction_id=transaction_id,
+            user_id=current_user.id
+        )
+        
+        transaction_repo = TransactionRepository(db)
+        
+        # Get transaction to restore balance
+        transaction = transaction_repo.get_by_id(transaction_id)
+        
+        if not transaction:
+            raise HTTPException(
+                status_code=404,
+                detail="Transazione non trovata"
+            )
+        
+        if transaction.user_id != current_user.id:
+            raise HTTPException(
+                status_code=403,
+                detail="Non autorizzato a eliminare questa transazione"
+            )
+        
+        # Restore balance based on transaction type
+        user_repo = UserRepository(db)
+        current_balance = float(current_user.current_balance or 0)
+        
+        if transaction.transaction_type == 'income':
+            # Deleting income: SUBTRACT from balance (remove the income)
+            new_balance = current_balance - float(transaction.amount)
+        else:
+            # Deleting expense: ADD back to balance (restore the spent money)
+            new_balance = current_balance + float(transaction.amount)
+        
+        user_repo.update_balance(current_user.id, new_balance)
+        
+        # Delete transaction
+        transaction_repo.delete(transaction_id)
+        
+        logger.info(
+            "transaction_deleted",
+            transaction_id=transaction_id,
+            user_id=current_user.id,
+            balance_restored=new_balance
+        )
+        
+        return {
+            "success": True,
+            "message": "Transazione eliminata con successo"
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(
+            "delete_transaction_failed",
+            error=str(e),
+            transaction_id=transaction_id
+        )
+        raise HTTPException(
+            status_code=500,
+            detail=f"Errore nell'eliminazione della transazione: {str(e)}"
         )
 
 

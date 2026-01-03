@@ -16,6 +16,9 @@ from schemas import (
     ProfileResponse
 )
 from models.user import User
+import structlog
+
+logger = structlog.get_logger()
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -56,8 +59,12 @@ async def register(
         "hashed_password": hashed_password,
         "full_name": request.full_name,
         "current_balance": 0.00,
+        "monthly_budget": 2000.00,
         "currency": "EUR"
     })
+    
+    # NOTE: Categories are NOT auto-created - user must define them first
+    # This allows users to set up their own categorization system
     
     # Create access token
     access_token = create_access_token(data={"sub": user.id})

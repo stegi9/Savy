@@ -53,6 +53,8 @@ async def update_user_settings(
         )
     
     # Convert Decimal to float for DB
+    if "current_balance" in update_data:
+        update_data["current_balance"] = float(update_data["current_balance"])
     if "monthly_budget" in update_data:
         update_data["monthly_budget"] = float(update_data["monthly_budget"])
     

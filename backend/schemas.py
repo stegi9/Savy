@@ -66,6 +66,7 @@ class ProfileUpdateRequest(BaseModel):
 class UserSettingsUpdate(BaseModel):
     """User settings update request."""
     full_name: Optional[str] = None
+    current_balance: Optional[Decimal] = Field(None, description="Account balance")
     monthly_budget: Optional[Decimal] = Field(None, ge=0)
     budget_notifications: Optional[bool] = None
     ai_tips_enabled: Optional[bool] = None
@@ -75,6 +76,7 @@ class UserSettingsUpdate(BaseModel):
 class UserSettingsResponse(BaseModel):
     """User settings response."""
     full_name: str
+    current_balance: Decimal
     monthly_budget: Decimal
     currency: str
     budget_notifications: bool

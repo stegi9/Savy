@@ -1,10 +1,31 @@
 """
 Category repository for user categories operations.
 """
-from typing import List, Optional
+from typing import List, Optional, Set
 from sqlalchemy.orm import Session
 from models.category import UserCategory
 from .base_repository import BaseRepository
+
+
+# Vibrant color palette for auto-assignment
+CATEGORY_COLORS = [
+    "#10B981",  # Emerald Green
+    "#3B82F6",  # Blue
+    "#F59E0B",  # Amber
+    "#EF4444",  # Red
+    "#8B5CF6",  # Purple
+    "#EC4899",  # Pink
+    "#06B6D4",  # Cyan
+    "#F97316",  # Orange
+    "#14B8A6",  # Teal
+    "#84CC16",  # Lime
+    "#A855F7",  # Violet
+    "#F43F5E",  # Rose
+    "#0EA5E9",  # Sky Blue
+    "#22C55E",  # Green
+    "#FBBF24",  # Yellow
+    "#6366F1",  # Indigo
+]
 
 
 class CategoryRepository(BaseRepository[UserCategory]):
@@ -29,14 +50,36 @@ class CategoryRepository(BaseRepository[UserCategory]):
             )\
             .first()
     
+    def get_used_colors(self, user_id: str) -> Set[str]:
+        """Get colors already used by user's categories."""
+        categories = self.get_user_categories(user_id)
+        return {cat.color.upper() for cat in categories if cat.color}
+    
+    def get_next_available_color(self, user_id: str) -> str:
+        """Get the next available color from the palette."""
+        used_colors = self.get_used_colors(user_id)
+        
+        for color in CATEGORY_COLORS:
+            if color.upper() not in used_colors:
+                return color
+        
+        # If all colors used, start from beginning (cycle through)
+        category_count = len(self.get_user_categories(user_id))
+        return CATEGORY_COLORS[category_count % len(CATEGORY_COLORS)]
+    
     def create_user_category(self, user_id: str, name: str, icon: Optional[str] = None, 
                             color: Optional[str] = None, budget_monthly: Optional[float] = None) -> UserCategory:
-        """Create a new custom category."""
+        """Create a new custom category with auto-assigned color if not provided."""
+        # Auto-assign color if not provided
+        final_color = color
+        if not final_color:
+            final_color = self.get_next_available_color(user_id)
+        
         return self.create({
             "user_id": user_id,
             "name": name,
             "icon": icon or "category",
-            "color": color or "#6B7280",
+            "color": final_color,
             "budget_monthly": budget_monthly,
             "is_system": False
         })
