@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     
     # API
     api_v1_prefix: str = "/api/v1"
-    cors_origins: str = "http://localhost:3000"
+    cors_origins: str = "http://localhost:3000,http://localhost:8080,http://10.0.2.2:8000"
     
     model_config = SettingsConfigDict(
         env_file=".env",

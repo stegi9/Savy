@@ -11,6 +11,8 @@ from db.database import get_db
 from repositories.report_repository import ReportRepository
 from services.report_service import ReportService
 from schemas import SpendingReportResponse
+from api.dependencies.auth import get_current_user
+from models.user import User
 
 logger = structlog.get_logger()
 
@@ -19,23 +21,22 @@ router = APIRouter(prefix="/reports", tags=["reports"])
 
 class SpendingReportRequest(BaseModel):
     """Request body for spending report."""
-    user_id: str = Field(..., description="User ID")
     period: str = Field("monthly", description="Report period: weekly, monthly, or yearly")
 
 
 @router.post("/spending", response_model=SpendingReportResponse)
 async def get_spending_report(
     request: SpendingReportRequest = Body(...),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     """
     Generate a spending report for the user.
     
-    - **user_id**: The ID of the user
     - **period**: Report period (weekly, monthly, yearly) - defaults to monthly
     """
     try:
-        logger.info("get_spending_report_request", user_id=request.user_id, period=request.period)
+        logger.info("get_spending_report_request", user_id=current_user.id, period=request.period)
         
         # Validate period
         if request.period not in ["weekly", "monthly", "yearly"]:
@@ -50,13 +51,13 @@ async def get_spending_report(
         
         # Generate report
         report = report_service.generate_spending_report(
-            user_id=request.user_id,
+            user_id=current_user.id,
             period=request.period
         )
         
         logger.info(
             "get_spending_report_success",
-            user_id=request.user_id,
+            user_id=current_user.id,
             period=request.period,
             total_spent=report['total_spent']
         )
@@ -66,7 +67,7 @@ async def get_spending_report(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error("get_spending_report_failed", error=str(e), user_id=request.user_id)
+        logger.error("get_spending_report_failed", error=str(e), user_id=current_user.id)
         raise HTTPException(
             status_code=500,
             detail=f"Errore nella generazione del report: {str(e)}"

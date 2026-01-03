@@ -24,6 +24,7 @@ google-genai>=1.56.0
 # Auth & Security
 python-jose[cryptography]==3.3.0
 passlib[bcrypt]==1.7.4
+pyjwt==2.8.0
 python-dotenv==1.0.1
 
 # Logging & Monitoring

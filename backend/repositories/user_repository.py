@@ -17,6 +17,10 @@ class UserRepository(BaseRepository[User]):
         """Get user by ID."""
         return super().get_by_id(user_id)
     
+    def get_by_email(self, email: str) -> Optional[User]:
+        """Get user by email."""
+        return self.db.query(User).filter(User.email == email).first()
+    
     def create_demo_user(self) -> User:
         """Create or get demo user."""
         demo_uuid = "00000000-0000-0000-0000-000000000001"
@@ -25,8 +29,12 @@ class UserRepository(BaseRepository[User]):
         if existing:
             return existing
         
+        from utils.security import hash_password
+        
         return self.create({
             "id": demo_uuid,
+            "email": "demo@savy.app",
+            "hashed_password": hash_password("demo123"),
             "full_name": "Demo User",
             "current_balance": 1500.00,
             "currency": "EUR"
@@ -35,6 +43,25 @@ class UserRepository(BaseRepository[User]):
     def update_balance(self, user_id: str, new_balance: float) -> Optional[User]:
         """Update user's current balance."""
         return self.update(user_id, {"current_balance": new_balance})
-
-
-
+    
+    def update_settings(self, user_id: str, settings: dict) -> Optional[User]:
+        """Update user settings."""
+        # Filter out None values
+        update_data = {k: v for k, v in settings.items() if v is not None}
+        if not update_data:
+            return self.get_by_id(user_id)
+        return self.update(user_id, update_data)
+    
+    def get_settings(self, user_id: str) -> Optional[dict]:
+        """Get user settings."""
+        user = self.get_by_id(user_id)
+        if not user:
+            return None
+        return {
+            "full_name": user.full_name,
+            "monthly_budget": float(user.monthly_budget) if user.monthly_budget else 2000.0,
+            "currency": user.currency,
+            "budget_notifications": user.budget_notifications if user.budget_notifications is not None else True,
+            "ai_tips_enabled": user.ai_tips_enabled if user.ai_tips_enabled is not None else True,
+            "optimization_alerts": user.optimization_alerts if user.optimization_alerts is not None else True,
+        }

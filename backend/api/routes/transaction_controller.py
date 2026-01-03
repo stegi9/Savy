@@ -12,6 +12,8 @@ from db.database import get_db
 from repositories.transaction_repository import TransactionRepository
 from services.llm_service import categorize_with_ai
 from schemas import StandardResponse
+from api.dependencies.auth import get_current_user
+from models.user import User
 
 logger = structlog.get_logger()
 
@@ -20,7 +22,6 @@ router = APIRouter(prefix="/transactions", tags=["transactions"])
 
 class TransactionCreateRequest(BaseModel):
     """Request to create a transaction."""
-    user_id: str = Field(..., description="User ID")
     merchant: str = Field(..., description="Merchant/store name")
     amount: float = Field(..., description="Transaction amount")
     description: Optional[str] = Field(None, description="Transaction description")
@@ -46,12 +47,12 @@ class TransactionResponse(BaseModel):
 @router.post("/", response_model=StandardResponse)
 async def create_transaction(
     request: TransactionCreateRequest = Body(...),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     """
     Create a new transaction with optional AI categorization.
     
-    - **user_id**: The ID of the user
     - **merchant**: Merchant/store name
     - **amount**: Transaction amount
     - **auto_categorize**: Whether to use AI to categorize (default: true)
@@ -59,7 +60,7 @@ async def create_transaction(
     try:
         logger.info(
             "create_transaction_request",
-            user_id=request.user_id,
+            user_id=current_user.id,
             merchant=request.merchant,
             amount=request.amount
         )
@@ -104,7 +105,7 @@ async def create_transaction(
         
         # Create transaction
         transaction = transaction_repo.create_transaction(
-            user_id=request.user_id,
+            user_id=current_user.id,
             merchant=request.merchant,
             amount=request.amount,
             category_id=category_id,
@@ -118,7 +119,7 @@ async def create_transaction(
         logger.info(
             "transaction_created",
             transaction_id=transaction.id,
-            user_id=request.user_id
+            user_id=current_user.id
         )
         
         return {
@@ -143,7 +144,7 @@ async def create_transaction(
         logger.error(
             "create_transaction_failed",
             error=str(e),
-            user_id=request.user_id
+            user_id=current_user.id
         )
         raise HTTPException(
             status_code=500,
@@ -153,24 +154,23 @@ async def create_transaction(
 
 @router.get("/", response_model=StandardResponse)
 async def get_user_transactions(
-    user_id: str,
     limit: int = 50,
     needs_review: Optional[bool] = None,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     """
     Get user's transactions.
     
-    - **user_id**: The ID of the user
     - **limit**: Maximum number of transactions to return
     - **needs_review**: Filter by transactions that need manual review
     """
     try:
-        logger.info("get_transactions_request", user_id=user_id)
+        logger.info("get_transactions_request", user_id=current_user.id)
         
         transaction_repo = TransactionRepository(db)
         transactions = transaction_repo.get_user_transactions(
-            user_id=user_id,
+            user_id=current_user.id,
             limit=limit,
             needs_review=needs_review
         )
@@ -194,7 +194,7 @@ async def get_user_transactions(
         
         logger.info(
             "transactions_retrieved",
-            user_id=user_id,
+            user_id=current_user.id,
             count=len(result)
         )
         
@@ -210,7 +210,7 @@ async def get_user_transactions(
         logger.error(
             "get_transactions_failed",
             error=str(e),
-            user_id=user_id
+            user_id=current_user.id
         )
         raise HTTPException(
             status_code=500,
@@ -222,7 +222,8 @@ async def get_user_transactions(
 async def update_transaction_category(
     transaction_id: str,
     category_id: str = Body(..., embed=True),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     """
     Update transaction category (manual override after AI suggestion).
@@ -234,7 +235,8 @@ async def update_transaction_category(
         logger.info(
             "update_transaction_category_request",
             transaction_id=transaction_id,
-            category_id=category_id
+            category_id=category_id,
+            user_id=current_user.id
         )
         
         transaction_repo = TransactionRepository(db)

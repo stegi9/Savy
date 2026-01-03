@@ -20,14 +20,21 @@
 - **📂 Categorie Personalizzate**: Crea e gestisci le tue categorie di spesa custom
 - **📱 Schermata Transazioni**: Gestisci transazioni con auto-categorizzazione AI e confidence score
 
+### ✅ Recentemente Aggiunte
+
+- 🔐 **Autenticazione JWT** - Login/Registrazione con token sicuro
+- 📅 **Gestione bollette ricorrenti** - UI completa per le spese fisse
+- ⚙️ **Settings sincronizzati** - Impostazioni utente salvate su backend
+- 💀 **Skeleton Loaders** - UX migliorata durante il caricamento
+- 🔄 **Error Handling** - Messaggi user-friendly con retry
+
 ### 🔜 Roadmap
 
 - 🔗 Connessione bancaria automatica (Open Banking API)
-- 📅 Gestione bollette ricorrenti con reminder
 - 🎯 AI predittiva per analisi finanziaria avanzata
 - 💳 Passaggio fornitori in 1-click
 - 🌐 Multi-account e multi-utente
-- 🔐 Autenticazione avanzata (JWT + OAuth)
+- 📲 Notifiche push (in attesa fix package Flutter)
 
 ---
 
@@ -163,9 +170,7 @@ Savy/
 ├── .cursorrules             # Cursor AI rules
 ├── .gitignore
 ├── README.md
-├── IMPLEMENTATION_SUMMARY.md
-├── PROJECT_STRUCTURE.md
-└── CURSOR_PROMPT_NEXT_FEATURES.md
+└── DEPLOY.md                # Deployment guide
 ```
 
 ---
@@ -315,9 +320,7 @@ Questo progetto è proprietario. Tutti i diritti riservati.
 
 ## 📚 Documentazione
 
-- [Implementation Summary](IMPLEMENTATION_SUMMARY.md) - Dettagli implementazione
-- [Project Structure](PROJECT_STRUCTURE.md) - Architettura dettagliata
-- [Cursor Rules](.cursorrules) - Standard di sviluppo
+- [Deployment Guide](DEPLOY.md) - Guida al deploy
 - [API Docs](http://localhost:8000/docs) - Swagger UI (quando il backend è attivo)
 
 ---

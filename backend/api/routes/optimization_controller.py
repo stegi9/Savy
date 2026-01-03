@@ -10,6 +10,8 @@ import structlog
 from db.database import get_db
 from repositories.optimization_repository import OptimizationRepository
 from services.optimization_service import OptimizationService
+from api.dependencies.auth import get_current_user
+from models.user import User
 
 logger = structlog.get_logger()
 
@@ -18,7 +20,6 @@ router = APIRouter(prefix="/optimizations", tags=["optimizations"])
 
 class OptimizationScanRequest(BaseModel):
     """Request body for optimization scan."""
-    user_id: str = Field(..., description="User ID")
     categories: Optional[List[str]] = Field(
         None,
         description="Categories to scan (e.g., 'energy', 'telco')"
@@ -34,18 +35,18 @@ class OptimizationScanResponse(BaseModel):
 @router.post("/scan", response_model=OptimizationScanResponse)
 async def scan_optimizations(
     request: OptimizationScanRequest = Body(...),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     """
     Scan user's recurring bills for optimization opportunities.
     
-    - **user_id**: The ID of the user
     - **categories**: Optional list of categories to scan (energy, telco, gas, insurance)
     """
     try:
         logger.info(
             "optimization_scan_request",
-            user_id=request.user_id,
+            user_id=current_user.id,
             categories=request.categories
         )
         
@@ -55,13 +56,13 @@ async def scan_optimizations(
         
         # Scan for optimizations
         result = optimization_service.scan_for_optimizations(
-            user_id=request.user_id,
+            user_id=current_user.id,
             categories=request.categories
         )
         
         logger.info(
             "optimization_scan_success",
-            user_id=request.user_id,
+            user_id=current_user.id,
             opportunities_found=result.get('opportunities_found', 0),
             total_savings=result.get('total_monthly_savings', 0)
         )
@@ -72,7 +73,7 @@ async def scan_optimizations(
         logger.error(
             "optimization_scan_failed",
             error=str(e),
-            user_id=request.user_id
+            user_id=current_user.id
         )
         raise HTTPException(
             status_code=500,

@@ -1,17 +1,19 @@
 """
 Node: Fetch User Data
-Retrieves user financial data from Supabase (balance, bills, transactions).
+Retrieves user financial data from MySQL database (balance, bills, transactions).
 """
 from typing import Dict, Any
 import structlog
-from decimal import Decimal
+from db.database import SessionLocal
+from repositories.user_repository import UserRepository
+from repositories.recurring_bill_repository import RecurringBillRepository
 
 logger = structlog.get_logger()
 
 
 async def fetch_user_data(state: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Fetches user financial data from Supabase.
+    Fetches user financial data from MySQL database.
     
     Retrieves:
     - Current balance from profiles table
@@ -28,30 +30,35 @@ async def fetch_user_data(state: Dict[str, Any]) -> Dict[str, Any]:
     
     logger.info("fetch_data_started", user_id=user_id)
     
+    db = SessionLocal()
     try:
-        # TODO: Implement actual Supabase queries
-        # from services.supabase_client import get_supabase_client
-        # supabase = get_supabase_client()
+        # Initialize repositories
+        user_repo = UserRepository(db)
+        bill_repo = RecurringBillRepository(db)
         
-        # Mock data for now (will be replaced with real queries)
-        state["balance"] = 1500.00  # Mock balance
+        # Fetch user data
+        user = user_repo.get_by_id(user_id)
+        if not user:
+            logger.warning("user_not_found", user_id=user_id)
+            state["balance"] = 0.0
+            state["upcoming_bills"] = []
+            return state
+        
+        # Get current balance
+        state["balance"] = float(user.current_balance)
+        
+        # Get active recurring bills
+        bills = bill_repo.get_active_bills(user_id)
         state["upcoming_bills"] = [
             {
-                "id": "bill-1",
-                "name": "Energia Elettrica",
-                "amount": 120.00,
-                "due_day": 15,
-                "category": "energy",
-                "provider": "Enel"
-            },
-            {
-                "id": "bill-2",
-                "name": "Internet/Telefono",
-                "amount": 45.00,
-                "due_day": 20,
-                "category": "telco",
-                "provider": "TIM"
+                "id": bill.id,
+                "name": bill.name,
+                "amount": float(bill.amount),
+                "due_day": bill.due_day,
+                "category": bill.category,
+                "provider": bill.provider
             }
+            for bill in bills
         ]
         
         logger.info(
@@ -69,6 +76,9 @@ async def fetch_user_data(state: Dict[str, Any]) -> Dict[str, Any]:
         state["balance"] = 0.0
         state["upcoming_bills"] = []
         return state
+    finally:
+        db.close()
+
 
 
 

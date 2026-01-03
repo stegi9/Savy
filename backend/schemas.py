@@ -49,16 +49,37 @@ class TokenResponse(BaseModel):
 class ProfileResponse(BaseModel):
     """User profile response."""
     id: str
+    email: str
     full_name: str
     current_balance: Decimal
     currency: str
     created_at: datetime
+    updated_at: datetime
 
 
 class ProfileUpdateRequest(BaseModel):
     """Profile update request."""
     full_name: Optional[str] = None
     current_balance: Optional[Decimal] = None
+
+
+class UserSettingsUpdate(BaseModel):
+    """User settings update request."""
+    full_name: Optional[str] = None
+    monthly_budget: Optional[Decimal] = Field(None, ge=0)
+    budget_notifications: Optional[bool] = None
+    ai_tips_enabled: Optional[bool] = None
+    optimization_alerts: Optional[bool] = None
+
+
+class UserSettingsResponse(BaseModel):
+    """User settings response."""
+    full_name: str
+    monthly_budget: Decimal
+    currency: str
+    budget_notifications: bool
+    ai_tips_enabled: bool
+    optimization_alerts: bool
 
 
 # ============================================================================

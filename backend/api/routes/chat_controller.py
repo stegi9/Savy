@@ -6,35 +6,36 @@ from sqlalchemy.orm import Session
 from db.database import get_db
 from services.chat_service import ChatService
 from schemas import ChatRequest, ChatResponse
+from api.dependencies.auth import get_current_user
+from models.user import User
 import structlog
 
 logger = structlog.get_logger()
 
 router = APIRouter(prefix="/chat", tags=["Chat"])
 
-# Demo user UUID
-DEMO_USER_UUID = "00000000-0000-0000-0000-000000000001"
-
 
 @router.post("", response_model=ChatResponse)
-async def chat_endpoint(request: ChatRequest, db: Session = Depends(get_db)):
+async def chat_endpoint(
+    request: ChatRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
     """
     Chat endpoint for "Cocktail Check" AI coach.
     
     User asks a natural language question about spending sustainability.
     The AI agent analyzes the user's financial situation and provides advice.
     """
-    user_id = DEMO_USER_UUID  # TODO: Get from JWT token
-    
     logger.info(
         "chat_request_received",
-        user_id=user_id,
+        user_id=current_user.id,
         message=request.message
     )
     
     try:
         service = ChatService(db)
-        result = await service.process_chat_message(user_id, request.message)
+        result = await service.process_chat_message(current_user.id, request.message)
         
         return ChatResponse(
             decision=result["decision"],

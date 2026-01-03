@@ -352,3 +352,15 @@ yarn-error.log*
 # Test output
 test_results/
 .pytest_cache/
+
+# Coverage HTML reports
+backend/htmlcov/
+htmlcov/
+
+# Temporary documentation files
+*_STATUS.md
+QUICK_*.md
+
+# Build artifacts
+*.pyc
+*.pyo
