@@ -293,6 +293,7 @@ class UserCategoryCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=50, description="Category name")
     icon: Optional[str] = Field(None, description="Material icon name")
     color: Optional[str] = Field(None, pattern="^#[0-9A-Fa-f]{6}$", description="Hex color")
+    category_type: str = Field("expense", description="Category type: 'expense' or 'income'")
     budget_monthly: Optional[Decimal] = Field(None, ge=0, description="Monthly budget")
 
 
@@ -311,6 +312,7 @@ class UserCategoryResponse(BaseModel):
     name: str
     icon: Optional[str]
     color: Optional[str]
+    category_type: str
     budget_monthly: Optional[Decimal]
     is_system: bool
     created_at: datetime
@@ -345,6 +347,8 @@ class SpendingReportData(BaseModel):
     start_date: str
     end_date: str
     total_spent: float
+    total_income: float
+    net_balance: float
     total_budget: float
     budget_remaining: float
     budget_percentage: float
@@ -357,5 +361,68 @@ class SpendingReportResponse(BaseModel):
     """Response with spending report."""
     success: bool
     data: SpendingReportData
+
+
+class DeepDiveRequest(BaseModel):
+    """Request for deep dive analytics."""
+    period: str = Field("monthly", description="Period: 'monthly', '3months', 'yearly'")
+
+
+class CategoryTrend(BaseModel):
+    """Category spending trend over time."""
+    date: str
+    amount: float
+
+
+class CategoryComparison(BaseModel):
+    """Category comparison with previous period."""
+    category_id: str
+    category_name: str
+    icon: Optional[str]
+    color: Optional[str]
+    current_amount: float
+    previous_amount: float
+    change_percentage: float
+    is_anomaly: bool
+    trend_data: List[CategoryTrend]
+
+
+class AIInsight(BaseModel):
+    """AI-generated insight."""
+    insight_type: str  # 'warning', 'success', 'info'
+    title: str
+    message: str
+    category_id: Optional[str]
+
+
+class CumulativeDataPoint(BaseModel):
+    """Cumulative spending data point."""
+    date: str
+    daily_amount: float
+    cumulative_amount: float
+
+
+class DeepDiveData(BaseModel):
+    """Deep dive analytics data."""
+    period: str
+    start_date: str
+    end_date: str
+    total_spent: float
+    total_income: float
+    net_balance: float
+    previous_total_spent: float
+    spending_velocity: float  # % faster/slower than usual
+    projected_end_of_month: float
+    current_cumulative: List[CumulativeDataPoint]
+    previous_cumulative: List[CumulativeDataPoint]
+    categories_comparison: List[CategoryComparison]
+    ai_insights: List[AIInsight]
+    generated_at: str
+
+
+class DeepDiveResponse(BaseModel):
+    """Response with deep dive analytics."""
+    success: bool
+    data: DeepDiveData
 
 

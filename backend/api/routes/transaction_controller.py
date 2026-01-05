@@ -82,47 +82,53 @@ async def create_transaction(
         ai_confidence = None
         needs_review = False
         
-        # ============================================================
-        # INCOME transactions: NO categorization needed!
-        # Just add to balance, no category, no AI, no review
-        # ============================================================
-        if tx_type == "income":
-            logger.info(
-                "income_transaction_no_categorization",
-                merchant=request.merchant,
-                amount=request.amount,
-                user_id=current_user.id
-            )
-            # Leave category_id = None, needs_review = False
+        # Get repositories
+        category_repo = CategoryRepository(db)
+        user_categories = category_repo.get_user_categories(current_user.id)
+        merchant_rule_repo = MerchantRuleRepository(db)
         
         # ============================================================
-        # EXPENSE transactions: Categorize with AI or merchant rules
+        # Filter categories by transaction type
         # ============================================================
+        filtered_categories = [
+            cat for cat in user_categories
+            if (cat.category_type or "expense") == tx_type
+        ]
+        
+        logger.info(
+            "categorization_start",
+            user_id=current_user.id,
+            tx_type=tx_type,
+            total_categories=len(user_categories),
+            filtered_categories=len(filtered_categories),
+            all_category_types=[{"name": c.name, "type": c.category_type} for c in user_categories]
+        )
+        
+        # ============================================================
+        # NO categories of this type? Mark for review (but allow creation)
+        # ============================================================
+        if not filtered_categories:
+            needs_review = True
+            logger.info(
+                "transaction_needs_review_no_matching_categories",
+                merchant=request.merchant,
+                tx_type=tx_type,
+                user_id=current_user.id
+            )
         else:
-            category_repo = CategoryRepository(db)
-            user_categories = category_repo.get_user_categories(current_user.id)
-            merchant_rule_repo = MerchantRuleRepository(db)
+            # STEP 1: Check if we have a learned rule for this merchant
+            merchant_rule = merchant_rule_repo.find_rule(current_user.id, request.merchant)
             
-            if not user_categories:
-                # User has no categories - save as uncategorized, needs review
-                needs_review = True
-                logger.info(
-                    "transaction_uncategorized_no_user_categories",
-                    merchant=request.merchant,
-                    user_id=current_user.id
+            if merchant_rule:
+                # Verify the rule's category matches the transaction type
+                rule_category = next(
+                    (cat for cat in filtered_categories if cat.id == merchant_rule.category_id),
+                    None
                 )
-            else:
-                # STEP 1: Check if we have a learned rule for this merchant
-                merchant_rule = merchant_rule_repo.find_rule(current_user.id, request.merchant)
-                
-                if merchant_rule:
+                if rule_category:
                     # Use the learned rule - user taught us this before!
                     category_id = merchant_rule.category_id
-                    # Find category name
-                    for cat in user_categories:
-                        if cat.id == category_id:
-                            category_name = cat.name
-                            break
+                    category_name = rule_category.name
                     ai_confidence = 1.0  # User-defined = 100% confidence
                     needs_review = False
                     
@@ -132,49 +138,52 @@ async def create_transaction(
                         category=category_name,
                         category_id=category_id
                     )
-                
-                # STEP 2: If no rule and auto_categorize enabled, use AI
-                elif request.auto_categorize:
-                    try:
-                        # Pass user's categories to AI so it can choose from THEM
-                        user_categories_for_ai = [
-                            {"id": cat.id, "name": cat.name}
-                            for cat in user_categories
-                        ]
-                        
-                        ai_result = await categorize_with_ai(
-                            merchant=request.merchant,
-                            amount=request.amount,
-                            user_categories=user_categories_for_ai,
-                            description=request.description or ""
-                        )
-                        
-                        # AI now returns category_id and category_name directly
-                        category_id = ai_result.get('category_id')
-                        category_name = ai_result.get('category_name')
-                        ai_confidence = ai_result.get('confidence', 0.0)
-                        needs_review = ai_result.get('needs_review', ai_confidence < 0.7)
-                        
-                        logger.info(
-                            "transaction_categorized_by_ai",
-                            merchant=request.merchant,
-                            category_id=category_id,
-                            category_name=category_name,
-                            confidence=ai_confidence,
-                            needs_review=needs_review
-                        )
-                        
-                    except Exception as e:
-                        logger.warning(
-                            "ai_categorization_failed",
-                            error=str(e),
-                            merchant=request.merchant
-                        )
-                        # Continue without categorization
-                        needs_review = True
                 else:
-                    # No rule and no auto-categorize
+                    # Rule exists but category type doesn't match - use AI instead
+                    merchant_rule = None
+            
+            # STEP 2: If no rule and auto_categorize enabled, use AI
+            if not merchant_rule and request.auto_categorize:
+                try:
+                    # Pass filtered categories to AI
+                    user_categories_for_ai = [
+                        {"id": cat.id, "name": cat.name}
+                        for cat in filtered_categories
+                    ]
+                    
+                    ai_result = await categorize_with_ai(
+                        merchant=request.merchant,
+                        amount=request.amount,
+                        user_categories=user_categories_for_ai,
+                        description=request.description or ""
+                    )
+                    
+                    # AI now returns category_id and category_name directly
+                    category_id = ai_result.get('category_id')
+                    category_name = ai_result.get('category_name')
+                    ai_confidence = ai_result.get('confidence', 0.0)
+                    needs_review = ai_result.get('needs_review', ai_confidence < 0.7)
+                    
+                    logger.info(
+                        "transaction_categorized_by_ai",
+                        merchant=request.merchant,
+                        category_id=category_id,
+                        category_name=category_name,
+                        confidence=ai_confidence,
+                        needs_review=needs_review
+                    )
+                    
+                except Exception as e:
+                    logger.warning(
+                        "ai_categorization_failed",
+                        error=str(e),
+                        merchant=request.merchant
+                    )
+                    # Continue without categorization
                     needs_review = True
+            elif not merchant_rule:
+                # No rule and no auto-categorize
+                needs_review = True
         
         # Create transaction
         transaction = transaction_repo.create_transaction(
@@ -214,6 +223,7 @@ async def create_transaction(
                 "user_id": transaction.user_id,
                 "merchant": transaction.merchant,
                 "amount": float(transaction.amount),
+                "transaction_type": transaction.transaction_type or tx_type,
                 "category_id": transaction.category_id,
                 "category_name": transaction.category or category_name,
                 "description": transaction.description,
@@ -267,6 +277,7 @@ async def get_user_transactions(
                 "user_id": t.user_id,
                 "merchant": t.merchant,
                 "amount": float(t.amount),
+                "transaction_type": t.transaction_type or "expense",
                 "category_id": t.category_id,
                 "category": t.category,
                 "category_name": t.category,  # Alias for Flutter compatibility

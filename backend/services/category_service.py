@@ -27,6 +27,7 @@ class CategoryService:
                 "name": cat.name,
                 "icon": cat.icon,
                 "color": cat.color,
+                "category_type": cat.category_type or "expense",
                 "budget_monthly": float(cat.budget_monthly) if cat.budget_monthly else None,
                 "is_system": cat.is_system,
                 "created_at": cat.created_at.isoformat() if cat.created_at else None,
@@ -36,15 +37,17 @@ class CategoryService:
         ]
     
     def create_category(self, user_id: str, name: str, icon: Optional[str] = None,
-                       color: Optional[str] = None, budget_monthly: Optional[float] = None) -> dict:
+                       color: Optional[str] = None, category_type: str = "expense",
+                       budget_monthly: Optional[float] = None) -> dict:
         """Create a new category."""
-        logger.info("creating_category", user_id=user_id, name=name)
+        logger.info("creating_category", user_id=user_id, name=name, category_type=category_type)
         
         category = self.repo.create_user_category(
             user_id=user_id,
             name=name,
             icon=icon,
             color=color,
+            category_type=category_type,
             budget_monthly=budget_monthly
         )
         
@@ -56,6 +59,7 @@ class CategoryService:
             "name": category.name,
             "icon": category.icon,
             "color": category.color,
+            "category_type": category.category_type or "expense",
             "budget_monthly": float(category.budget_monthly) if category.budget_monthly else None,
             "is_system": category.is_system,
             "created_at": category.created_at.isoformat() if category.created_at else None,

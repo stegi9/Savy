@@ -68,7 +68,8 @@ class CategoryRepository(BaseRepository[UserCategory]):
         return CATEGORY_COLORS[category_count % len(CATEGORY_COLORS)]
     
     def create_user_category(self, user_id: str, name: str, icon: Optional[str] = None, 
-                            color: Optional[str] = None, budget_monthly: Optional[float] = None) -> UserCategory:
+                            color: Optional[str] = None, category_type: str = "expense",
+                            budget_monthly: Optional[float] = None) -> UserCategory:
         """Create a new custom category with auto-assigned color if not provided."""
         # Auto-assign color if not provided
         final_color = color
@@ -80,6 +81,7 @@ class CategoryRepository(BaseRepository[UserCategory]):
             "name": name,
             "icon": icon or "category",
             "color": final_color,
+            "category_type": category_type,
             "budget_monthly": budget_monthly,
             "is_system": False
         })

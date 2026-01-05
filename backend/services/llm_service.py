@@ -329,3 +329,4 @@ Rispondi con il JSON contenente l'ID e nome della categoria scelta.
             "needs_review": True,
             "reasoning": f"Errore AI: {str(e)}"
         }
+

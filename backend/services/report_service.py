@@ -6,6 +6,7 @@ from typing import Dict, Any
 import structlog
 
 from repositories.report_repository import ReportRepository
+from repositories.user_repository import UserRepository
 
 logger = structlog.get_logger()
 
@@ -13,8 +14,9 @@ logger = structlog.get_logger()
 class ReportService:
     """Business logic for spending reports."""
     
-    def __init__(self, report_repository: ReportRepository):
+    def __init__(self, report_repository: ReportRepository, user_repository: UserRepository = None):
         self.report_repository = report_repository
+        self.user_repository = user_repository
     
     def generate_spending_report(
         self,
@@ -58,7 +60,17 @@ class ReportService:
             
             # Calculate totals
             total_spent = sum(cat['total_spent'] for cat in categories)
-            total_budget = sum(cat['budget_monthly'] for cat in categories)
+            
+            # Get user's global monthly budget from settings
+            total_budget = 0.0
+            if self.user_repository:
+                user = self.user_repository.get_by_id(user_id)
+                if user and user.monthly_budget:
+                    total_budget = float(user.monthly_budget)
+            
+            # Fallback to sum of category budgets if no global budget set
+            if total_budget == 0:
+                total_budget = sum(cat['budget_monthly'] for cat in categories)
             
             # Calculate percentages and budget status
             for category in categories:
@@ -96,7 +108,7 @@ class ReportService:
                 'total_budget': total_budget,
                 'budget_remaining': total_budget - total_spent,
                 'budget_percentage': (total_spent / total_budget * 100) if total_budget > 0 else 0.0,
-                'is_over_budget': total_spent > total_budget,
+                'is_over_budget': total_spent > total_budget if total_budget > 0 else False,
                 'categories': categories,
                 'generated_at': datetime.now().isoformat()
             }
@@ -106,6 +118,7 @@ class ReportService:
                 user_id=user_id,
                 period=period,
                 total_spent=total_spent,
+                total_budget=total_budget,
                 categories_count=len(categories)
             )
             

@@ -59,6 +59,7 @@ async def create_category(
             name=request.name,
             icon=request.icon,
             color=request.color,
+            category_type=request.category_type,
             budget_monthly=request.budget_monthly
         )
         

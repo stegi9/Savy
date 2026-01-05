@@ -204,3 +204,114 @@ class ReportRepository:
         except Exception as e:
             logger.error("get_total_income_failed", error=str(e), user_id=user_id)
             raise
+    
+    def get_category_trend(
+        self,
+        user_id: str,
+        category_id: str,
+        start_date: datetime,
+        end_date: datetime,
+        granularity: str = "daily"
+    ) -> List[Dict[str, Any]]:
+        """
+        Get spending trend for a category over time.
+        
+        Args:
+            user_id: User ID
+            category_id: Category ID
+            start_date: Start date
+            end_date: End date
+            granularity: 'daily', 'weekly', 'monthly'
+            
+        Returns:
+            List of {date, amount} dictionaries
+        """
+        try:
+            start = start_date.date() if isinstance(start_date, datetime) else start_date
+            end = end_date.date() if isinstance(end_date, datetime) else end_date
+            
+            # Query transactions grouped by date
+            results = (
+                self.db.query(
+                    Transaction.date,
+                    func.sum(Transaction.amount).label('amount')
+                )
+                .filter(
+                    Transaction.user_id == user_id,
+                    Transaction.category_id == category_id,
+                    Transaction.date >= start,
+                    Transaction.date <= end,
+                    Transaction.transaction_type == 'expense'
+                )
+                .group_by(Transaction.date)
+                .order_by(Transaction.date)
+                .all()
+            )
+            
+            return [
+                {
+                    'date': row.date.isoformat(),
+                    'amount': float(row.amount)
+                }
+                for row in results
+            ]
+            
+        except Exception as e:
+            logger.error("get_category_trend_failed", error=str(e), user_id=user_id)
+            raise
+    
+    def get_daily_cumulative_spending(
+        self,
+        user_id: str,
+        start_date: datetime,
+        end_date: datetime
+    ) -> List[Dict[str, Any]]:
+        """
+        Get cumulative spending by day for the period.
+        
+        Args:
+            user_id: User ID
+            start_date: Start date
+            end_date: End date
+            
+        Returns:
+            List of {date, daily_amount, cumulative_amount}
+        """
+        try:
+            start = start_date.date() if isinstance(start_date, datetime) else start_date
+            end = end_date.date() if isinstance(end_date, datetime) else end_date
+            
+            # Query transactions grouped by date
+            results = (
+                self.db.query(
+                    Transaction.date,
+                    func.sum(Transaction.amount).label('amount')
+                )
+                .filter(
+                    Transaction.user_id == user_id,
+                    Transaction.date >= start,
+                    Transaction.date <= end,
+                    Transaction.transaction_type == 'expense'
+                )
+                .group_by(Transaction.date)
+                .order_by(Transaction.date)
+                .all()
+            )
+            
+            # Calculate cumulative
+            cumulative = 0.0
+            data = []
+            for row in results:
+                amount = float(row.amount)
+                cumulative += amount
+                data.append({
+                    'date': row.date.isoformat(),
+                    'daily_amount': amount,
+                    'cumulative_amount': cumulative
+                })
+            
+            return data
+            
+        except Exception as e:
+            logger.error("get_daily_cumulative_spending_failed", error=str(e), user_id=user_id)
+            raise

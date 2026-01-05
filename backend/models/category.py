@@ -16,6 +16,7 @@ class UserCategory(Base):
     name = Column(String(100), nullable=False)
     icon = Column(String(50))
     color = Column(String(7))  # Hex color #RRGGBB
+    category_type = Column(String(10), default="expense")  # 'expense' or 'income'
     budget_monthly = Column(Numeric(10, 2), nullable=True)
     is_system = Column(Boolean, default=False)
     created_at = Column(DateTime, server_default=func.now())

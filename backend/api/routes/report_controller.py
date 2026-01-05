@@ -9,6 +9,7 @@ import structlog
 
 from db.database import get_db
 from repositories.report_repository import ReportRepository
+from repositories.user_repository import UserRepository
 from services.report_service import ReportService
 from schemas import SpendingReportResponse
 from api.dependencies.auth import get_current_user
@@ -45,9 +46,10 @@ async def get_spending_report(
                 detail=f"Invalid period '{request.period}'. Must be: weekly, monthly, or yearly"
             )
         
-        # Initialize repository and service
+        # Initialize repositories and service
         report_repository = ReportRepository(db)
-        report_service = ReportService(report_repository)
+        user_repository = UserRepository(db)
+        report_service = ReportService(report_repository, user_repository)
         
         # Generate report
         report = report_service.generate_spending_report(
@@ -58,8 +60,10 @@ async def get_spending_report(
         logger.info(
             "get_spending_report_success",
             user_id=current_user.id,
+            user_email=current_user.email,
             period=request.period,
-            total_spent=report['total_spent']
+            total_spent=report['total_spent'],
+            total_income=report['total_income']
         )
         
         return {"success": True, "data": report}
