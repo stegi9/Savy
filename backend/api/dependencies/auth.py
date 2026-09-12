@@ -8,7 +8,7 @@ from typing import Optional
 
 from db.database import get_db
 from repositories.user_repository import UserRepository
-from utils.security import decode_access_token
+from utils.security import TokenError, decode_access_token_verbose
 from models.user import User
 
 # HTTP Bearer token scheme (auto_error=False to handle 401 manually)
@@ -36,14 +36,23 @@ async def get_current_user(
 
     token = credentials.credentials
     
-    # Decode JWT token
-    user_id = decode_access_token(token)
-    
-    if user_id is None:
-        logger.warning("auth_failed_invalid_token", token_preview=token[:10] + "...")
+    try:
+        user_id = decode_access_token_verbose(token)
+    except TokenError as errore:
+        # Si registra il motivo, non il token: dieci caratteri di JWT non
+        # dicono nulla a chi legge i log, e il token intero è una credenziale.
+        logger.warning(
+            "auth_failed",
+            reason=errore.reason,
+            explanation=errore.message,
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid authentication credentials",
+            detail=(
+                "Sessione scaduta"
+                if errore.reason == "expired"
+                else "Credenziali non valide"
+            ),
             headers={"WWW-Authenticate": "Bearer"},
         )
     

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/providers/ai_provider.dart';
+import '../../../../core/providers/auth_provider.dart';
 import '../../../accounts/presentation/providers/accounts_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/providers/app_providers.dart';
@@ -343,6 +344,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   isLoading: _isLoading,
                   onPressed: _saveSettings,
                 ),
+                const SizedBox(height: 24),
+                _PulsanteEsci(onEsci: _esci),
+                const SizedBox(height: 16),
               ],
             ),
           );
@@ -351,6 +355,55 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         error: (e, s) => Center(child: Text('Errore: $e')),
       ),
     );
+  }
+
+  /// Esce dall'account.
+  ///
+  /// Chiede conferma perché con la chiave AI salvata solo sul dispositivo
+  /// uscire significa doverla reinserire: è una conseguenza che non si
+  /// intuisce, e va detta prima e non dopo.
+  Future<void> _esci() async {
+    final aiConfigurata = ref.read(aiConfiguredProvider);
+
+    final conferma = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Uscire da Savy?'),
+        content: Text(
+          aiConfigurata
+              ? 'I tuoi dati restano al sicuro sul server e li ritrovi al '
+                  'prossimo accesso. La chiave AI però è salvata solo su '
+                  'questo dispositivo: dovrai reinserirla.'
+              : 'I tuoi dati restano al sicuro sul server e li ritrovi al '
+                  'prossimo accesso.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Annulla'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.errorText),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Esci'),
+          ),
+        ],
+      ),
+    );
+    if (conferma != true) return;
+
+    await ref.read(authStateProvider.notifier).logout();
+
+    // I dati in memoria appartengono all'utente che sta uscendo: senza
+    // svuotarli, chi accede subito dopo vedrebbe per un istante i conti e
+    // le spese del precedente.
+    ref.invalidate(dashboardDataProvider);
+    ref.invalidate(transactionsProvider);
+    ref.invalidate(categoriesProvider);
+    ref.invalidate(accountsProvider);
+    ref.read(selectedAccountProvider.notifier).state = null;
+
+    if (mounted) context.go('/login');
   }
 
   Future<void> _saveSettings() async {
@@ -624,6 +677,36 @@ class _SaveButton extends StatelessWidget {
                   ),
                 ],
               ),
+      ),
+    );
+  }
+}
+
+/// Pulsante di uscita, in fondo alle impostazioni.
+///
+/// Volutamente discreto e distante dal pulsante di salvataggio: è
+/// un'azione che si cerca di rado e che non si vuole premere per sbaglio.
+class _PulsanteEsci extends StatelessWidget {
+  final VoidCallback onEsci;
+
+  const _PulsanteEsci({required this.onEsci});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      child: OutlinedButton.icon(
+        onPressed: onEsci,
+        icon: const Icon(Icons.logout, size: 18),
+        label: const Text("Esci dall'account"),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppColors.errorText,
+          side: BorderSide(color: AppColors.errorText.withValues(alpha: 0.4)),
+          minimumSize: const Size.fromHeight(48),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
       ),
     );
   }

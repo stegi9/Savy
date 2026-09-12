@@ -51,7 +51,7 @@ class _PasswordResetScreenState extends ConsumerState<PasswordResetScreen> {
 
     try {
       final apiClient = ref.read(apiClientProvider);
-      await apiClient.post('/auth/password-reset-request', data: {
+      await apiClient.post('/auth/password-reset/request', data: {
         'email': _emailController.text.trim(),
       });
 
@@ -91,7 +91,7 @@ class _PasswordResetScreenState extends ConsumerState<PasswordResetScreen> {
 
     try {
       final apiClient = ref.read(apiClientProvider);
-      await apiClient.post('/auth/password-reset-confirm', data: {
+      await apiClient.post('/auth/password-reset/confirm', data: {
         'token': widget.token,
         'new_password': _passwordController.text,
       });

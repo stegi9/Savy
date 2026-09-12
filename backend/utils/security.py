@@ -78,31 +78,74 @@ def create_refresh_token(data: dict) -> Tuple[str, datetime]:
     return encoded_jwt, expire
 
 
+class TokenError(Exception):
+    """
+    Perché un token non è stato accettato.
+
+    Le cause vanno tenute distinte perché richiedono reazioni opposte: un
+    token scaduto va rinnovato in silenzio, una firma non valida significa
+    che il segreto del server è cambiato e l'utente deve riautenticarsi.
+    Schiacciarle entrambe in "non valido" rende impossibile capire, dai log,
+    quale delle due stia accadendo.
+    """
+
+    def __init__(self, reason: str, message: str):
+        super().__init__(message)
+        self.reason = reason
+        self.message = message
+
+
 def decode_access_token(token: str) -> Optional[str]:
     """
-    Decode and verify a JWT access token.
-    
-    Args:
-        token: JWT token to decode
-        
-    Returns:
-        User ID from token subject, or None if invalid
+    Verifica un token di accesso e restituisce l'identificativo dell'utente.
+
+    Restituisce None se il token non è valido, per qualunque motivo. Chi ha
+    bisogno di sapere il motivo usa `decode_access_token_verbose`.
+    """
+    try:
+        return decode_access_token_verbose(token)
+    except TokenError:
+        return None
+
+
+def decode_access_token_verbose(token: str) -> str:
+    """
+    Come sopra, ma solleva TokenError spiegando cosa non andava.
     """
     try:
         payload = jwt.decode(
             token,
             settings.jwt_secret_key,
-            algorithms=[settings.jwt_algorithm]
+            algorithms=[settings.jwt_algorithm],
         )
-        
-        # Verify it's an access token
-        if payload.get("type") != "access":
-            return None
-            
-        user_id: str = payload.get("sub")
-        return user_id
-    except jwt.PyJWTError:
-        return None
+    except jwt.ExpiredSignatureError:
+        raise TokenError(
+            "expired",
+            "Sessione scaduta. Il client dovrebbe rinnovarla con il refresh token.",
+        )
+    except jwt.InvalidSignatureError:
+        raise TokenError(
+            "bad_signature",
+            "Firma non valida: il token è stato emesso con un segreto diverso "
+            "da quello attuale. Succede quando JWT_SECRET_KEY cambia, per "
+            "esempio ricreando il servizio. Chi ha token vecchi deve rientrare.",
+        )
+    except jwt.DecodeError:
+        raise TokenError("malformed", "Token malformato o troncato.")
+    except jwt.PyJWTError as exc:
+        raise TokenError("invalid", f"Token rifiutato: {type(exc).__name__}")
+
+    if payload.get("type") != "access":
+        raise TokenError(
+            "wrong_type",
+            f"Atteso un token di accesso, ricevuto '{payload.get('type')}'.",
+        )
+
+    user_id = payload.get("sub")
+    if not user_id:
+        raise TokenError("no_subject", "Il token non indica a quale utente appartiene.")
+
+    return user_id
 
 
 def decode_refresh_token(token: str) -> Optional[str]:

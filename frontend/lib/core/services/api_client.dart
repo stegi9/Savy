@@ -16,6 +16,14 @@ class ApiClient {
   final Dio _dio;
   final FlutterSecureStorage _storage;
   final AiSettingsService _aiSettings;
+
+  /// Invocata quando la sessione non è più recuperabile.
+  ///
+  /// Cancellare le credenziali non basta: senza avvisare chi tiene lo stato
+  /// di autenticazione, l'app continua a credersi connessa, il router non
+  /// riporta al login e l'utente resta su una schermata che dà errore a
+  /// ogni richiesta.
+  final void Function()? onSessionExpired;
   final Logger _logger = Logger(
     printer: PrettyPrinter(
       methodCount: 0,
@@ -30,6 +38,7 @@ class ApiClient {
     required String baseUrl,
     FlutterSecureStorage? storage,
     AiSettingsService? aiSettings,
+    this.onSessionExpired,
   })  : _storage = storage ?? StorageHelper.instance,
         _aiSettings = aiSettings ?? AiSettingsService(),
         _dio = Dio(BaseOptions(
@@ -112,6 +121,7 @@ class ApiClient {
           }
           // Il rinnovo non è riuscito: la sessione è davvero finita.
           await _clearSession();
+          onSessionExpired?.call();
         }
 
         return handler.next(error);

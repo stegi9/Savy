@@ -1,12 +1,21 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/accounts/presentation/providers/accounts_provider.dart';
 import '../constants/env.dart';
+import 'auth_provider.dart';
 import '../services/api_client.dart';
 import '../services/storage_helper.dart';
 
 // API Client Provider
 final apiClientProvider = Provider<ApiClient>((ref) {
-  return ApiClient(baseUrl: Env.apiBaseUrl);
+  return ApiClient(
+    baseUrl: Env.apiBaseUrl,
+    // Quando la sessione scade e non è rinnovabile, lo stato di
+    // autenticazione deve saperlo: è quello che il router osserva per
+    // riportare al login.
+    onSessionExpired: () {
+      ref.read(authStateProvider.notifier).logout();
+    },
+  );
 });
 
 // Helper to check if user is authenticated before making API calls

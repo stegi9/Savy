@@ -251,6 +251,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                             ),
                             const SizedBox(height: 24),
                             _buildActionButton(),
+                            // Solo in accesso: chi si sta registrando non ha
+                            // ancora una password da recuperare.
+                            if (!_isRegisterMode) _buildForgotPasswordButton(),
                             const SizedBox(height: 16),
                             _buildSwitchModeButton(),
                           ],
@@ -327,6 +330,26 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                   fontWeight: FontWeight.bold,
                 ),
               ),
+      ),
+    );
+  }
+
+  /// Collegamento al recupero della password.
+  ///
+  /// Porta alla schermata di richiesta, che esisteva già ma non era
+  /// raggiungibile da nessuna parte dell'app.
+  Widget _buildForgotPasswordButton() {
+    return Align(
+      alignment: Alignment.centerRight,
+      child: TextButton(
+        onPressed: _isLoading ? null : () => context.push('/reset-password'),
+        child: const Text(
+          'Password dimenticata?',
+          style: TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
       ),
     );
   }
