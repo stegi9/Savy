@@ -67,9 +67,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
       final token = response['access_token'] as String;
       final userId = response['user_id'] as String? ?? '';
+      final refreshToken = response['refresh_token'] as String?;
 
       // Update auth state (this also saves to secure storage)
-      await ref.read(authStateProvider.notifier).login(token, userId);
+      await ref
+          .read(authStateProvider.notifier)
+          .login(token, userId, refreshToken: refreshToken);
 
       // Invalidate providers to force refresh with new token
       ref.invalidate(dashboardDataProvider);
@@ -111,9 +114,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
       final token = response['access_token'] as String;
       final userId = response['user_id'] as String? ?? '';
+      final refreshToken = response['refresh_token'] as String?;
 
       // Update auth state (this also saves to secure storage)
-      await ref.read(authStateProvider.notifier).login(token, userId);
+      await ref
+          .read(authStateProvider.notifier)
+          .login(token, userId, refreshToken: refreshToken);
 
       if (mounted) {
         _showSnackBar('Account creato con successo!', isError: false);

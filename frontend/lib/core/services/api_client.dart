@@ -85,22 +85,85 @@ class ApiClient {
         return handler.next(response);
       },
       onError: (error, handler) async {
-        _logger.e(
-          'Request failed: ${error.message}',
-          error: error.error,
-          stackTrace: error.stackTrace,
-        );
+        _logger.e('Richiesta fallita: ${error.requestOptions.path} '
+            '(${error.response?.statusCode})');
 
-        // Handle 401 (token expired)
-        if (error.response?.statusCode == 401) {
-          _logger.w('Unauthorized - clearing token');
-          await _storage.delete(key: 'access_token');
-          // Navigation to login should be handled by the UI layer
+        // Token scaduto: si prova a rinnovarlo e a ripetere la richiesta una
+        // volta sola. Prima qui si cancellava e basta, quindi alla scadenza
+        // l'utente veniva buttato fuori pur avendo in tasca un refresh token
+        // valido.
+        final richiesta = error.requestOptions;
+        final eScaduto = error.response?.statusCode == 401;
+        final giaRiprovata = richiesta.extra['savy_retry'] == true;
+        final eLaChiamataDiRinnovo = richiesta.path.contains('/auth/refresh');
+
+        if (eScaduto && !giaRiprovata && !eLaChiamataDiRinnovo) {
+          final rinnovato = await _refreshAccessToken();
+          if (rinnovato) {
+            try {
+              // Marcata, così un secondo 401 non innesca un ciclo infinito.
+              richiesta.extra['savy_retry'] = true;
+              final risposta = await _dio.fetch(richiesta);
+              return handler.resolve(risposta);
+            } on DioException catch (e) {
+              return handler.next(e);
+            }
+          }
+          // Il rinnovo non è riuscito: la sessione è davvero finita.
+          await _clearSession();
         }
 
         return handler.next(error);
       },
     ));
+  }
+
+  /// Rinnova l'access token usando il refresh token conservato.
+  ///
+  /// Restituisce false se non c'è un refresh token o se il backend lo
+  /// rifiuta, nel qual caso la sessione è finita per davvero.
+  Future<bool> _refreshAccessToken() async {
+    final refreshToken = await _storage.read(key: 'refresh_token');
+    if (refreshToken == null || refreshToken.isEmpty) return false;
+
+    try {
+      // Un Dio separato, senza interceptor: usare quello principale
+      // rimetterebbe l'intestazione con il token scaduto e potrebbe
+      // rientrare nella gestione dell'errore.
+      final client = Dio(BaseOptions(
+        baseUrl: _dio.options.baseUrl,
+        connectTimeout: const Duration(seconds: 10),
+        receiveTimeout: const Duration(seconds: 10),
+        headers: {'Content-Type': 'application/json'},
+      ));
+
+      final response = await client.post(
+        '/auth/refresh',
+        data: {'refresh_token': refreshToken},
+      );
+
+      final nuovo = response.data['access_token'] as String?;
+      if (nuovo == null || nuovo.isEmpty) return false;
+
+      await _storage.write(key: 'access_token', value: nuovo);
+      // Il backend può ruotare anche il refresh token: se ne manda uno
+      // nuovo, quello vecchio non vale più.
+      final nuovoRefresh = response.data['refresh_token'] as String?;
+      if (nuovoRefresh != null && nuovoRefresh.isNotEmpty) {
+        await _storage.write(key: 'refresh_token', value: nuovoRefresh);
+      }
+
+      _logger.i('Sessione rinnovata');
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _clearSession() async {
+    await _storage.delete(key: 'access_token');
+    await _storage.delete(key: 'refresh_token');
+    await _storage.delete(key: 'user_id');
   }
 
   // ============================================================================
@@ -301,14 +364,23 @@ class ApiClient {
   // OPTIMIZATION
   // ============================================================================
 
-  Future<List<dynamic>> scanOptimizations() async {
-    final response = await _dio.post('/optimization/scan');
-    return response.data;
+  /// Cerca occasioni di risparmio fra le bollette ricorrenti.
+  ///
+  /// Il percorso corretto è `/optimizations` al plurale: qui era scritto al
+  /// singolare, quindi ogni chiamata avrebbe risposto 404. E la risposta è
+  /// un oggetto con i totali, non una lista.
+  Future<Map<String, dynamic>> scanOptimizations({
+    List<String>? categories,
+  }) async {
+    final response = await _dio.post('/optimizations/scan', data: {
+      if (categories != null) 'categories': categories,
+    });
+    return response.data as Map<String, dynamic>;
   }
 
   Future<Map<String, dynamic>> getOptimizationLeads() async {
-    final response = await _dio.get('/optimization/leads');
-    return response.data;
+    final response = await _dio.get('/optimizations/leads');
+    return response.data as Map<String, dynamic>;
   }
 
   // ============================================================================

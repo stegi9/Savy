@@ -19,7 +19,6 @@ import 'features/onboarding/presentation/screens/onboarding_screen.dart';
 
 import 'core/providers/preferences_provider.dart';
 import 'core/providers/auth_provider.dart';
-import 'core/services/storage_helper.dart';
 
 class SavyApp extends ConsumerWidget {
   const SavyApp({super.key});
@@ -42,52 +41,48 @@ class SavyApp extends ConsumerWidget {
 }
 
 final routerProvider = Provider<GoRouter>((ref) {
-  final authState = ref.watch(authStateProvider);
+  // Lo stato di autenticazione viene osservato tramite un Listenable passato
+  // a GoRouter: la versione precedente creava un GoRouterRefreshStream il cui
+  // metodo update() non veniva mai chiamato da nessuno, quindi il router non
+  // si è mai accorto di un login o di un logout.
+  final notificatore = _AuthListenable(ref);
+  ref.onDispose(notificatore.dispose);
 
   return GoRouter(
-    initialLocation: '/onboarding', // Start with onboarding check
-    redirect: (context, state) async {
-      final isAuthenticated = ref.read(authStateProvider).isAuthenticated;
-      final isLoading = ref.read(authStateProvider).isLoading;
-      final currentPath = state.matchedLocation;
+    initialLocation: '/dashboard',
+    refreshListenable: notificatore,
+    // Il redirect è sincrono. Prima era asincrono e rileggeva il secure
+    // storage a ogni navigazione: lento, e capace di far sfarfallare le
+    // schermate mentre la lettura era in corso.
+    redirect: (context, state) {
+      final auth = ref.read(authStateProvider);
+      final onboardingFatto = ref.read(onboardingCompletedProvider);
+      final percorso = state.matchedLocation;
 
-      // Public routes that don't need auth check
-      final publicRoutes = [
+      // L'introduzione viene mostrata una volta sola, prima di tutto il resto.
+      if (!onboardingFatto && percorso != '/onboarding') return '/onboarding';
+      if (onboardingFatto && percorso == '/onboarding') {
+        return auth.isAuthenticated ? '/dashboard' : '/login';
+      }
+
+      // Finché non si sa se l'utente è autenticato non si sposta nulla:
+      // rimandarlo al login per poi riportarlo indietro è un lampo
+      // fastidioso a ogni avvio.
+      if (auth.isLoading) return null;
+
+      const pubbliche = {
         '/onboarding',
         '/login',
         '/reset-password',
         '/verify-email'
-      ];
-      final isPublicRoute =
-          publicRoutes.any((route) => currentPath.startsWith(route));
+      };
+      final ePubblica = pubbliche.any(percorso.startsWith);
 
-      // Check if onboarding is completed
-      final storage = StorageHelper.instance;
-      final onboardingCompleted =
-          await storage.read(key: 'onboarding_completed');
+      if (!auth.isAuthenticated && !ePubblica) return '/login';
 
-      // Show onboarding if not completed
-      if (onboardingCompleted == null && currentPath != '/onboarding') {
-        return '/onboarding';
-      }
-
-      // Still checking auth status - stay on current route
-      if (isLoading) {
-        return null;
-      }
-
-      // After onboarding is done, check auth
-      if (onboardingCompleted != null) {
-        // Not authenticated and trying to access protected route
-        if (!isAuthenticated && !isPublicRoute) {
-          return '/login';
-        }
-
-        // Authenticated and on login/onboarding page - go to dashboard
-        if (isAuthenticated &&
-            (currentPath == '/login' || currentPath == '/onboarding')) {
-          return '/dashboard';
-        }
+      if (auth.isAuthenticated &&
+          (percorso == '/login' || percorso == '/onboarding')) {
+        return '/dashboard';
       }
 
       return null;
@@ -160,22 +155,38 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const OptimizationScreen(),
       ),
     ],
-    refreshListenable: GoRouterRefreshStream(authState),
   );
 });
 
-/// Helper to make GoRouter reactive to auth changes
-class GoRouterRefreshStream extends ChangeNotifier {
-  GoRouterRefreshStream(AuthState authState) {
-    _authState = authState;
+/// Avvisa GoRouter quando cambia lo stato di autenticazione.
+///
+/// Si limita a notificare sui cambi che contano: ricostruire il router a ogni
+/// aggiornamento dello stato lo farebbe rivalutare anche quando cambia solo
+/// il flag di caricamento.
+class _AuthListenable extends ChangeNotifier {
+  late final ProviderSubscription<AuthState> _iscrizione;
+  late final ProviderSubscription<bool> _onboarding;
+
+  _AuthListenable(Ref ref) {
+    _onboarding = ref.listen<bool>(
+      onboardingCompletedProvider,
+      (_, __) => notifyListeners(),
+    );
+    _iscrizione = ref.listen<AuthState>(
+      authStateProvider,
+      (precedente, attuale) {
+        if (precedente?.isAuthenticated != attuale.isAuthenticated ||
+            precedente?.isLoading != attuale.isLoading) {
+          notifyListeners();
+        }
+      },
+    );
   }
 
-  late AuthState _authState;
-
-  void update(AuthState authState) {
-    if (_authState.isAuthenticated != authState.isAuthenticated) {
-      _authState = authState;
-      notifyListeners();
-    }
+  @override
+  void dispose() {
+    _iscrizione.close();
+    _onboarding.close();
+    super.dispose();
   }
 }
