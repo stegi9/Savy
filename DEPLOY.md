@@ -36,7 +36,7 @@ Da fare una volta sola. Conta circa quaranta minuti, quasi tutti di attesa.
 
 1. Registrati su [render.com](https://render.com) con GitHub.
 2. **New → Blueprint**, scegli il repository `Savy`. Render legge
-   `backend/render.yaml` e prepara il servizio da solo.
+   `render.yaml` e prepara il servizio da solo.
 3. Ti chiede i valori che il file lascia vuoti di proposito:
 
    | Variabile | Valore |

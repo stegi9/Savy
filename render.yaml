@@ -11,9 +11,11 @@ services:
   - type: web
     name: savy-api
     runtime: docker
-    rootDir: backend
-    dockerfilePath: ./Dockerfile
-    dockerContext: .
+    # Percorsi relativi alla radice del repository, che è dove Render cerca
+    # questo file. Il contesto è la cartella backend perché il Dockerfile
+    # copia requirements.txt e il codice come se fosse lì dentro.
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
     # Francoforte: è la regione europea, quindi i dati restano nell'Unione
     # e la latenza dall'Italia è di poche decine di millisecondi.
     region: frankfurt
