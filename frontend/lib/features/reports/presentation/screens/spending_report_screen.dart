@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../accounts/presentation/widgets/account_selector.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/providers/app_providers.dart';
@@ -18,70 +20,85 @@ class SpendingReportScreen extends ConsumerWidget {
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
       ),
-      body: RefreshIndicator(
-        onRefresh: () async {
-          ref.invalidate(spendingReportProvider);
-        },
-        color: AppColors.primary,
-        child: reportAsync.when(
-          data: (reportData) {
-            final report = reportData['data'] ?? {};
-            final categories =
-                (report['categories'] as List?)?.cast<Map<String, dynamic>>() ??
-                    [];
-            final totalSpent =
-                (report['total_spent'] as num?)?.toDouble() ?? 0.0;
-            final totalIncome =
-                (report['total_income'] as num?)?.toDouble() ?? 0.0;
-            final budget = (report['total_budget'] as num?)?.toDouble() ?? 0.0;
-            final netBalance = totalIncome - totalSpent;
-
-            return ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                _BalanceSummaryCard(
-                  totalIncome: totalIncome,
-                  totalSpent: totalSpent,
-                  netBalance: netBalance,
-                ),
-                const SizedBox(height: 16),
-                _BudgetCard(
-                  totalSpent: totalSpent,
-                  budget: budget,
-                ),
-                const SizedBox(height: 24),
-                if (categories.isNotEmpty) ...[
-                  const _SectionHeader(title: 'Distribuzione Spese'),
-                  const SizedBox(height: 16),
-                  _PieChartWidget(categories: categories),
-                  const SizedBox(height: 24),
-                  const _SectionHeader(title: 'Dettaglio per Categoria'),
-                  const SizedBox(height: 12),
-                  _CategoryBreakdown(
-                      categories: categories, totalSpent: totalSpent),
-                ] else
-                  _EmptyState(),
-              ],
-            );
-          },
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (e, s) => Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(Icons.error_outline,
-                    size: 64, color: AppColors.error),
-                const SizedBox(height: 16),
-                Text('Errore: $e'),
-                const SizedBox(height: 16),
-                ElevatedButton(
-                  onPressed: () => ref.invalidate(spendingReportProvider),
-                  child: const Text('Riprova'),
-                ),
-              ],
+      body: Column(
+        children: [
+          // Il filtro sta fuori dall'area che si aggiorna, così resta fermo
+          // mentre i dati sotto vengono ricaricati.
+          Padding(
+            padding: const EdgeInsets.only(top: 12, bottom: 4),
+            child: AccountFilterBar(
+              onChanged: (_) => ref.invalidate(spendingReportProvider),
             ),
           ),
-        ),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: () async {
+                ref.invalidate(spendingReportProvider);
+              },
+              color: AppColors.primary,
+              child: reportAsync.when(
+                data: (reportData) {
+                  final report = reportData['data'] ?? {};
+                  final categories = (report['categories'] as List?)
+                          ?.cast<Map<String, dynamic>>() ??
+                      [];
+                  final totalSpent =
+                      (report['total_spent'] as num?)?.toDouble() ?? 0.0;
+                  final totalIncome =
+                      (report['total_income'] as num?)?.toDouble() ?? 0.0;
+                  final budget =
+                      (report['total_budget'] as num?)?.toDouble() ?? 0.0;
+                  final netBalance = totalIncome - totalSpent;
+
+                  return ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      _BalanceSummaryCard(
+                        totalIncome: totalIncome,
+                        totalSpent: totalSpent,
+                        netBalance: netBalance,
+                      ),
+                      const SizedBox(height: 16),
+                      _BudgetCard(
+                        totalSpent: totalSpent,
+                        budget: budget,
+                      ),
+                      const SizedBox(height: 24),
+                      if (categories.isNotEmpty) ...[
+                        const _SectionHeader(title: 'Distribuzione Spese'),
+                        const SizedBox(height: 16),
+                        _PieChartWidget(categories: categories),
+                        const SizedBox(height: 24),
+                        const _SectionHeader(title: 'Dettaglio per Categoria'),
+                        const SizedBox(height: 12),
+                        _CategoryBreakdown(
+                            categories: categories, totalSpent: totalSpent),
+                      ] else
+                        _EmptyState(),
+                    ],
+                  );
+                },
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (e, s) => Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.error_outline,
+                          size: 64, color: AppColors.error),
+                      const SizedBox(height: 16),
+                      Text('Errore: $e'),
+                      const SizedBox(height: 16),
+                      ElevatedButton(
+                        onPressed: () => ref.invalidate(spendingReportProvider),
+                        child: const Text('Riprova'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

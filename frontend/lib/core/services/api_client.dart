@@ -3,6 +3,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:logger/logger.dart';
 
 import 'package:savy_frontend/core/services/ai_settings_service.dart';
+import 'package:savy_frontend/features/accounts/data/models/account_model.dart';
 import 'package:savy_frontend/core/services/storage_helper.dart';
 
 /// Centralized API client for all backend communication
@@ -248,9 +249,13 @@ class ApiClient {
   // TRANSACTIONS
   // ============================================================================
 
-  Future<List<dynamic>> getTransactions({String? categoryId}) async {
-    final response = await _dio.get('/transactions', queryParameters: {
+  Future<List<dynamic>> getTransactions({
+    String? categoryId,
+    String? accountId,
+  }) async {
+    final response = await _dio.get('/transactions/', queryParameters: {
       if (categoryId != null) 'category_id': categoryId,
+      if (accountId != null) 'account_id': accountId,
     });
     // Backend returns {success: true, data: {transactions: [...], count: N}}
     final data = response.data['data'];
@@ -263,15 +268,20 @@ class ApiClient {
     String? categoryId,
     String transactionType = 'expense',
     DateTime? transactionDate,
+    String? accountId,
+    String? transferAccountId,
   }) async {
     final date = transactionDate ?? DateTime.now();
     final response = await _dio.post('/transactions/', data: {
-      'merchant': description, // Backend expects 'merchant', not 'description'
+      'merchant': description, // il backend chiama questo campo 'merchant'
       'amount': amount,
       'transaction_type': transactionType,
       'date':
-          '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}', // YYYY-MM-DD format
-      'auto_categorize': true,
+          '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}',
+      // Un trasferimento non ha categoria: sposta soldi, non li spende.
+      'auto_categorize': transactionType != 'transfer',
+      if (accountId != null) 'account_id': accountId,
+      if (transferAccountId != null) 'transfer_account_id': transferAccountId,
     });
     return response.data;
   }
@@ -329,10 +339,14 @@ class ApiClient {
   // REPORTS
   // ============================================================================
 
-  Future<Map<String, dynamic>> getSpendingReport(
-      {String period = 'monthly'}) async {
+  Future<Map<String, dynamic>> getSpendingReport({
+    String period = 'monthly',
+    String? accountId,
+  }) async {
     final response = await _dio.post('/reports/spending', data: {
       'period': period,
+      // Assente significa "tutti i conti insieme".
+      if (accountId != null) 'account_id': accountId,
     });
     return response.data;
   }
@@ -341,10 +355,13 @@ class ApiClient {
   // ANALYTICS (DEEP DIVE)
   // ============================================================================
 
-  Future<Map<String, dynamic>> getDeepDiveAnalytics(
-      {String period = 'monthly'}) async {
+  Future<Map<String, dynamic>> getDeepDiveAnalytics({
+    String period = 'monthly',
+    String? accountId,
+  }) async {
     final response = await _dio.post('/analytics/deep-dive', data: {
       'period': period,
+      if (accountId != null) 'account_id': accountId,
     });
     return response.data;
   }
@@ -432,5 +449,66 @@ class ApiClient {
       if (baseUrl != null && baseUrl.isNotEmpty) 'base_url': baseUrl,
     });
     return response.data as Map<String, dynamic>;
+  }
+
+  // ============================================================================
+  // CONTI
+  // ============================================================================
+
+  Future<AccountsSummary> getAccounts({bool includeArchived = false}) async {
+    final response = await _dio.get('/accounts', queryParameters: {
+      'include_archived': includeArchived,
+    });
+    return AccountsSummary.fromJson(response.data as Map<String, dynamic>);
+  }
+
+  Future<Account> createAccount({
+    required String name,
+    String accountType = 'checking',
+    double initialBalance = 0,
+    String currency = 'EUR',
+  }) async {
+    final response = await _dio.post('/accounts', data: {
+      'name': name,
+      'account_type': accountType,
+      'initial_balance': initialBalance,
+      'currency': currency,
+    });
+    return Account.fromJson(response.data as Map<String, dynamic>);
+  }
+
+  Future<Account> updateAccount(
+    String accountId, {
+    String? name,
+    String? accountType,
+    double? initialBalance,
+    String? color,
+  }) async {
+    final response = await _dio.put('/accounts/$accountId', data: {
+      if (name != null) 'name': name,
+      if (accountType != null) 'account_type': accountType,
+      if (initialBalance != null) 'initial_balance': initialBalance,
+      if (color != null) 'color': color,
+    });
+    return Account.fromJson(response.data as Map<String, dynamic>);
+  }
+
+  /// Chiude o riapre un conto.
+  ///
+  /// Archiviare non tocca i movimenti: il conto sparisce dalle scelte e dal
+  /// totale, ma i report sui periodi passati restano quelli di sempre.
+  Future<Account> archiveAccount(String accountId,
+      {bool archived = true}) async {
+    final response = await _dio.post(
+      '/accounts/$accountId/archive',
+      queryParameters: {'archived': archived},
+    );
+    return Account.fromJson(response.data as Map<String, dynamic>);
+  }
+
+  /// Elimina un conto senza movimenti. Con dei movimenti il backend
+  /// risponde 409 e va archiviato invece che cancellato.
+  Future<void> deleteAccount(String accountId) async {
+    await _dio.delete('/accounts/$accountId');
   }
 }

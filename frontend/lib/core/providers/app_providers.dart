@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../features/accounts/presentation/providers/accounts_provider.dart';
 import '../constants/env.dart';
 import '../services/api_client.dart';
 import '../services/storage_helper.dart';
@@ -42,7 +43,9 @@ final transactionsProvider = FutureProvider<List<dynamic>>((ref) async {
     return [];
   }
   final apiClient = ref.watch(apiClientProvider);
-  return await apiClient.getTransactions();
+  // Segue il conto selezionato: null significa tutti i conti insieme.
+  final conto = ref.watch(selectedAccountProvider);
+  return await apiClient.getTransactions(accountId: conto);
 });
 
 // Categories Provider

@@ -10,6 +10,7 @@ import 'features/transactions/presentation/screens/transactions_screen.dart';
 import 'features/categories/presentation/screens/categories_screen.dart';
 import 'features/bills/presentation/screens/bills_screen.dart';
 import 'features/settings/presentation/screens/settings_screen.dart';
+import 'features/accounts/presentation/screens/accounts_screen.dart';
 import 'features/settings/presentation/screens/ai_settings_screen.dart';
 import 'features/reports/presentation/screens/spending_report_screen.dart';
 import 'features/chat/presentation/screens/chat_screen.dart';
@@ -133,6 +134,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/settings',
         builder: (context, state) => const SettingsScreen(),
+      ),
+      GoRoute(
+        path: '/accounts',
+        builder: (context, state) => const AccountsScreen(),
       ),
       GoRoute(
         path: '/settings/ai',

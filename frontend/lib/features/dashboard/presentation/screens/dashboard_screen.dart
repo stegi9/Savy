@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:fl_chart/fl_chart.dart';
+import '../../../accounts/presentation/providers/accounts_provider.dart';
+import '../../../accounts/presentation/widgets/account_selector.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/providers/app_providers.dart';
 import '../../../../core/widgets/modern_widgets.dart';
@@ -115,7 +117,9 @@ class DashboardScreen extends ConsumerWidget {
     final bills = data['bills'] as List;
     final reportData = data['report'];
 
-    final currentBalance = _parseDouble(profile['current_balance']);
+    // Il saldo arriva dai conti: è la somma di quelli attivi, oppure quello
+    // del singolo conto se l'utente ne ha selezionato uno.
+    final currentBalance = _parseDouble(data['balance']);
     final monthlyBudget = _parseDouble(settings['monthly_budget']);
     final fullName = profile['full_name'] as String;
 
@@ -145,6 +149,10 @@ class DashboardScreen extends ConsumerWidget {
                 const SizedBox(height: 24),
 
                 // Stats Row
+                // Una scheda per conto, toccabile per filtrare tutto il
+                // resto della schermata. Compare solo con più di un conto.
+                const _SezioneConti(),
+
                 _StatsRow(reportData: reportData),
 
                 const SizedBox(height: 24),
@@ -927,6 +935,47 @@ class _ModernBillsList extends StatelessWidget {
           );
         }),
       ],
+    );
+  }
+}
+
+/// Striscia dei conti sotto il saldo totale.
+///
+/// Con un conto solo non aggiunge nulla che non sia già nella scheda del
+/// saldo, quindi non viene mostrata.
+class _SezioneConti extends ConsumerWidget {
+  const _SezioneConti();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final conti = ref.watch(activeAccountsProvider);
+    if (conti.length < 2) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 10),
+            child: Text(
+              'I tuoi conti',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+          ),
+          // Fuori dal padding laterale della lista, così lo scorrimento
+          // orizzontale arriva fino al bordo dello schermo.
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 0),
+            child: AccountBalanceStrip(
+              onTap: (_) {
+                ref.invalidate(dashboardDataProvider);
+                ref.invalidate(spendingReportProvider);
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

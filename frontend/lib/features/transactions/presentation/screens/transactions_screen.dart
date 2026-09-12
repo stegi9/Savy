@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import '../../../accounts/presentation/providers/accounts_provider.dart';
+import '../../../accounts/presentation/widgets/account_selector.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/providers/app_providers.dart';
 import '../../../../core/l10n/app_strings.dart';
@@ -48,51 +50,66 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
           ),
         ],
       ),
-      body: transactionsAsync.when(
-        data: (transactions) {
-          final List<TransactionModel> transactionModels =
-              transactions.map((t) => TransactionModel.fromJson(t)).toList();
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: AccountFilterBar(
+              onChanged: (_) => ref.invalidate(transactionsProvider),
+            ),
+          ),
+          Expanded(
+            child: transactionsAsync.when(
+              data: (transactions) {
+                final List<TransactionModel> transactionModels = transactions
+                    .map((t) => TransactionModel.fromJson(t))
+                    .toList();
 
-          final filtered = transactionModels.where((t) {
-            if (_filter == 'review') {
-              return t.needsReview || t.categoryId == null;
-            }
-            if (_filter == 'income') return t.transactionType == 'income';
-            if (_filter == 'expense') return t.transactionType == 'expense';
-            return true;
-          }).toList();
+                final filtered = transactionModels.where((t) {
+                  if (_filter == 'review') {
+                    return t.needsReview || t.categoryId == null;
+                  }
+                  if (_filter == 'income') return t.transactionType == 'income';
+                  if (_filter == 'expense') {
+                    return t.transactionType == 'expense';
+                  }
+                  return true;
+                }).toList();
 
-          if (filtered.isEmpty) {
-            return _buildEmptyState(theme);
-          }
+                if (filtered.isEmpty) {
+                  return _buildEmptyState(theme);
+                }
 
-          return RefreshIndicator(
-            onRefresh: () async {
-              ref.invalidate(transactionsProvider);
-            },
-            child: ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: filtered.length,
-              itemBuilder: (context, index) {
-                final transaction = filtered[index];
-                return _TransactionCard(
-                  key: ValueKey('card_${transaction.id}'),
-                  transaction: transaction,
-                  onDelete: () async {
-                    return await _deleteTransaction(transaction.id);
+                return RefreshIndicator(
+                  onRefresh: () async {
+                    ref.invalidate(transactionsProvider);
                   },
-                  onEdit: () async {
-                    await _showCategoryPicker(transaction);
-                  },
+                  child: ListView.builder(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: filtered.length,
+                    itemBuilder: (context, index) {
+                      final transaction = filtered[index];
+                      return _TransactionCard(
+                        key: ValueKey('card_${transaction.id}'),
+                        transaction: transaction,
+                        onDelete: () async {
+                          return await _deleteTransaction(transaction.id);
+                        },
+                        onEdit: () async {
+                          await _showCategoryPicker(transaction);
+                        },
+                      );
+                    },
+                  ),
                 );
               },
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, s) => Center(
+                  child: Text('Errore: $e',
+                      style: TextStyle(color: theme.colorScheme.error))),
             ),
-          );
-        },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, s) => Center(
-            child: Text('Errore: $e',
-                style: TextStyle(color: theme.colorScheme.error))),
+          ),
+        ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _showAddTransactionDialog,
@@ -344,6 +361,12 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     final amountController = TextEditingController();
     final descController = TextEditingController();
     String transactionType = 'expense';
+    final conti = ref.read(activeAccountsProvider);
+    // Si parte dal conto già selezionato nel filtro, o dal primo: è quasi
+    // sempre quello giusto, e evita una scelta in più a ogni spesa.
+    String? contoId = ref.read(selectedAccountProvider) ??
+        (conti.isNotEmpty ? conti.first.id : null);
+    String? contoDestinazione;
     final theme = Theme.of(context);
 
     await showDialog(
@@ -386,13 +409,50 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                       label: Text(AppStrings.get('income')),
                       icon: const Icon(Icons.arrow_downward),
                     ),
+                    // Disponibile solo con almeno due conti: con uno solo
+                    // non c'è dove trasferire.
+                    if (conti.length > 1)
+                      const ButtonSegment(
+                        value: 'transfer',
+                        label: Text('Giro'),
+                        icon: Icon(Icons.swap_horiz),
+                      ),
                   ],
                   selected: {transactionType},
                   onSelectionChanged: (Set<String> newSelection) {
-                    setState(() => transactionType = newSelection.first);
+                    setState(() {
+                      transactionType = newSelection.first;
+                      if (transactionType != 'transfer') {
+                        contoDestinazione = null;
+                      }
+                    });
                   },
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 16),
+
+                // Scelta dei conti. Con un conto solo non serve mostrarla.
+                if (conti.length > 1) ...[
+                  AccountDropdown(
+                    value: contoId,
+                    label: transactionType == 'transfer' ? 'Da' : 'Conto',
+                    onChanged: (v) => setState(() {
+                      contoId = v;
+                      // Se la destinazione coincide con la nuova partenza,
+                      // va azzerata: un giro su se stesso non ha senso.
+                      if (contoDestinazione == v) contoDestinazione = null;
+                    }),
+                  ),
+                  if (transactionType == 'transfer') ...[
+                    const SizedBox(height: 12),
+                    AccountDropdown(
+                      value: contoDestinazione,
+                      label: 'A',
+                      escludi: contoId,
+                      onChanged: (v) => setState(() => contoDestinazione = v),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                ],
                 TextField(
                   controller: amountController,
                   decoration: InputDecoration(
@@ -454,10 +514,21 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                 }
 
                 Navigator.pop(context);
+                if (transactionType == 'transfer' &&
+                    contoDestinazione == null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Scegli il conto di destinazione'),
+                    ),
+                  );
+                  return;
+                }
                 await _createTransaction(
                   amount,
                   descController.text,
                   transactionType,
+                  contoId,
+                  contoDestinazione,
                 );
               },
               style: ElevatedButton.styleFrom(
@@ -473,7 +544,12 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   }
 
   Future<void> _createTransaction(
-      double amount, String description, String type) async {
+    double amount,
+    String description,
+    String type, [
+    String? accountId,
+    String? transferAccountId,
+  ]) async {
     // Force refresh and wait for categories
     ref.invalidate(categoriesProvider);
     final categories = await ref.read(categoriesProvider.future);
@@ -552,9 +628,14 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
         amount: amount,
         description: description,
         transactionType: type,
+        accountId: accountId,
+        transferAccountId: transferAccountId,
       );
       ref.invalidate(transactionsProvider);
       ref.invalidate(dashboardDataProvider);
+      // I saldi cambiano a ogni movimento: senza questo la scheda del conto
+      // resterebbe sul valore di prima finché non si riapre la schermata.
+      ref.read(accountsProvider.notifier).refresh();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(

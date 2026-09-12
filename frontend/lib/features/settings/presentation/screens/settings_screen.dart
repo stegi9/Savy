@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/providers/ai_provider.dart';
+import '../../../accounts/presentation/providers/accounts_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/providers/app_providers.dart';
 import '../../../../core/providers/preferences_provider.dart';
@@ -122,6 +123,49 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       label: AppStrings.get('balanceLabel'),
                       icon: Icons.account_balance_wallet_outlined,
                       keyboardType: TextInputType.number,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 24),
+                _SettingsSection(
+                  title: 'Conti',
+                  icon: Icons.account_balance_outlined,
+                  children: [
+                    Consumer(
+                      builder: (context, ref, _) {
+                        final conti = ref.watch(activeAccountsProvider);
+                        return ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            'Gestisci i conti',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: colorScheme.onSurface,
+                            ),
+                          ),
+                          subtitle: Text(
+                            conti.length <= 1
+                                ? 'Aggiungi carte, contanti o altri conti per tenerli separati.'
+                                : '${conti.length} conti attivi',
+                            style: TextStyle(
+                              color:
+                                  colorScheme.onSurface.withValues(alpha: 0.7),
+                            ),
+                          ),
+                          leading: Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: colorScheme.primary.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Icon(Icons.account_balance_outlined,
+                                color: colorScheme.primary),
+                          ),
+                          trailing: Icon(Icons.chevron_right,
+                              color: colorScheme.onSurface),
+                          onTap: () => context.push('/accounts'),
+                        );
+                      },
                     ),
                   ],
                 ),
