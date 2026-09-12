@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/providers/app_providers.dart';
+import '../../../../core/providers/preferences_provider.dart';
+import '../../../../core/l10n/app_strings.dart';
+import '../../../../core/services/biometric_auth_service.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -27,16 +31,59 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     super.dispose();
   }
 
+  Future<bool> _checkBiometricAvailability() async {
+    try {
+      final bioAuth = BiometricAuthService();
+      return await bioAuth.isAvailable();
+    } catch (e) {
+      return false;
+    }
+  }
+
+  Future<void> _enableBiometric() async {
+    final bioAuth = BiometricAuthService();
+    final authenticated = await bioAuth.authenticate(
+      reason: 'Abilita autenticazione biometrica per Savy',
+    );
+    
+    if (authenticated) {
+      // TODO: Save preference
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Autenticazione biometrica abilitata'),
+            backgroundColor: AppColors.success,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _disableBiometric() async {
+    // TODO: Remove preference
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Autenticazione biometrica disabilitata'),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final settingsAsync = ref.watch(userSettingsProvider);
+    final prefsState = ref.watch(preferencesProvider);
+    final prefsNotifier = ref.read(preferencesProvider.notifier);
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
-        title: const Text('Impostazioni'),
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
+        title: Text(AppStrings.get('settingsTitle')),
+        backgroundColor: colorScheme.primary,
+        foregroundColor: colorScheme.onPrimary,
       ),
       body: settingsAsync.when(
         data: (settings) {
@@ -61,18 +108,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _SettingsSection(
-                  title: 'Profilo',
+                  title: AppStrings.get('profileSection'),
                   icon: Icons.person_outline,
                   children: [
                     _SettingsTextField(
                       controller: _nameController,
-                      label: 'Nome completo',
+                      label: AppStrings.get('nameLabel'),
                       icon: Icons.badge_outlined,
                     ),
                     const SizedBox(height: 16),
                     _SettingsTextField(
                       controller: _balanceController,
-                      label: 'Saldo corrente (€)',
+                      label: AppStrings.get('balanceLabel'),
                       icon: Icons.account_balance_wallet_outlined,
                       keyboardType: TextInputType.number,
                     ),
@@ -80,12 +127,34 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
                 const SizedBox(height: 24),
                 _SettingsSection(
-                  title: 'Budget',
+                  title: AppStrings.get('banksSection'),
+                  icon: Icons.account_balance,
+                  children: [
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(AppStrings.get('addBankTitle'), style: TextStyle(fontWeight: FontWeight.w600, color: colorScheme.onSurface)),
+                      subtitle: Text(AppStrings.get('addBankSubtitle'), style: TextStyle(color: colorScheme.onSurface.withOpacity(0.7))),
+                      leading: Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: colorScheme.primary.withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Icon(Icons.add_link, color: colorScheme.primary),
+                      ),
+                      trailing: Icon(Icons.chevron_right, color: colorScheme.onSurface),
+                      onTap: () => context.push('/bank-connect'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 24),
+                _SettingsSection(
+                  title: AppStrings.get('budgetSection'),
                   icon: Icons.savings_outlined,
                   children: [
                     _SettingsTextField(
                       controller: _budgetController,
-                      label: 'Budget mensile (€)',
+                      label: AppStrings.get('budgetLabel'),
                       icon: Icons.euro,
                       keyboardType: TextInputType.number,
                     ),
@@ -93,26 +162,97 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
                 const SizedBox(height: 24),
                 _SettingsSection(
-                  title: 'Notifiche',
+                  title: AppStrings.get('notificationsSection'),
                   icon: Icons.notifications_outlined,
                   children: [
                     _SettingsSwitch(
-                      title: 'Avvisi budget',
-                      subtitle: 'Ricevi notifiche quando superi il budget',
+                      title: AppStrings.get('budgetAlertTitle'),
+                      subtitle: AppStrings.get('budgetAlertSubtitle'),
                       value: _budgetNotifications,
                       onChanged: (value) => setState(() => _budgetNotifications = value),
                     ),
                     _SettingsSwitch(
-                      title: 'Consigli AI',
-                      subtitle: 'Suggerimenti finanziari personalizzati',
+                      title: AppStrings.get('aiTipsTitle'),
+                      subtitle: AppStrings.get('aiTipsSubtitle'),
                       value: _aiTips,
                       onChanged: (value) => setState(() => _aiTips = value),
                     ),
                     _SettingsSwitch(
-                      title: 'Alert ottimizzazioni',
-                      subtitle: 'Notifiche per offerte migliori',
+                      title: AppStrings.get('optAlertTitle'),
+                      subtitle: AppStrings.get('optAlertSubtitle'),
                       value: _optimizationAlerts,
                       onChanged: (value) => setState(() => _optimizationAlerts = value),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 24),
+                _SettingsSection(
+                  title: AppStrings.get('appearanceSection'),
+                  icon: Icons.palette_outlined,
+                  children: [
+                    _SettingsSwitch(
+                      title: AppStrings.get('darkModeTitle'),
+                      subtitle: AppStrings.get('darkModeSubtitle'),
+                      value: prefsNotifier.isDarkMode,
+                      onChanged: (value) => prefsNotifier.toggleTheme(value),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8.0, left: 4),
+                      child: Row(
+                        children: [
+                          Icon(Icons.info_outline, size: 16, color: theme.colorScheme.primary),
+                          const SizedBox(width: 8),
+                          Text(
+                            AppStrings.get('settingsApplyImmediately'),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: theme.colorScheme.primary,
+                              fontStyle: FontStyle.italic,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 24),
+                _SettingsSection(
+                  title: 'Sicurezza',
+                  icon: Icons.security_outlined,
+                  children: [
+                    FutureBuilder<bool>(
+                      future: _checkBiometricAvailability(),
+                      builder: (context, snapshot) {
+                        final isAvailable = snapshot.data ?? false;
+                        return _SettingsSwitch(
+                          title: 'Autenticazione Biometrica',
+                          subtitle: isAvailable 
+                              ? 'Usa Face ID / Fingerprint per accedere'
+                              : 'Non disponibile su questo dispositivo',
+                          value: false, // TODO: Load from preferences
+                          onChanged: (value) {
+                            if (!isAvailable) return; // Early return if not available
+                            if (value) {
+                              _enableBiometric();
+                            } else {
+                              _disableBiometric();
+                            }
+                          },
+                        );
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 24),
+                _SettingsSection(
+                  title: AppStrings.get('languageSection'),
+                  icon: Icons.language,
+                  children: [
+                    _SettingsSwitch(
+                      title: AppStrings.get('languageTitle'),
+                      subtitle: AppStrings.get('languageSubtitle'),
+                      value: !prefsNotifier.isItalian,
+                      onChanged: (value) => prefsNotifier.setLocale(value ? 'en' : 'it'),
                     ),
                   ],
                 ),
@@ -193,10 +333,12 @@ class _SettingsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: theme.cardColor,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
@@ -214,10 +356,10 @@ class _SettingsSection extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: AppColors.primary.withOpacity(0.1),
+                  color: theme.colorScheme.primary.withOpacity(0.1),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: Icon(icon, color: AppColors.primary, size: 20),
+                child: Icon(icon, color: theme.colorScheme.primary, size: 20),
               ),
               const SizedBox(width: 12),
               Text(
@@ -225,7 +367,7 @@ class _SettingsSection extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
+                  color: theme.colorScheme.onSurface,
                 ),
               ),
             ],
@@ -253,20 +395,25 @@ class _SettingsTextField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    
     return TextField(
       controller: controller,
+      style: TextStyle(color: theme.colorScheme.onSurface),
       decoration: InputDecoration(
         labelText: label,
-        prefixIcon: Icon(icon, color: AppColors.primary),
+        labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
+        prefixIcon: Icon(icon, color: theme.colorScheme.primary),
         filled: true,
-        fillColor: AppColors.background,
+        fillColor: isDark ? theme.scaffoldBackgroundColor : AppColors.background,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: AppColors.primary, width: 2),
+          borderSide: BorderSide(color: theme.colorScheme.primary, width: 2),
         ),
       ),
       keyboardType: keyboardType,
@@ -289,11 +436,14 @@ class _SettingsSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.background,
+        color: isDark ? theme.scaffoldBackgroundColor : AppColors.background,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
@@ -307,7 +457,7 @@ class _SettingsSwitch extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.textPrimary,
+                    color: theme.colorScheme.onSurface,
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -315,7 +465,7 @@ class _SettingsSwitch extends StatelessWidget {
                   subtitle,
                   style: TextStyle(
                     fontSize: 13,
-                    color: AppColors.textSecondary,
+                    color: theme.colorScheme.onSurface.withOpacity(0.7),
                   ),
                 ),
               ],
@@ -324,7 +474,7 @@ class _SettingsSwitch extends StatelessWidget {
           Switch(
             value: value,
             onChanged: onChanged,
-            activeColor: AppColors.primary,
+            activeThumbColor: theme.colorScheme.primary,
           ),
         ],
       ),
@@ -343,17 +493,19 @@ class _SaveButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    
     return Container(
       width: double.infinity,
       height: 56,
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [AppColors.primary, AppColors.primaryDark],
+          colors: [theme.colorScheme.primary, AppColors.primaryDark],
         ),
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primary.withOpacity(0.4),
+            color: theme.colorScheme.primary.withOpacity(0.4),
             blurRadius: 12,
             offset: const Offset(0, 6),
           ),
@@ -377,18 +529,13 @@ class _SaveButton extends StatelessWidget {
                   color: Colors.white,
                 ),
               )
-            : const Row(
+            : Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.save_outlined, color: Colors.white),
-                  SizedBox(width: 12),
+                  const Icon(Icons.save_outlined, color: Colors.white),
+                  const SizedBox(width: 12),
                   Text(
-                    'Salva Modifiche',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                    ),
+                    AppStrings.get('save'),
                   ),
                 ],
               ),

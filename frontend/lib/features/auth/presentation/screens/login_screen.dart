@@ -1,13 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/services/api_client.dart';
 import '../../../../core/theme/app_colors.dart';
-
-final apiClientProvider = Provider<ApiClient>((ref) {
-  return ApiClient(baseUrl: 'http://10.0.2.2:8000/api/v1');
-});
+import '../../../../core/providers/auth_provider.dart';
+import '../../../../core/providers/app_providers.dart';
+import '../../../../core/services/storage_helper.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -16,13 +14,14 @@ class LoginScreen extends ConsumerStatefulWidget {
   ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
+
 class _LoginScreenState extends ConsumerState<LoginScreen>
     with SingleTickerProviderStateMixin {
-  final _emailController = TextEditingController(text: 'demo@savy.app');
-  final _passwordController = TextEditingController(text: 'password123');
+  final _emailController = TextEditingController(text: 'stegi@gmail.com');
+  final _passwordController = TextEditingController(text: 'ciaociao1234');
   bool _isLoading = false;
   bool _isRegisterMode = false;
-  final _storage = const FlutterSecureStorage();
+  final _storage = StorageHelper.instance;
   final _nameController = TextEditingController();
   late AnimationController _animController;
   late Animation<double> _fadeAnimation;
@@ -68,11 +67,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         _emailController.text,
         _passwordController.text,
       );
+      
+      final token = response['access_token'] as String;
+      final userId = response['user_id'] as String? ?? '';
+      
+      // Update auth state (this also saves to secure storage)
+      await ref.read(authStateProvider.notifier).login(token, userId);
+      
+      print("[Login] Token saved and auth state updated");
 
-      await _storage.write(
-        key: 'access_token',
-        value: response['access_token'],
-      );
+      // Invalidate providers to force refresh with new token
+      ref.invalidate(dashboardDataProvider);
 
       if (mounted) {
         context.go('/dashboard');
@@ -109,14 +114,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         _nameController.text,
       );
 
-      await _storage.write(
-        key: 'access_token',
-        value: response['access_token'],
-      );
+      final token = response['access_token'] as String;
+      final userId = response['user_id'] as String? ?? '';
+      
+      // Update auth state (this also saves to secure storage)
+      await ref.read(authStateProvider.notifier).login(token, userId);
 
       if (mounted) {
         _showSnackBar('Account creato con successo!', isError: false);
         await Future.delayed(const Duration(milliseconds: 500));
+        
+        // Invalidate providers
+        ref.invalidate(dashboardDataProvider);
+        
         context.go('/dashboard');
       }
     } catch (e) {
@@ -276,11 +286,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: AppColors.primary, width: 2),
+          borderSide: const BorderSide(color: AppColors.primary, width: 2),
         ),
       ),
       obscureText: isPassword,
       keyboardType: keyboardType,
+      style: const TextStyle(color: Colors.black87), // Force black text on white card
     );
   }
 
@@ -331,7 +342,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       },
       child: RichText(
         text: TextSpan(
-          style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
+          style: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
           children: [
             TextSpan(
               text: _isRegisterMode
@@ -340,7 +351,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             ),
             TextSpan(
               text: _isRegisterMode ? 'Accedi' : 'Registrati',
-              style: TextStyle(
+              style: const TextStyle(
                 color: AppColors.primary,
                 fontWeight: FontWeight.bold,
               ),

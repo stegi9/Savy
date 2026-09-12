@@ -33,8 +33,8 @@ class UserRepository(BaseRepository[User]):
         
         return self.create({
             "id": demo_uuid,
-            "email": "demo@savy.app",
-            "hashed_password": hash_password("demo123"),
+            "email": "stegi@gmail.com",
+            "hashed_password": hash_password("ciaociao1234"),
             "full_name": "Demo User",
             "current_balance": 1500.00,
             "currency": "EUR"

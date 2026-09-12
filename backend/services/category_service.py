@@ -16,9 +16,12 @@ class CategoryService:
     def __init__(self, db: Session):
         self.repo = CategoryRepository(db)
     
-    def get_all_categories(self, user_id: str) -> List[dict]:
+    def get_all_categories(self, user_id: str, category_type: Optional[str] = None) -> List[dict]:
         """Get all categories for a user."""
         categories = self.repo.get_user_categories(user_id)
+        
+        if category_type:
+             categories = [c for c in categories if c.category_type == category_type]
         
         return [
             {
@@ -97,6 +100,7 @@ class CategoryService:
             "name": category.name,
             "icon": category.icon,
             "color": category.color,
+            "category_type": category.category_type or "expense",
             "budget_monthly": float(category.budget_monthly) if category.budget_monthly else None,
             "is_system": category.is_system,
             "created_at": category.created_at.isoformat() if category.created_at else None,
@@ -126,6 +130,7 @@ class CategoryService:
                 "name": cat.name,
                 "icon": cat.icon,
                 "color": cat.color,
+                "category_type": cat.category_type or "expense",
                 "budget_monthly": float(cat.budget_monthly) if cat.budget_monthly else None,
                 "is_system": cat.is_system,
                 "created_at": cat.created_at.isoformat() if cat.created_at else None,

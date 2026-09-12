@@ -47,11 +47,11 @@ class SpendingReportScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 24),
                 if (categories.isNotEmpty) ...[
-                  _SectionHeader(title: 'Distribuzione Spese'),
+                  const _SectionHeader(title: 'Distribuzione Spese'),
                   const SizedBox(height: 16),
                   _PieChartWidget(categories: categories),
                   const SizedBox(height: 24),
-                  _SectionHeader(title: 'Dettaglio per Categoria'),
+                  const _SectionHeader(title: 'Dettaglio per Categoria'),
                   const SizedBox(height: 12),
                   _CategoryBreakdown(categories: categories, totalSpent: totalSpent),
                 ] else
@@ -64,7 +64,7 @@ class SpendingReportScreen extends ConsumerWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.error_outline, size: 64, color: AppColors.error),
+                const Icon(Icons.error_outline, size: 64, color: AppColors.error),
                 const SizedBox(height: 16),
                 Text('Errore: $e'),
                 const SizedBox(height: 16),
@@ -248,7 +248,7 @@ class _BudgetCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
+              const Text(
                 'Budget Mensile',
                 style: TextStyle(
                   fontSize: 16,
@@ -293,11 +293,11 @@ class _BudgetCard extends StatelessWidget {
             children: [
               Text(
                 'Speso: €${totalSpent.toStringAsFixed(2)}',
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
               ),
               Text(
                 'Budget: €${budget.toStringAsFixed(2)}',
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
               ),
             ],
           ),
@@ -316,7 +316,7 @@ class _SectionHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       title,
-      style: TextStyle(
+      style: const TextStyle(
         fontSize: 20,
         fontWeight: FontWeight.bold,
         color: AppColors.textPrimary,
@@ -440,7 +440,7 @@ class _CategoryBreakdown extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(
                       '$count transazion${count == 1 ? 'e' : 'i'} • ${percentage.toStringAsFixed(1)}%',
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 12,
                         color: AppColors.textSecondary,
                       ),
@@ -490,11 +490,11 @@ class _EmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(48),
-      child: Column(
+      child: const Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Icon(Icons.pie_chart_outline, size: 80, color: AppColors.textSecondary),
-          const SizedBox(height: 24),
+          SizedBox(height: 24),
           Text(
             'Nessuna spesa registrata',
             style: TextStyle(
@@ -503,7 +503,7 @@ class _EmptyState extends StatelessWidget {
               color: AppColors.textPrimary,
             ),
           ),
-          const SizedBox(height: 12),
+          SizedBox(height: 12),
           Text(
             'Inizia ad aggiungere transazioni per vedere i report',
             textAlign: TextAlign.center,

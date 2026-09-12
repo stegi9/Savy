@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Body
 from sqlalchemy.orm import Session
 from typing import Optional
 from pydantic import BaseModel, Field
+from datetime import date, datetime
 import structlog
 
 from db.database import get_db
@@ -22,7 +23,9 @@ router = APIRouter(prefix="/reports", tags=["reports"])
 
 class SpendingReportRequest(BaseModel):
     """Request body for spending report."""
-    period: str = Field("monthly", description="Report period: weekly, monthly, or yearly")
+    period: str = Field("monthly", description="Report period: weekly, monthly, yearly, or custom")
+    start_date: Optional[date] = Field(None, description="Start date for custom period")
+    end_date: Optional[date] = Field(None, description="End date for custom period")
 
 
 @router.post("/spending", response_model=SpendingReportResponse)
@@ -40,11 +43,20 @@ async def get_spending_report(
         logger.info("get_spending_report_request", user_id=current_user.id, period=request.period)
         
         # Validate period
-        if request.period not in ["weekly", "monthly", "yearly"]:
+        # Validate period
+        if request.period not in ["weekly", "monthly", "yearly", "custom"]:
             raise HTTPException(
                 status_code=400,
-                detail=f"Invalid period '{request.period}'. Must be: weekly, monthly, or yearly"
+                detail=f"Invalid period '{request.period}'. Must be: weekly, monthly, yearly, or custom"
             )
+            
+        # Parse dates if provided
+        start_date = None
+        end_date = None
+        if request.start_date:
+            start_date = datetime.combine(request.start_date, datetime.min.time())
+        if request.end_date:
+            end_date = datetime.combine(request.end_date, datetime.max.time())
         
         # Initialize repositories and service
         report_repository = ReportRepository(db)
@@ -54,7 +66,9 @@ async def get_spending_report(
         # Generate report
         report = report_service.generate_spending_report(
             user_id=current_user.id,
-            period=request.period
+            period=request.period,
+            start_date=start_date,
+            end_date=end_date
         )
         
         logger.info(

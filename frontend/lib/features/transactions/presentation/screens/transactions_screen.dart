@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/providers/app_providers.dart';
+import '../../../../core/l10n/app_strings.dart';
 import '../../data/models/transaction_model.dart';
 
 class TransactionsScreen extends ConsumerStatefulWidget {
@@ -19,24 +20,26 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   @override
   Widget build(BuildContext context) {
     final transactionsAsync = ref.watch(transactionsProvider);
+    final theme = Theme.of(context);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
-        title: const Text('Transazioni'),
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
+        title: Text(AppStrings.get('actionTransaction')),
+        backgroundColor: theme.colorScheme.primary,
+        foregroundColor: theme.colorScheme.onPrimary,
         actions: [
           PopupMenuButton<String>(
             initialValue: _filter,
-            icon: Icon(Icons.filter_list, color: Colors.white),
+            icon: Icon(Icons.filter_list, color: theme.colorScheme.onPrimary),
             onSelected: (value) => setState(() => _filter = value),
             itemBuilder: (context) => [
-              const PopupMenuItem(value: 'all', child: Text('Tutte')),
-              const PopupMenuItem(value: 'review', child: Text('Da rivedere')),
-              const PopupMenuItem(value: 'income', child: Text('Solo entrate')),
-              const PopupMenuItem(value: 'expense', child: Text('Solo uscite')),
+              PopupMenuItem(value: 'all', child: Text(AppStrings.get('filterAll'))),
+              PopupMenuItem(value: 'review', child: Text(AppStrings.get('filterReview'))),
+              PopupMenuItem(value: 'income', child: Text(AppStrings.get('filterIncome'))),
+              PopupMenuItem(value: 'expense', child: Text(AppStrings.get('filterExpense'))),
             ],
+            color: theme.cardColor,
           ),
         ],
       ),
@@ -53,45 +56,45 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
           }).toList();
 
           if (filtered.isEmpty) {
-            return _buildEmptyState();
+            return _buildEmptyState(theme);
           }
 
           return RefreshIndicator(
             onRefresh: () async {
               ref.invalidate(transactionsProvider);
             },
-          child: ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: filtered.length,
-            itemBuilder: (context, index) {
-              final transaction = filtered[index];
-              return _TransactionCard(
-                key: ValueKey('card_${transaction.id}'),
-                transaction: transaction,
-                onDelete: () async {
-                  await _deleteTransaction(transaction.id);
-                },
-                onEdit: () async {
-                  await _showCategoryPicker(transaction);
-                },
-              );
-            },
-          ),
+            child: ListView.builder(
+              padding: const EdgeInsets.all(16),
+              itemCount: filtered.length,
+              itemBuilder: (context, index) {
+                final transaction = filtered[index];
+                return _TransactionCard(
+                  key: ValueKey('card_${transaction.id}'),
+                  transaction: transaction,
+                  onDelete: () async {
+                    return await _deleteTransaction(transaction.id);
+                  },
+                  onEdit: () async {
+                    await _showCategoryPicker(transaction);
+                  },
+                );
+              },
+            ),
           );
         },
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, s) => Center(child: Text('Errore: $e')),
+        error: (e, s) => Center(child: Text('Errore: $e', style: TextStyle(color: theme.colorScheme.error))),
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _showAddTransactionDialog,
-        backgroundColor: AppColors.primary,
-        icon: const Icon(Icons.add, color: Colors.white),
-        label: const Text('Nuova', style: TextStyle(color: Colors.white)),
+        backgroundColor: theme.colorScheme.primary,
+        icon: Icon(Icons.add, color: theme.colorScheme.onPrimary),
+        label: Text(AppStrings.get('newButton'), style: TextStyle(color: theme.colorScheme.onPrimary)),
       ),
     );
   }
 
-  Widget _buildEmptyState() {
+  Widget _buildEmptyState(ThemeData theme) {
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -99,22 +102,22 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
           Container(
             padding: const EdgeInsets.all(32),
             decoration: BoxDecoration(
-              color: AppColors.primary.withOpacity(0.1),
+              color: theme.colorScheme.primary.withOpacity(0.1),
               shape: BoxShape.circle,
             ),
             child: Icon(
               Icons.receipt_long_outlined,
               size: 64,
-              color: AppColors.primary,
+              color: theme.colorScheme.primary,
             ),
           ),
           const SizedBox(height: 24),
           Text(
-            _filter == 'review' ? 'Tutto OK!' : 'Nessuna transazione',
+            _filter == 'review' ? 'Tutto OK!' : AppStrings.get('noTransactions'),
             style: TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.bold,
-              color: AppColors.textPrimary,
+              color: theme.colorScheme.onSurface,
             ),
           ),
           const SizedBox(height: 12),
@@ -123,9 +126,9 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
             child: Text(
               _filter == 'review'
                   ? 'Tutte le transazioni sono categorizzate correttamente'
-                  : 'Inizia ad aggiungere le tue transazioni',
+                  : AppStrings.get('startAddingTransactions'),
               textAlign: TextAlign.center,
-              style: TextStyle(
+              style: const TextStyle(
                 fontSize: 14,
                 color: AppColors.textSecondary,
               ),
@@ -140,6 +143,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     // Force refresh categories
     ref.invalidate(categoriesProvider);
     final categoriesAsync = await ref.read(categoriesProvider.future);
+    final theme = Theme.of(context);
 
     // Filter categories by transaction type
     final filteredCategories = categoriesAsync.where((cat) {
@@ -153,15 +157,18 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
         context: context,
         builder: (context) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          backgroundColor: theme.cardColor,
           title: Row(
             children: [
-              Icon(Icons.warning_amber_rounded, color: AppColors.warning),
+              const Icon(Icons.warning_amber_rounded, color: AppColors.warning),
               const SizedBox(width: 12),
-              Text('Nessuna categoria ${transaction.transactionType == "income" ? "entrata" : "uscita"}'),
+              Text('Nessuna categoria ${transaction.transactionType == "income" ? "entrata" : "uscita"}', 
+                   style: TextStyle(color: theme.colorScheme.onSurface)),
             ],
           ),
           content: Text(
             'Crea prima delle categorie di tipo ${transaction.transactionType == "income" ? "entrata" : "uscita"} per poter categorizzare questa transazione.',
+            style: TextStyle(color: theme.colorScheme.onSurface),
           ),
           actions: [
             TextButton(
@@ -186,18 +193,20 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        backgroundColor: theme.cardColor,
         title: Row(
           children: [
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: AppColors.primary.withOpacity(0.1),
+                color: theme.colorScheme.primary.withOpacity(0.1),
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Icon(Icons.category, color: AppColors.primary),
+              child: Icon(Icons.category, color: theme.colorScheme.primary),
             ),
             const SizedBox(width: 12),
-            Expanded(child: Text('Seleziona categoria ${transaction.transactionType == "income" ? "entrata" : "uscita"}')),
+            Expanded(child: Text('Seleziona categoria ${transaction.transactionType == "income" ? "entrata" : "uscita"}',
+               style: TextStyle(color: theme.colorScheme.onSurface))),
           ],
         ),
         content: SizedBox(
@@ -212,7 +221,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
               return Container(
                 margin: const EdgeInsets.only(bottom: 8),
                 decoration: BoxDecoration(
-                  color: AppColors.background,
+                  color: theme.scaffoldBackgroundColor,
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: color.withOpacity(0.2)),
                 ),
@@ -227,9 +236,9 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                   ),
                   title: Text(
                     cat['name'],
-                    style: const TextStyle(fontWeight: FontWeight.w600),
+                    style: TextStyle(fontWeight: FontWeight.w600, color: theme.colorScheme.onSurface),
                   ),
-                  trailing: Icon(Icons.chevron_right, color: AppColors.textSecondary),
+                  trailing: const Icon(Icons.chevron_right, color: AppColors.textSecondary),
                   onTap: () async {
                     Navigator.pop(context);
                     await _updateCategory(transaction.id, cat['id']);
@@ -268,17 +277,18 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       }
     } catch (e) {
       if (mounted) {
+        final theme = Theme.of(context);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Errore: $e'),
-            backgroundColor: AppColors.error,
+            backgroundColor: theme.colorScheme.error,
           ),
         );
       }
     }
   }
 
-  Future<void> _deleteTransaction(String id) async {
+  Future<bool> _deleteTransaction(String id) async {
     try {
       final apiClient = ref.read(apiClientProvider);
       await apiClient.deleteTransaction(id);
@@ -286,18 +296,23 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       ref.invalidate(dashboardDataProvider);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Transazione eliminata'),
-            backgroundColor: Colors.orange,
+          SnackBar(
+            content: Text(AppStrings.get('transactionDeleted') != 'transactionDeleted' ? AppStrings.get('transactionDeleted') : 'Transazione eliminata'),
+            backgroundColor: AppColors.success,
           ),
         );
       }
+      return true;
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Errore: $e')),
+          SnackBar(
+            content: Text('${AppStrings.get('error')}: $e'), 
+            backgroundColor: Theme.of(context).colorScheme.error
+          ),
         );
       }
+      return false;
     }
   }
 
@@ -305,26 +320,28 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     final amountController = TextEditingController();
     final descController = TextEditingController();
     String transactionType = 'expense';
+    final theme = Theme.of(context);
 
     await showDialog(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setState) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          backgroundColor: theme.cardColor,
           title: Row(
             children: [
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
-                    colors: [AppColors.primary, AppColors.primaryDark],
+                    colors: [theme.colorScheme.primary, AppColors.primaryDark],
                   ),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: const Icon(Icons.add, color: Colors.white),
+                child: Icon(Icons.add, color: theme.colorScheme.onPrimary),
               ),
               const SizedBox(width: 12),
-              const Text('Nuova Transazione'),
+              Text(AppStrings.get('newTransaction'), style: TextStyle(color: theme.colorScheme.onSurface)),
             ],
           ),
           content: SingleChildScrollView(
@@ -332,16 +349,16 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 SegmentedButton<String>(
-                  segments: const [
+                  segments: [
                     ButtonSegment(
                       value: 'expense',
-                      label: Text('Spesa'),
-                      icon: Icon(Icons.arrow_upward),
+                      label: Text(AppStrings.get('expense')),
+                      icon: const Icon(Icons.arrow_upward),
                     ),
                     ButtonSegment(
                       value: 'income',
-                      label: Text('Entrata'),
-                      icon: Icon(Icons.arrow_downward),
+                      label: Text(AppStrings.get('income')),
+                      icon: const Icon(Icons.arrow_downward),
                     ),
                   ],
                   selected: {transactionType},
@@ -353,26 +370,38 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                 TextField(
                   controller: amountController,
                   decoration: InputDecoration(
-                    labelText: 'Importo (€)',
-                    prefixIcon: Icon(Icons.euro, color: AppColors.primary),
+                    labelText: '${AppStrings.get('amount')} (€)',
+                    prefixIcon: Icon(Icons.euro, color: theme.colorScheme.primary),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: theme.colorScheme.outline),
                     ),
                   ),
                   keyboardType: TextInputType.number,
                   autofocus: true,
+                  style: TextStyle(color: theme.colorScheme.onSurface),
                 ),
                 const SizedBox(height: 16),
                 TextField(
                   controller: descController,
                   decoration: InputDecoration(
-                    labelText: 'Descrizione',
-                    prefixIcon: Icon(Icons.description_outlined, color: AppColors.primary),
+                    labelText: AppStrings.get('description'),
+                    prefixIcon: Icon(Icons.description_outlined, color: theme.colorScheme.primary),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: theme.colorScheme.outline),
+                    ),
                   ),
                   textCapitalization: TextCapitalization.sentences,
+                  style: TextStyle(color: theme.colorScheme.onSurface),
                 ),
               ],
             ),
@@ -380,14 +409,14 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('Annulla'),
+              child: Text(AppStrings.get('cancel')),
             ),
             ElevatedButton(
               onPressed: () async {
                 final amount = double.tryParse(amountController.text);
                 if (amount == null || descController.text.isEmpty) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Compila tutti i campi')),
+                    SnackBar(content: Text(AppStrings.get('fillAllFields'))),
                   );
                   return;
                 }
@@ -400,10 +429,10 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                 );
               },
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
+                backgroundColor: theme.colorScheme.primary,
+                foregroundColor: theme.colorScheme.onPrimary,
               ),
-              child: const Text('Aggiungi'),
+              child: Text(AppStrings.get('add')),
             ),
           ],
         ),
@@ -416,6 +445,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     // Force refresh and wait for categories
     ref.invalidate(categoriesProvider);
     final categories = await ref.read(categoriesProvider.future);
+    final theme = Theme.of(context);
     
     final hasMatchingCategories = categories.any((cat) => 
       (cat['category_type'] as String? ?? 'expense') == type
@@ -428,14 +458,15 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
           context: context,
           builder: (context) => AlertDialog(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            backgroundColor: theme.cardColor,
             title: Row(
               children: [
-                Icon(Icons.warning_amber_rounded, color: AppColors.warning),
+                const Icon(Icons.warning_amber_rounded, color: AppColors.warning),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     'Nessuna categoria ${type == "income" ? "entrata" : "uscita"}',
-                    style: const TextStyle(fontSize: 18),
+                    style: TextStyle(fontSize: 18, color: theme.colorScheme.onSurface),
                   ),
                 ),
               ],
@@ -444,6 +475,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
               'Non hai categorie di tipo "${type == "income" ? "entrata" : "uscita"}". '
               'La transazione verrà salvata come "da categorizzare".\n\n'
               'Vuoi creare prima una categoria?',
+              style: TextStyle(color: theme.colorScheme.onSurface),
             ),
             actions: [
               TextButton(
@@ -459,8 +491,8 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
               ElevatedButton(
                 onPressed: () => Navigator.pop(context, true),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
+                  backgroundColor: theme.colorScheme.primary,
+                  foregroundColor: theme.colorScheme.onPrimary,
                 ),
                 child: const Text('Continua'),
               ),
@@ -493,7 +525,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
           SnackBar(
             content: Row(
               children: [
-                Icon(Icons.check_circle, color: Colors.white),
+                const Icon(Icons.check_circle, color: Colors.white),
                 const SizedBox(width: 12),
                 Text('${type == 'income' ? 'Entrata' : 'Spesa'} aggiunta'),
               ],
@@ -510,38 +542,43 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Errore: $e'),
-            backgroundColor: AppColors.error,
+            backgroundColor: theme.colorScheme.error,
           ),
         );
       }
     }
   }
 
-  Color _hexToColor(String hex) {
-    final hexCode = hex.replaceAll('#', '');
-    return Color(int.parse('FF$hexCode', radix: 16));
-  }
+}
 
-  IconData _getIconData(String iconName) {
-    final iconMap = {
-      'shopping_cart': Icons.shopping_cart,
-      'restaurant': Icons.restaurant,
-      'local_gas_station': Icons.local_gas_station,
-      'home': Icons.home,
-      'shopping_bag': Icons.shopping_bag,
-      'fitness_center': Icons.fitness_center,
-      'flight': Icons.flight,
-      'hotel': Icons.hotel,
-      'local_cafe': Icons.local_cafe,
-      'movie': Icons.movie,
-    };
-    return iconMap[iconName] ?? Icons.category;
+Color _hexToColor(String hex) {
+  final hexCode = hex.replaceAll('#', '');
+  try {
+    return Color(int.parse('FF$hexCode', radix: 16));
+  } catch (e) {
+    return Colors.grey;
   }
+}
+
+IconData _getIconData(String? iconName) {
+  final iconMap = {
+    'shopping_cart': Icons.shopping_cart,
+    'restaurant': Icons.restaurant,
+    'local_gas_station': Icons.local_gas_station,
+    'home': Icons.home,
+    'shopping_bag': Icons.shopping_bag,
+    'fitness_center': Icons.fitness_center,
+    'flight': Icons.flight,
+    'hotel': Icons.hotel,
+    'local_cafe': Icons.local_cafe,
+    'movie': Icons.movie,
+  };
+  return iconMap[iconName] ?? Icons.category;
 }
 
 class _TransactionCard extends StatelessWidget {
   final TransactionModel transaction;
-  final VoidCallback onDelete;
+  final Future<bool> Function() onDelete;
   final VoidCallback onEdit;
 
   const _TransactionCard({
@@ -555,6 +592,7 @@ class _TransactionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isIncome = transaction.transactionType == 'income';
     final needsReview = transaction.needsReview || transaction.categoryId == null;
+    final theme = Theme.of(context);
 
     return Dismissible(
       key: ValueKey('tx_${transaction.id}'),
@@ -563,46 +601,57 @@ class _TransactionCard extends StatelessWidget {
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: 20),
         decoration: BoxDecoration(
-          color: AppColors.error,
+          color: theme.colorScheme.error,
           borderRadius: BorderRadius.circular(16),
         ),
-        child: const Icon(Icons.delete_outline, color: Colors.white, size: 28),
+        child: Icon(Icons.delete_outline, color: theme.colorScheme.onError, size: 28),
       ),
       confirmDismiss: (direction) async {
-        return await showDialog(
+        final confirmed = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            backgroundColor: theme.cardColor,
             title: Row(
               children: [
-                Icon(Icons.delete_outline, color: AppColors.error),
+                Icon(Icons.delete_outline, color: theme.colorScheme.error),
                 const SizedBox(width: 12),
-                const Text('Elimina transazione'),
+                Expanded(child: Text(AppStrings.get('deleteTransactionTitle'), style: TextStyle(color: theme.colorScheme.onSurface))),
               ],
             ),
-            content: const Text('Sei sicuro di voler eliminare questa transazione?'),
+            content: Text(AppStrings.get('deleteTransactionConfirm'), 
+                          style: TextStyle(color: theme.colorScheme.onSurface)),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('Annulla'),
+                child: Text(AppStrings.get('cancel')),
               ),
               ElevatedButton(
                 onPressed: () => Navigator.pop(context, true),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.error,
-                  foregroundColor: Colors.white,
+                  backgroundColor: theme.colorScheme.error,
+                  foregroundColor: theme.colorScheme.onError,
                 ),
-                child: const Text('Elimina'),
+                child: Text(AppStrings.get('delete')),
               ),
             ],
           ),
         );
+
+        if (confirmed == true) {
+          // Perform delete operation while item is still there
+          // If successful, return true to animate away
+          return await onDelete(); 
+        }
+        return false;
       },
-      onDismissed: (_) => onDelete(),
+      onDismissed: (_) {
+         // Logic is handled in confirmDismiss, but we need this callback for Dismissible
+      },
       child: Container(
         margin: const EdgeInsets.only(bottom: 12),
         decoration: BoxDecoration(
-          color: AppColors.surface,
+          color: theme.cardColor,
           borderRadius: BorderRadius.circular(16),
           border: needsReview
               ? Border.all(color: AppColors.warning.withOpacity(0.5), width: 2)
@@ -620,22 +669,29 @@ class _TransactionCard extends StatelessWidget {
           leading: Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: isIncome
-                  ? AppColors.success.withOpacity(0.1)
-                  : AppColors.error.withOpacity(0.1),
+              color: transaction.categoryColor != null
+                  ? _hexToColor(transaction.categoryColor!).withOpacity(0.1)
+                  : (isIncome
+                      ? AppColors.success.withOpacity(0.1)
+                      : theme.colorScheme.error.withOpacity(0.1)),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Icon(
-              isIncome ? Icons.arrow_downward : Icons.arrow_upward,
-              color: isIncome ? AppColors.success : AppColors.error,
+              transaction.categoryIcon != null
+                  ? _getIconData(transaction.categoryIcon)
+                  : (isIncome ? Icons.arrow_downward : Icons.arrow_upward),
+              color: transaction.categoryColor != null
+                  ? _hexToColor(transaction.categoryColor!)
+                  : (isIncome ? AppColors.success : theme.colorScheme.error),
               size: 24,
             ),
           ),
           title: Text(
             transaction.description,
-            style: const TextStyle(
+            style: TextStyle(
               fontWeight: FontWeight.w600,
               fontSize: 16,
+              color: theme.colorScheme.onSurface,
             ),
           ),
           subtitle: Column(
@@ -644,7 +700,7 @@ class _TransactionCard extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 DateFormat('dd/MM/yyyy').format(transaction.transactionDate),
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
               ),
               if (needsReview)
                 Container(
@@ -654,11 +710,11 @@ class _TransactionCard extends StatelessWidget {
                     color: AppColors.warning.withOpacity(0.1),
                     borderRadius: BorderRadius.circular(6),
                   ),
-                  child: Row(
+                  child: const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(Icons.warning_amber_rounded, size: 14, color: AppColors.warning),
-                      const SizedBox(width: 4),
+                      SizedBox(width: 4),
                       Text(
                         'Da categorizzare',
                         style: TextStyle(
@@ -675,14 +731,14 @@ class _TransactionCard extends StatelessWidget {
                   margin: const EdgeInsets.only(top: 6),
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
-                    color: AppColors.primary.withOpacity(0.1),
+                    color: theme.colorScheme.primary.withOpacity(0.1),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
                     transaction.categoryName!,
                     style: TextStyle(
                       fontSize: 11,
-                      color: AppColors.primary,
+                      color: theme.colorScheme.primary,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -697,13 +753,13 @@ class _TransactionCard extends StatelessWidget {
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 18,
-                  color: isIncome ? AppColors.success : AppColors.error,
+                  color: isIncome ? AppColors.success : theme.colorScheme.error,
                 ),
               ),
               if (needsReview) ...[
                 const SizedBox(width: 8),
                 IconButton(
-                  icon: Icon(Icons.edit_outlined, size: 20, color: AppColors.warning),
+                  icon: const Icon(Icons.edit_outlined, size: 20, color: AppColors.warning),
                   onPressed: onEdit,
                   style: IconButton.styleFrom(
                     backgroundColor: AppColors.warning.withOpacity(0.1),

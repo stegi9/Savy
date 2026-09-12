@@ -15,15 +15,28 @@ class TransactionRepository(BaseRepository[Transaction]):
     def __init__(self, db: Session):
         super().__init__(Transaction, db)
     
-    def get_user_transactions(self, user_id: str, limit: int = 50, needs_review: Optional[bool] = None) -> List[Transaction]:
+    def get_user_transactions(
+        self, 
+        user_id: str, 
+        limit: int = 50, 
+        needs_review: Optional[bool] = None,
+        start_date: Optional[date] = None,
+        end_date: Optional[date] = None
+    ) -> List[Transaction]:
         """Get user transactions ordered by date (most recent first)."""
         query = self.db.query(Transaction)\
             .filter(Transaction.user_id == user_id)
         
         if needs_review is not None:
             query = query.filter(Transaction.needs_review == needs_review)
+            
+        if start_date:
+            query = query.filter(Transaction.transaction_date >= start_date)
+            
+        if end_date:
+            query = query.filter(Transaction.transaction_date <= end_date)
         
-        return query.order_by(Transaction.date.desc())\
+        return query.order_by(Transaction.transaction_date.desc(), Transaction.created_at.desc())\
             .limit(limit)\
             .all()
     
@@ -32,10 +45,10 @@ class TransactionRepository(BaseRepository[Transaction]):
         return self.db.query(Transaction)\
             .filter(
                 Transaction.user_id == user_id,
-                Transaction.date >= start_date,
-                Transaction.date <= end_date
+                Transaction.transaction_date >= start_date,
+                Transaction.transaction_date <= end_date
             )\
-            .order_by(Transaction.date.desc())\
+            .order_by(Transaction.transaction_date.desc())\
             .all()
     
     def get_spending_by_category(self, user_id: str, start_date: date, end_date: date) -> List[dict]:
@@ -46,8 +59,8 @@ class TransactionRepository(BaseRepository[Transaction]):
             func.sum(Transaction.amount).label('total_spent')
         ).filter(
             Transaction.user_id == user_id,
-            Transaction.date >= start_date,
-            Transaction.date <= end_date
+            Transaction.transaction_date >= start_date,
+            Transaction.transaction_date <= end_date
         ).group_by(Transaction.category, Transaction.subcategory).all()
         
         return [
@@ -78,7 +91,7 @@ class TransactionRepository(BaseRepository[Transaction]):
             merchant=merchant,
             amount=amount,
             transaction_type=transaction_type,
-            date=date,
+            transaction_date=date,
             category_id=category_id,
             category=category,
             description=description,
@@ -91,7 +104,7 @@ class TransactionRepository(BaseRepository[Transaction]):
         self.db.refresh(transaction)
         
         return transaction
-    
+
     def update_transaction_category(
         self,
         transaction_id: str,
@@ -120,7 +133,7 @@ class TransactionRepository(BaseRepository[Transaction]):
                 Transaction.user_id == user_id,
                 Transaction.needs_review == True
             )\
-            .order_by(Transaction.date.desc())\
+            .order_by(Transaction.transaction_date.desc())\
             .all()
 
 

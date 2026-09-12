@@ -1,15 +1,27 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:logger/logger.dart';
+
+import 'package:savy_frontend/core/services/storage_helper.dart';
 
 /// Centralized API client for all backend communication
 class ApiClient {
   final Dio _dio;
   final FlutterSecureStorage _storage;
+  final Logger _logger = Logger(
+    printer: PrettyPrinter(
+      methodCount: 0,
+      errorMethodCount: 5,
+      lineLength: 50,
+      colors: true,
+      printEmojis: true,
+    ),
+  );
 
   ApiClient({
     required String baseUrl,
     FlutterSecureStorage? storage,
-  })  : _storage = storage ?? const FlutterSecureStorage(),
+  })  : _storage = storage ?? StorageHelper.instance,
         _dio = Dio(BaseOptions(
           baseUrl: baseUrl,
           connectTimeout: const Duration(seconds: 10),
@@ -22,50 +34,48 @@ class ApiClient {
     _setupInterceptors();
   }
 
+  String get baseUrl => _dio.options.baseUrl;
+
+  Future<Response> get(String path, {Map<String, dynamic>? queryParameters}) async {
+    return _dio.get(path, queryParameters: queryParameters);
+  }
+
+  Future<Response> post(String path, {Object? data, Map<String, dynamic>? queryParameters}) async {
+    return _dio.post(path, data: data, queryParameters: queryParameters);
+  }
+
   void _setupInterceptors() {
     _dio.interceptors.add(InterceptorsWrapper(
       onRequest: (options, handler) async {
         // Inject JWT token
         final token = await _storage.read(key: 'access_token');
-        if (token != null) {
+        
+        if (token != null && token.isNotEmpty) {
           options.headers['Authorization'] = 'Bearer $token';
+          _logger.d('Token injected into request headers');
+        } else {
+          _logger.w('No auth token found in storage');
         }
-        print('*** Request ***');
-        print('uri: ${options.uri}');
-        print('method: ${options.method}');
-        print('headers:');
-        options.headers.forEach((k, v) {
-          if (k.toLowerCase() != 'authorization') {
-            print(' $k: $v');
-          } else {
-            print(' $k: Bearer ${token?.substring(0, 20)}...');
-          }
-        });
-        print('data:');
-        print(options.data);
+        
+        _logger.d('Request: ${options.method} ${options.uri}');
         return handler.next(options);
       },
       onResponse: (response, handler) {
-        print('');
-        print('*** Response ***');
-        print('uri: ${response.requestOptions.uri}');
-        print('statusCode: ${response.statusCode}');
-        print('headers:');
-        response.headers.forEach((k, v) => print(' $k: ${v.join(", ")}'));
-        print('Response Text:');
-        print(response.data);
+        _logger.d('Response: ${response.statusCode} from ${response.requestOptions.uri}');
         return handler.next(response);
       },
       onError: (error, handler) async {
-        print('*** Error ***');
-        print('uri: ${error.requestOptions.uri}');
-        print('statusCode: ${error.response?.statusCode}');
-        print('message: ${error.message}');
+        _logger.e(
+          'Request failed: ${error.message}',
+          error: error.error,
+          stackTrace: error.stackTrace,
+        );
 
         // Handle 401 (token expired)
         if (error.response?.statusCode == 401) {
+          _logger.w('Unauthorized - clearing token');
           await _storage.delete(key: 'access_token');
-          // TODO: Navigate to login screen
+          // Navigation to login should be handled by the UI layer
         }
 
         return handler.next(error);
@@ -276,6 +286,28 @@ class ApiClient {
   Future<Map<String, dynamic>> getOptimizationLeads() async {
     final response = await _dio.get('/optimization/leads');
     return response.data;
+  }
+
+  // ============================================================================
+  // BANK INTEGRATION
+  // ============================================================================
+
+
+  Future<String> startBankLink() async {
+    final response = await _dio.post('/banks/link/start');
+    
+    if (response.data['success'] == true) {
+        return response.data['data']['link'];
+    }
+    throw Exception('Failed to initiate connection: ${response.data['message']}');
+  }
+
+  Future<Map<String, dynamic>> syncBankData() async {
+    final response = await _dio.post('/banks/sync');
+     if (response.data['success'] == true) {
+        return response.data['data'] ?? {};
+    }
+    throw Exception('Failed to sync bank data: ${response.data['message']}');
   }
 }
 

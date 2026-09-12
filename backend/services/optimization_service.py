@@ -70,6 +70,8 @@ class OptimizationService:
                     'total_monthly_savings': 0.0,
                     'total_yearly_savings': 0.0,
                     'scanned_categories': categories,
+                    'bills_scanned': 0,
+                    'opportunities_found': 0,
                     'message': 'Nessuna bolletta trovata per le categorie selezionate.'
                 }
             
@@ -204,6 +206,7 @@ class OptimizationService:
         except Exception as e:
             logger.error("get_user_optimization_leads_failed", error=str(e), user_id=user_id)
             raise
+
 
 
 

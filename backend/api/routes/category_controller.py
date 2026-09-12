@@ -3,7 +3,7 @@ Category controller (FastAPI router).
 """
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-from typing import List
+from typing import List, Optional
 from db.database import get_db
 from services.category_service import CategoryService
 from schemas import UserCategoryCreate, UserCategoryUpdate, UserCategoryResponse
@@ -16,8 +16,11 @@ logger = structlog.get_logger()
 router = APIRouter(prefix="/categories", tags=["Categories"])
 
 
+from fastapi import APIRouter, Depends, HTTPException, status, Query
+
 @router.get("", response_model=List[UserCategoryResponse])
 async def get_categories(
+    type: Optional[str] = Query(None, description="Filter by category type (expense/income)"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -30,7 +33,7 @@ async def get_categories(
     
     try:
         service = CategoryService(db)
-        categories = service.get_all_categories(current_user.id)
+        categories = service.get_all_categories(current_user.id, category_type=type)
         return categories
         
     except Exception as e:

@@ -21,23 +21,31 @@ class ReportService:
     def generate_spending_report(
         self,
         user_id: str,
-        period: str = "monthly"
+        period: str = "monthly",
+        start_date: datetime = None,
+        end_date: datetime = None
     ) -> Dict[str, Any]:
         """
         Generate a spending report for the user.
         
         Args:
             user_id: User ID
-            period: Report period ('weekly', 'monthly', 'yearly')
+            period: Report period ('weekly', 'monthly', 'yearly', 'custom')
+            start_date: Optional start date for custom period
+            end_date: Optional end date for custom period
             
         Returns:
             Dict with report data including categories, totals, and budget info
         """
         try:
             # Calculate date range based on period
-            end_date = datetime.now()
+            if not end_date:
+                end_date = datetime.now()
             
-            if period == "weekly":
+            if period == "custom" and start_date:
+                # Use provided dates
+                pass
+            elif period == "weekly":
                 start_date = end_date - timedelta(days=7)
             elif period == "yearly":
                 start_date = end_date - timedelta(days=365)

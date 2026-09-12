@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Body
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
 from typing import Optional, List
-from datetime import date
+from datetime import date as DateType
 import structlog
 
 from db.database import get_db
@@ -29,7 +29,7 @@ class TransactionCreateRequest(BaseModel):
     amount: float = Field(..., description="Transaction amount")
     transaction_type: str = Field("expense", description="Transaction type: 'expense' or 'income'")
     description: Optional[str] = Field(None, description="Transaction description")
-    date: str = Field(..., description="Transaction date (YYYY-MM-DD)")
+    date: DateType = Field(..., description="Transaction date (YYYY-MM-DD)")
     auto_categorize: bool = Field(True, description="Auto-categorize with AI")
 
 
@@ -194,7 +194,7 @@ async def create_transaction(
             category_id=category_id,
             category=category_name,
             description=request.description,
-            date=date.fromisoformat(request.date),
+            date=request.date,
             ai_confidence=ai_confidence,
             needs_review=needs_review
         )
@@ -227,7 +227,7 @@ async def create_transaction(
                 "category_id": transaction.category_id,
                 "category_name": transaction.category or category_name,
                 "description": transaction.description,
-                "date": transaction.date.isoformat(),
+                "date": transaction.transaction_date.isoformat(),
                 "ai_confidence": transaction.ai_confidence,
                 "needs_review": transaction.needs_review,
                 "created_at": transaction.created_at.isoformat()
@@ -251,6 +251,8 @@ async def create_transaction(
 async def get_user_transactions(
     limit: int = 50,
     needs_review: Optional[bool] = None,
+    start_date: Optional[DateType] = None,
+    end_date: Optional[DateType] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -259,15 +261,24 @@ async def get_user_transactions(
     
     - **limit**: Maximum number of transactions to return
     - **needs_review**: Filter by transactions that need manual review
+    - **start_date**: Filter params for date range (YYYY-MM-DD)
+    - **end_date**: Filter params for date range (YYYY-MM-DD)
     """
     try:
-        logger.info("get_transactions_request", user_id=current_user.id)
+        logger.info(
+            "get_transactions_request",
+            user_id=current_user.id,
+            start_date=start_date,
+            end_date=end_date
+        )
         
         transaction_repo = TransactionRepository(db)
         transactions = transaction_repo.get_user_transactions(
             user_id=current_user.id,
             limit=limit,
-            needs_review=needs_review
+            needs_review=needs_review,
+            start_date=start_date,
+            end_date=end_date
         )
         
         result = []
@@ -282,7 +293,7 @@ async def get_user_transactions(
                 "category": t.category,
                 "category_name": t.category,  # Alias for Flutter compatibility
                 "description": t.description,
-                "date": t.date.isoformat(),
+                "date": t.transaction_date.isoformat(),
                 "ai_confidence": t.ai_confidence,
                 "needs_review": t.needs_review,
                 "created_at": t.created_at.isoformat()

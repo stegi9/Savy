@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/providers/app_providers.dart';
+import '../../../../core/l10n/app_strings.dart';
 
 class BillsScreen extends ConsumerWidget {
   const BillsScreen({super.key});
@@ -9,18 +10,19 @@ class BillsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final billsAsync = ref.watch(billsProvider);
+    final theme = Theme.of(context);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
-        title: const Text('Bollette Ricorrenti'),
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
+        title: Text(AppStrings.get('billsTitle')),
+        backgroundColor: theme.colorScheme.primary,
+        foregroundColor: theme.colorScheme.onPrimary,
       ),
       body: billsAsync.when(
         data: (bills) {
           if (bills.isEmpty) {
-            return _buildEmptyState(context, ref);
+            return _buildEmptyState(context, ref, theme);
           }
 
           return RefreshIndicator(
@@ -43,18 +45,18 @@ class BillsScreen extends ConsumerWidget {
           );
         },
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, s) => Center(child: Text('Errore: $e')),
+        error: (e, s) => Center(child: Text('${AppStrings.get('error')}: $e', style: TextStyle(color: theme.colorScheme.error))),
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _showAddBillDialog(context, ref),
-        backgroundColor: AppColors.primary,
-        icon: const Icon(Icons.add, color: Colors.white),
-        label: const Text('Nuova Bolletta', style: TextStyle(color: Colors.white)),
+        backgroundColor: theme.colorScheme.primary,
+        icon: Icon(Icons.add, color: theme.colorScheme.onPrimary),
+        label: Text(AppStrings.get('newBill'), style: TextStyle(color: theme.colorScheme.onPrimary)),
       ),
     );
   }
 
-  Widget _buildEmptyState(BuildContext context, WidgetRef ref) {
+  Widget _buildEmptyState(BuildContext context, WidgetRef ref, ThemeData theme) {
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -65,7 +67,7 @@ class BillsScreen extends ConsumerWidget {
               color: AppColors.warning.withOpacity(0.1),
               shape: BoxShape.circle,
             ),
-            child: Icon(
+            child: const Icon(
               Icons.receipt_long,
               size: 64,
               color: AppColors.warning,
@@ -73,20 +75,20 @@ class BillsScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 24),
           Text(
-            'Nessuna Bolletta',
+            AppStrings.get('noBills'),
             style: TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.bold,
-              color: AppColors.textPrimary,
+              color: theme.colorScheme.onSurface,
             ),
           ),
           const SizedBox(height: 12),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 48),
             child: Text(
-              'Aggiungi le tue bollette ricorrenti per tenere traccia delle spese fisse',
+              AppStrings.get('addBillPrompt'),
               textAlign: TextAlign.center,
-              style: TextStyle(
+              style: const TextStyle(
                 fontSize: 14,
                 color: AppColors.textSecondary,
               ),
@@ -96,9 +98,11 @@ class BillsScreen extends ConsumerWidget {
           ElevatedButton.icon(
             onPressed: () => _showAddBillDialog(context, ref),
             icon: const Icon(Icons.add),
-            label: const Text('Aggiungi prima bolletta'),
+            label: Text(AppStrings.get('newBill')),
             style: ElevatedButton.styleFrom(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+              backgroundColor: theme.colorScheme.primary,
+              foregroundColor: theme.colorScheme.onPrimary,
             ),
           ),
         ],
@@ -112,12 +116,14 @@ class BillsScreen extends ConsumerWidget {
     final dueDayController = TextEditingController();
     final providerController = TextEditingController();
     String category = 'energy';
+    final theme = Theme.of(context);
 
     await showDialog(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setState) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          backgroundColor: theme.cardColor,
           title: Row(
             children: [
               Container(
@@ -126,10 +132,10 @@ class BillsScreen extends ConsumerWidget {
                   color: AppColors.warning.withOpacity(0.1),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: Icon(Icons.receipt, color: AppColors.warning),
+                child: const Icon(Icons.receipt, color: AppColors.warning),
               ),
               const SizedBox(width: 12),
-              const Text('Nuova Bolletta'),
+              Text(AppStrings.get('newBill'), style: TextStyle(color: theme.colorScheme.onSurface)),
             ],
           ),
           content: SingleChildScrollView(
@@ -139,65 +145,97 @@ class BillsScreen extends ConsumerWidget {
                 TextField(
                   controller: nameController,
                   decoration: InputDecoration(
-                    labelText: 'Nome (es. Luce casa)',
-                    prefixIcon: Icon(Icons.label_outline, color: AppColors.primary),
+                    labelText: AppStrings.get('nameLabel'),
+                    prefixIcon: Icon(Icons.label_outline, color: theme.colorScheme.secondary),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: theme.colorScheme.outline),
+                    ),
                   ),
+                  style: TextStyle(color: theme.colorScheme.onSurface),
                   textCapitalization: TextCapitalization.words,
                 ),
                 const SizedBox(height: 16),
                 TextField(
                   controller: amountController,
                   decoration: InputDecoration(
-                    labelText: 'Importo mensile (€)',
-                    prefixIcon: Icon(Icons.euro, color: AppColors.primary),
+                    labelText: '${AppStrings.get('amount')} (€)',
+                    prefixIcon: Icon(Icons.euro, color: theme.colorScheme.secondary),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    helperText: 'Può essere un importo stimato',
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: theme.colorScheme.outline),
+                    ),
+                    helperText: 'Può essere un importo stimato', // Add key if needed or leave as is if minor
+                    helperStyle: const TextStyle(color: AppColors.textSecondary),
                   ),
+                  style: TextStyle(color: theme.colorScheme.onSurface),
                   keyboardType: TextInputType.number,
                 ),
                 const SizedBox(height: 16),
                 TextField(
                   controller: dueDayController,
                   decoration: InputDecoration(
-                    labelText: 'Giorno scadenza (1-31)',
-                    prefixIcon: Icon(Icons.calendar_today, color: AppColors.primary),
+                    labelText: 'Giorno scadenza (1-31)', // Add key
+                    prefixIcon: Icon(Icons.calendar_today, color: theme.colorScheme.secondary),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: theme.colorScheme.outline),
+                    ),
                   ),
+                  style: TextStyle(color: theme.colorScheme.onSurface),
                   keyboardType: TextInputType.number,
                 ),
                 const SizedBox(height: 16),
                 TextField(
                   controller: providerController,
                   decoration: InputDecoration(
-                    labelText: 'Fornitore (opzionale)',
-                    prefixIcon: Icon(Icons.business, color: AppColors.primary),
+                    labelText: 'Fornitore (opzionale)', // Add key
+                    prefixIcon: Icon(Icons.business, color: theme.colorScheme.secondary),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: theme.colorScheme.outline),
+                    ),
                   ),
+                  style: TextStyle(color: theme.colorScheme.onSurface),
                 ),
                 const SizedBox(height: 16),
                 DropdownButtonFormField<String>(
-                  value: category,
+                  initialValue: category,
                   decoration: InputDecoration(
                     labelText: 'Categoria',
-                    prefixIcon: Icon(Icons.category, color: AppColors.primary),
+                    prefixIcon: Icon(Icons.category, color: theme.colorScheme.secondary),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: theme.colorScheme.outline),
+                    ),
                   ),
-                  items: const [
-                    DropdownMenuItem(value: 'energy', child: Text('⚡ Energia')),
-                    DropdownMenuItem(value: 'telco', child: Text('📱 Telefonia')),
-                    DropdownMenuItem(value: 'subscription', child: Text('🎬 Abbonamenti')),
-                    DropdownMenuItem(value: 'other', child: Text('📋 Altro')),
+                  dropdownColor: theme.cardColor,
+                  style: TextStyle(color: theme.colorScheme.onSurface),
+                  items: [
+                    DropdownMenuItem(value: 'energy', child: Text('⚡ Energia', style: TextStyle(color: theme.colorScheme.onSurface))),
+                    DropdownMenuItem(value: 'telco', child: Text('📱 Telefonia', style: TextStyle(color: theme.colorScheme.onSurface))),
+                    DropdownMenuItem(value: 'subscription', child: Text('🎬 Abbonamenti', style: TextStyle(color: theme.colorScheme.onSurface))),
+                    DropdownMenuItem(value: 'other', child: Text('📋 Altro', style: TextStyle(color: theme.colorScheme.onSurface))),
                   ],
                   onChanged: (value) {
                     if (value != null) setState(() => category = value);
@@ -209,7 +247,7 @@ class BillsScreen extends ConsumerWidget {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('Annulla'),
+              child: Text(AppStrings.get('cancel')),
             ),
             ElevatedButton(
               onPressed: () async {
@@ -217,7 +255,7 @@ class BillsScreen extends ConsumerWidget {
                 final dueDay = int.tryParse(dueDayController.text);
                 if (amount == null || dueDay == null || nameController.text.isEmpty) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Compila tutti i campi obbligatori')),
+                    SnackBar(content: Text(AppStrings.get('fillAllFields'))),
                   );
                   return;
                 }
@@ -234,10 +272,10 @@ class BillsScreen extends ConsumerWidget {
                 );
               },
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
+                backgroundColor: theme.colorScheme.primary,
+                foregroundColor: theme.colorScheme.onPrimary,
               ),
-              child: const Text('Aggiungi'),
+              child: Text(AppStrings.get('add')),
             ),
           ],
         ),
@@ -256,12 +294,14 @@ class BillsScreen extends ConsumerWidget {
     );
     final providerController = TextEditingController(text: bill['provider'] ?? '');
     String category = bill['category'];
+    final theme = Theme.of(context);
 
     await showDialog(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setState) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          backgroundColor: theme.cardColor,
           title: Row(
             children: [
               Container(
@@ -270,10 +310,10 @@ class BillsScreen extends ConsumerWidget {
                   color: AppColors.primary.withOpacity(0.1),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: Icon(Icons.edit, color: AppColors.primary),
+                child: const Icon(Icons.edit, color: AppColors.primary),
               ),
               const SizedBox(width: 12),
-              const Text('Modifica Bolletta'),
+              Text(AppStrings.get('editBill'), style: TextStyle(color: theme.colorScheme.onSurface)),
             ],
           ),
           content: SingleChildScrollView(
@@ -284,22 +324,34 @@ class BillsScreen extends ConsumerWidget {
                   controller: nameController,
                   decoration: InputDecoration(
                     labelText: 'Nome',
-                    prefixIcon: Icon(Icons.label_outline, color: AppColors.primary),
+                    prefixIcon: Icon(Icons.label_outline, color: theme.colorScheme.secondary),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: theme.colorScheme.outline),
+                    ),
                   ),
+                  style: TextStyle(color: theme.colorScheme.onSurface),
                 ),
                 const SizedBox(height: 16),
                 TextField(
                   controller: amountController,
                   decoration: InputDecoration(
                     labelText: 'Importo (€)',
-                    prefixIcon: Icon(Icons.euro, color: AppColors.primary),
+                    prefixIcon: Icon(Icons.euro, color: theme.colorScheme.secondary),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: theme.colorScheme.outline),
+                    ),
                   ),
+                  style: TextStyle(color: theme.colorScheme.onSurface),
                   keyboardType: TextInputType.number,
                 ),
                 const SizedBox(height: 16),
@@ -307,11 +359,17 @@ class BillsScreen extends ConsumerWidget {
                   controller: dueDayController,
                   decoration: InputDecoration(
                     labelText: 'Giorno scadenza',
-                    prefixIcon: Icon(Icons.calendar_today, color: AppColors.primary),
+                    prefixIcon: Icon(Icons.calendar_today, color: theme.colorScheme.secondary),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: theme.colorScheme.outline),
+                    ),
                   ),
+                  style: TextStyle(color: theme.colorScheme.onSurface),
                   keyboardType: TextInputType.number,
                 ),
                 const SizedBox(height: 16),
@@ -319,27 +377,40 @@ class BillsScreen extends ConsumerWidget {
                   controller: providerController,
                   decoration: InputDecoration(
                     labelText: 'Fornitore',
-                    prefixIcon: Icon(Icons.business, color: AppColors.primary),
+                    prefixIcon: Icon(Icons.business, color: theme.colorScheme.secondary),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: theme.colorScheme.outline),
+                    ),
                   ),
+                  style: TextStyle(color: theme.colorScheme.onSurface),
                 ),
                 const SizedBox(height: 16),
                 DropdownButtonFormField<String>(
-                  value: category,
+                  initialValue: category,
                   decoration: InputDecoration(
                     labelText: 'Categoria',
-                    prefixIcon: Icon(Icons.category, color: AppColors.primary),
+                    prefixIcon: Icon(Icons.category, color: theme.colorScheme.secondary),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: theme.colorScheme.outline),
+                    ),
                   ),
-                  items: const [
-                    DropdownMenuItem(value: 'energy', child: Text('⚡ Energia')),
-                    DropdownMenuItem(value: 'telco', child: Text('📱 Telefonia')),
-                    DropdownMenuItem(value: 'subscription', child: Text('🎬 Abbonamenti')),
-                    DropdownMenuItem(value: 'other', child: Text('📋 Altro')),
+                  dropdownColor: theme.cardColor,
+                  style: TextStyle(color: theme.colorScheme.onSurface),
+                  items: [
+                    DropdownMenuItem(value: 'energy', child: Text('⚡ Energia', style: TextStyle(color: theme.colorScheme.onSurface))),
+                    DropdownMenuItem(value: 'telco', child: Text('📱 Telefonia', style: TextStyle(color: theme.colorScheme.onSurface))),
+                    DropdownMenuItem(value: 'subscription', child: Text('🎬 Abbonamenti', style: TextStyle(color: theme.colorScheme.onSurface))),
+                    DropdownMenuItem(value: 'other', child: Text('📋 Altro', style: TextStyle(color: theme.colorScheme.onSurface))),
                   ],
                   onChanged: (value) {
                     if (value != null) setState(() => category = value);
@@ -372,8 +443,8 @@ class BillsScreen extends ConsumerWidget {
                 );
               },
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
+                backgroundColor: theme.colorScheme.primary,
+                foregroundColor: theme.colorScheme.onPrimary,
               ),
               child: const Text('Salva'),
             ),
@@ -415,10 +486,11 @@ class BillsScreen extends ConsumerWidget {
       }
     } catch (e) {
       if (context.mounted) {
+        final theme = Theme.of(context);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Errore: $e'),
-            backgroundColor: AppColors.error,
+            backgroundColor: theme.colorScheme.error,
           ),
         );
       }
@@ -457,26 +529,29 @@ class BillsScreen extends ConsumerWidget {
       }
     } catch (e) {
       if (context.mounted) {
+        final theme = Theme.of(context);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Errore: $e'), backgroundColor: AppColors.error),
+          SnackBar(content: Text('Errore: $e'), backgroundColor: theme.colorScheme.error),
         );
       }
     }
   }
 
   Future<void> _deleteBill(BuildContext context, WidgetRef ref, String id) async {
+    final theme = Theme.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        backgroundColor: theme.cardColor,
         title: Row(
           children: [
-            Icon(Icons.delete_outline, color: AppColors.error),
+            Icon(Icons.delete_outline, color: theme.colorScheme.error),
             const SizedBox(width: 12),
-            const Text('Elimina bolletta'),
+            Text('Elimina bolletta', style: TextStyle(color: theme.colorScheme.onSurface)),
           ],
         ),
-        content: const Text('Sei sicuro di voler eliminare questa bolletta?'),
+        content: Text('Sei sicuro di voler eliminare questa bolletta?', style: TextStyle(color: theme.colorScheme.onSurface)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -485,8 +560,8 @@ class BillsScreen extends ConsumerWidget {
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.error,
-              foregroundColor: Colors.white,
+              backgroundColor: theme.colorScheme.error,
+              foregroundColor: theme.colorScheme.onError,
             ),
             child: const Text('Elimina'),
           ),
@@ -512,7 +587,7 @@ class BillsScreen extends ConsumerWidget {
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Errore: $e'), backgroundColor: AppColors.error),
+          SnackBar(content: Text('Errore: $e'), backgroundColor: theme.colorScheme.error),
         );
       }
     }
@@ -553,8 +628,9 @@ class BillsScreen extends ConsumerWidget {
       }
     } catch (e) {
       if (context.mounted) {
+        final theme = Theme.of(context);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Errore: $e'), backgroundColor: AppColors.error),
+          SnackBar(content: Text('Errore: $e'), backgroundColor: theme.colorScheme.error),
         );
       }
     }
@@ -583,11 +659,12 @@ class _BillCard extends StatelessWidget {
     final category = bill['category'] as String;
     final categoryIcon = _getCategoryIcon(category);
     final categoryColor = _getCategoryColor(category);
+    final theme = Theme.of(context);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: theme.cardColor,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: categoryColor.withOpacity(0.2)),
         boxShadow: [
@@ -612,9 +689,10 @@ class _BillCard extends StatelessWidget {
             ),
             title: Text(
               bill['name'],
-              style: const TextStyle(
+              style: TextStyle(
                 fontWeight: FontWeight.w600,
                 fontSize: 16,
+                color: theme.colorScheme.onSurface,
               ),
             ),
             subtitle: Column(
@@ -623,12 +701,12 @@ class _BillCard extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   'Scadenza: ${bill['due_day']} del mese',
-                  style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                  style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
                 ),
                 if (bill['provider'] != null)
                   Text(
                     bill['provider'],
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontSize: 12,
                       color: AppColors.textSecondary,
                       fontStyle: FontStyle.italic,
@@ -648,7 +726,7 @@ class _BillCard extends StatelessWidget {
                     color: categoryColor,
                   ),
                 ),
-                Text(
+                const Text(
                   '/mese',
                   style: TextStyle(
                     fontSize: 11,
@@ -658,7 +736,7 @@ class _BillCard extends StatelessWidget {
               ],
             ),
           ),
-          const Divider(height: 1),
+          Divider(height: 1, color: theme.colorScheme.outlineVariant),
           Padding(
             padding: const EdgeInsets.all(8),
             child: Row(
@@ -680,7 +758,7 @@ class _BillCard extends StatelessWidget {
                     icon: const Icon(Icons.edit_outlined, size: 18),
                     label: const Text('Modifica'),
                     style: TextButton.styleFrom(
-                      foregroundColor: AppColors.primary,
+                      foregroundColor: theme.colorScheme.primary,
                     ),
                   ),
                 ),
@@ -690,7 +768,7 @@ class _BillCard extends StatelessWidget {
                     icon: const Icon(Icons.delete_outline, size: 18),
                     label: const Text('Elimina'),
                     style: TextButton.styleFrom(
-                      foregroundColor: AppColors.error,
+                      foregroundColor: theme.colorScheme.error,
                     ),
                   ),
                 ),

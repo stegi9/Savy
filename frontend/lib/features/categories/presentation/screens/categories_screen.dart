@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/providers/app_providers.dart';
+import '../../../../core/l10n/app_strings.dart';
 
 class CategoriesScreen extends ConsumerWidget {
   const CategoriesScreen({super.key});
@@ -9,23 +10,26 @@ class CategoriesScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final categoriesAsync = ref.watch(categoriesProvider);
+    final theme = Theme.of(context);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
-        title: const Text('Categorie'),
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
+        title: Text(AppStrings.get('actionCategories')),
+        backgroundColor: theme.colorScheme.primary,
+        foregroundColor: theme.colorScheme.onPrimary,
       ),
       body: categoriesAsync.when(
         data: (categories) {
           if (categories.isEmpty) {
-            return _buildEmptyState(context, ref);
+            return _buildEmptyState(context, ref, theme);
           }
 
-          // Extract used colors
+          // Extract used colors (handle null values)
           final usedColors = categories
-              .map((c) => c['color'] as String)
+              .map((c) => c['color'] as String?)
+              .where((c) => c != null)
+              .cast<String>()
               .toSet();
 
           return ListView.builder(
@@ -41,18 +45,18 @@ class CategoriesScreen extends ConsumerWidget {
           );
         },
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, s) => Center(child: Text('Errore: $e')),
+        error: (e, s) => Center(child: Text('${AppStrings.get('error')}: $e', style: TextStyle(color: theme.colorScheme.error))),
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _showAddCategoryDialog(context, ref),
-        backgroundColor: AppColors.primary,
-        icon: const Icon(Icons.add, color: Colors.white),
-        label: const Text('Nuova Categoria', style: TextStyle(color: Colors.white)),
+        backgroundColor: theme.colorScheme.primary,
+        icon: Icon(Icons.add, color: theme.colorScheme.onPrimary),
+        label: Text(AppStrings.get('newCategory'), style: TextStyle(color: theme.colorScheme.onPrimary)),
       ),
     );
   }
 
-  Widget _buildEmptyState(BuildContext context, WidgetRef ref) {
+  Widget _buildEmptyState(BuildContext context, WidgetRef ref, ThemeData theme) {
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -60,31 +64,31 @@ class CategoriesScreen extends ConsumerWidget {
           Container(
             padding: const EdgeInsets.all(32),
             decoration: BoxDecoration(
-              color: AppColors.primary.withOpacity(0.1),
+              color: theme.colorScheme.primary.withOpacity(0.1),
               shape: BoxShape.circle,
             ),
             child: Icon(
               Icons.category_outlined,
               size: 64,
-              color: AppColors.primary,
+              color: theme.colorScheme.primary,
             ),
           ),
           const SizedBox(height: 24),
           Text(
-            'Nessuna Categoria',
+            AppStrings.get('noCategories'),
             style: TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.bold,
-              color: AppColors.textPrimary,
+              color: theme.colorScheme.onSurface,
             ),
           ),
           const SizedBox(height: 12),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 48),
             child: Text(
-              'Crea le tue categorie personalizzate per organizzare meglio le tue spese',
+              AppStrings.get('addCategoryPrompt'),
               textAlign: TextAlign.center,
-              style: TextStyle(
+              style: const TextStyle(
                 fontSize: 14,
                 color: AppColors.textSecondary,
               ),
@@ -94,9 +98,11 @@ class CategoriesScreen extends ConsumerWidget {
           ElevatedButton.icon(
             onPressed: () => _showAddCategoryDialog(context, ref),
             icon: const Icon(Icons.add),
-            label: const Text('Crea la tua prima categoria'),
+            label: Text(AppStrings.get('newCategory')), // Assuming newCategory fits here too or use a generic 'Add'
             style: ElevatedButton.styleFrom(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+              backgroundColor: theme.colorScheme.primary,
+              foregroundColor: theme.colorScheme.onPrimary,
             ),
           ),
         ],
@@ -107,9 +113,12 @@ class CategoriesScreen extends ConsumerWidget {
   Future<void> _showAddCategoryDialog(BuildContext context, WidgetRef ref) async {
     final categoriesAsync = ref.read(categoriesProvider);
     final existingCategories = categoriesAsync.whenOrNull(data: (data) => data) ?? [];
+    final theme = Theme.of(context);
     
     final usedColors = existingCategories
-        .map((c) => c['color'] as String)
+        .map((c) => c['color'] as String?)
+        .where((c) => c != null)
+        .cast<String>()
         .toSet();
 
     final nameController = TextEditingController();
@@ -132,18 +141,19 @@ class CategoriesScreen extends ConsumerWidget {
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setState) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          backgroundColor: theme.cardColor,
           title: Row(
             children: [
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: AppColors.primary.withOpacity(0.1),
+                  color: theme.colorScheme.primary.withOpacity(0.1),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: Icon(Icons.category, color: AppColors.primary),
+                child: Icon(Icons.category, color: theme.colorScheme.primary),
               ),
               const SizedBox(width: 12),
-              const Text('Nuova Categoria'),
+              Text(AppStrings.get('newCategory'), style: TextStyle(color: theme.colorScheme.onSurface)),
             ],
           ),
           content: SingleChildScrollView(
@@ -153,8 +163,8 @@ class CategoriesScreen extends ConsumerWidget {
               children: [
                 // Category Type Selection
                 Text(
-                  'Tipo',
-                  style: TextStyle(
+                  AppStrings.get('type'),
+                  style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                     color: AppColors.textSecondary,
@@ -162,16 +172,16 @@ class CategoriesScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 12),
                 SegmentedButton<String>(
-                  segments: const [
+                  segments: [
                     ButtonSegment(
                       value: 'expense',
-                      label: Text('Uscita'),
-                      icon: Icon(Icons.arrow_upward),
+                      label: Text(AppStrings.get('expense')),
+                      icon: const Icon(Icons.arrow_upward),
                     ),
                     ButtonSegment(
                       value: 'income',
-                      label: Text('Entrata'),
-                      icon: Icon(Icons.arrow_downward),
+                      label: Text(AppStrings.get('income')),
+                      icon: const Icon(Icons.arrow_downward),
                     ),
                   ],
                   selected: {categoryType},
@@ -183,30 +193,43 @@ class CategoriesScreen extends ConsumerWidget {
                 TextField(
                   controller: nameController,
                   decoration: InputDecoration(
-                    labelText: 'Nome',
-                    prefixIcon: const Icon(Icons.label_outline),
+                    labelText: AppStrings.get('nameLabel'),
+                    prefixIcon: Icon(Icons.label_outline, color: theme.colorScheme.primary),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: theme.colorScheme.outline),
+                    ),
                   ),
+                  style: TextStyle(color: theme.colorScheme.onSurface),
                   textCapitalization: TextCapitalization.words,
                 ),
                 const SizedBox(height: 16),
                 TextField(
                   controller: budgetController,
                   decoration: InputDecoration(
-                    labelText: 'Budget mensile (€)',
-                    prefixIcon: const Icon(Icons.euro),
+                    labelText: AppStrings.get('budgetLabel'),
+                    prefixIcon: Icon(Icons.euro, color: theme.colorScheme.primary),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: theme.colorScheme.outline),
+                    ),
                   ),
+                  style: TextStyle(color: theme.colorScheme.onSurface),
                   keyboardType: TextInputType.number,
                 ),
                 const SizedBox(height: 20),
+                const SizedBox(height: 20),
                 Text(
-                  'Icona',
-                  style: TextStyle(
+                  AppStrings.get('selectIcon'),
+                  style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                     color: AppColors.textSecondary,
@@ -214,8 +237,8 @@ class CategoriesScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 12),
                 Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
+                  spacing: 16,
+                  runSpacing: 16,
                   children: [
                     'shopping_cart',
                     'restaurant',
@@ -226,38 +249,34 @@ class CategoriesScreen extends ConsumerWidget {
                     'flight',
                     'hotel',
                     'local_cafe',
-                    'movie',
-                  ].map((icon) {
-                    final isSelected = selectedIcon == icon;
-                    return GestureDetector(
-                      onTap: () => setState(() => selectedIcon = icon),
+                    'movie'
+                  ].map((iconName) {
+                    final isSelected = selectedIcon == iconName;
+                    return InkWell(
+                      onTap: () => setState(() => selectedIcon = iconName),
+                      borderRadius: BorderRadius.circular(12),
                       child: Container(
-                        padding: const EdgeInsets.all(12),
+                        padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: isSelected
-                              ? AppColors.primary
-                              : AppColors.surfaceVariant,
+                          color: isSelected ? theme.colorScheme.primary : theme.cardColor,
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
-                            color: isSelected
-                                ? AppColors.primary
-                                : Colors.transparent,
-                            width: 2,
+                            color: isSelected ? theme.colorScheme.primary : theme.colorScheme.outline,
                           ),
                         ),
                         child: Icon(
-                          _getIconData(icon),
-                          color: isSelected ? Colors.white : AppColors.textPrimary,
+                          _getIconData(iconName),
+                          color: isSelected ? theme.colorScheme.onPrimary : theme.colorScheme.onSurface,
                           size: 24,
                         ),
                       ),
                     );
                   }).toList(),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 24),
                 Text(
-                  'Colore',
-                  style: TextStyle(
+                  AppStrings.get('selectColor'),
+                  style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                     color: AppColors.textSecondary,
@@ -268,62 +287,51 @@ class CategoriesScreen extends ConsumerWidget {
                   spacing: 12,
                   runSpacing: 12,
                   children: AppColors.categoryColors.map((color) {
-                    final hexColor = '#${color.value.toRadixString(16).substring(2).toUpperCase()}';
-                    final isUsed = usedColors.contains(hexColor);
-                    final isSelected = selectedColor == hexColor;
-                    
-                    return GestureDetector(
-                      onTap: isUsed
-                          ? null
-                          : () => setState(() => selectedColor = hexColor),
-                      child: Container(
-                        width: 48,
-                        height: 48,
-                        decoration: BoxDecoration(
-                          color: color,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: isSelected ? Colors.black : Colors.transparent,
-                            width: 3,
+                    final colorHex = '#${color.value.toRadixString(16).substring(2).toUpperCase()}';
+                    final isUsed = usedColors.contains(colorHex);
+                    final isSelected = selectedColor == colorHex;
+
+                    return InkWell(
+                      onTap: isUsed ? null : () => setState(() => selectedColor = colorHex),
+                      borderRadius: BorderRadius.circular(20),
+                      child: Opacity(
+                        opacity: isUsed ? 0.3 : 1.0,
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: color,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: isSelected ? theme.colorScheme.onSurface : Colors.transparent,
+                              width: isSelected ? 2 : 0,
+                            ),
+                            boxShadow: [
+                              if (isSelected)
+                                BoxShadow(
+                                  color: color.withOpacity(0.4),
+                                  blurRadius: 8,
+                                  spreadRadius: 2,
+                                )
+                            ],
                           ),
-                          boxShadow: isSelected
-                              ? [
-                                  BoxShadow(
-                                    color: color.withOpacity(0.5),
-                                    blurRadius: 8,
-                                    spreadRadius: 2,
-                                  ),
-                                ]
-                              : null,
+                          child: isSelected
+                              ? const Icon(Icons.check, color: Colors.white, size: 20)
+                              : (isUsed 
+                                  ? const Icon(Icons.lock, color: Colors.white, size: 20) 
+                                  : null),
                         ),
-                        child: isUsed
-                            ? Icon(Icons.close, color: Colors.white.withOpacity(0.7), size: 20)
-                            : (isSelected
-                                ? const Icon(Icons.check, color: Colors.white, size: 24)
-                                : null),
                       ),
                     );
                   }).toList(),
                 ),
-                if (selectedColor == null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Text(
-                      'Tutti i colori sono già stati utilizzati',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.error,
-                        fontStyle: FontStyle.italic,
-                      ),
-                    ),
-                  ),
               ],
             ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('Annulla'),
+              child: Text(AppStrings.get('cancel')),
             ),
             ElevatedButton(
               onPressed: selectedColor == null
@@ -331,7 +339,7 @@ class CategoriesScreen extends ConsumerWidget {
                   : () async {
                       if (nameController.text.isEmpty) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Inserisci un nome')),
+                          SnackBar(content: Text(AppStrings.get('fillAllFields'))),
                         );
                         return;
                       }
@@ -348,28 +356,16 @@ class CategoriesScreen extends ConsumerWidget {
                         categoryType,
                       );
                     },
-              child: const Text('Crea'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: theme.colorScheme.primary,
+                foregroundColor: theme.colorScheme.onPrimary,
+              ),
+              child: Text(AppStrings.get('add')),
             ),
           ],
         ),
       ),
     );
-  }
-
-  IconData _getIconData(String iconName) {
-    final iconMap = {
-      'shopping_cart': Icons.shopping_cart,
-      'restaurant': Icons.restaurant,
-      'local_gas_station': Icons.local_gas_station,
-      'home': Icons.home,
-      'shopping_bag': Icons.shopping_bag,
-      'fitness_center': Icons.fitness_center,
-      'flight': Icons.flight,
-      'hotel': Icons.hotel,
-      'local_cafe': Icons.local_cafe,
-      'movie': Icons.movie,
-    };
-    return iconMap[iconName] ?? Icons.category;
   }
 
   Future<void> _createCategory(BuildContext context, WidgetRef ref,
@@ -395,10 +391,11 @@ class CategoriesScreen extends ConsumerWidget {
       }
     } catch (e) {
       if (context.mounted) {
+        final theme = Theme.of(context);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Errore: $e'),
-            backgroundColor: AppColors.error,
+            backgroundColor: theme.colorScheme.error,
           ),
         );
       }
@@ -407,19 +404,22 @@ class CategoriesScreen extends ConsumerWidget {
 
   Future<void> _deleteCategory(
       BuildContext context, WidgetRef ref, String id) async {
+    final theme = Theme.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        backgroundColor: theme.cardColor,
         title: Row(
           children: [
-            Icon(Icons.warning_amber_rounded, color: AppColors.warning),
+            const Icon(Icons.warning_amber_rounded, color: AppColors.warning),
             const SizedBox(width: 12),
-            const Text('Elimina categoria'),
+            Text('Elimina categoria', style: TextStyle(color: theme.colorScheme.onSurface)),
           ],
         ),
-        content: const Text(
+        content: Text(
           'Sei sicuro di voler eliminare questa categoria? Le transazioni associate non saranno eliminate.',
+          style: TextStyle(color: theme.colorScheme.onSurface),
         ),
         actions: [
           TextButton(
@@ -429,8 +429,8 @@ class CategoriesScreen extends ConsumerWidget {
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.error,
-              foregroundColor: Colors.white,
+              backgroundColor: theme.colorScheme.error,
+              foregroundColor: theme.colorScheme.onError,
             ),
             child: const Text('Elimina'),
           ),
@@ -473,12 +473,17 @@ class _CategoryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = _hexToColor(category['color'] as String? ?? '#3B82F6');
+    final colorHex = category['color']?.toString() ?? '#3B82F6';
+    final color = _hexToColor(colorHex);
+    final theme = Theme.of(context);
+    final name = category['name']?.toString() ?? 'Categoria';
+    final icon = category['icon']?.toString() ?? 'category';
+    final budget = category['budget_monthly'] ?? 0;
     
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: theme.cardColor,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
@@ -495,49 +500,55 @@ class _CategoryCard extends StatelessWidget {
           decoration: BoxDecoration(
             color: color.withOpacity(0.1),
             borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: color.withOpacity(0.2)),
           ),
-          child: Icon(_getIconData(category['icon']), color: color, size: 24),
+          child: Icon(_getIconData(icon), color: color, size: 24),
         ),
         title: Text(
-          category['name'],
-          style: const TextStyle(
+          name,
+          style: TextStyle(
             fontWeight: FontWeight.w600,
             fontSize: 16,
+            color: theme.colorScheme.onSurface,
           ),
         ),
         subtitle: Text(
-          'Budget: €${category['budget_monthly']}',
-          style: TextStyle(
+          'Budget: €$budget',
+          style: const TextStyle(
             fontSize: 14,
             color: AppColors.textSecondary,
           ),
         ),
         trailing: IconButton(
-          icon: Icon(Icons.delete_outline, color: AppColors.error),
+          icon: Icon(Icons.delete_outline, color: theme.colorScheme.error),
           onPressed: onDelete,
         ),
       ),
     );
   }
+}
 
-  Color _hexToColor(String hex) {
-    final hexCode = hex.replaceAll('#', '');
+Color _hexToColor(String hex) {
+  final hexCode = hex.replaceAll('#', '');
+  try {
     return Color(int.parse('FF$hexCode', radix: 16));
+  } catch (e) {
+    return Colors.grey;
   }
+}
 
-  IconData _getIconData(String iconName) {
-    final iconMap = {
-      'shopping_cart': Icons.shopping_cart,
-      'restaurant': Icons.restaurant,
-      'local_gas_station': Icons.local_gas_station,
-      'home': Icons.home,
-      'shopping_bag': Icons.shopping_bag,
-      'fitness_center': Icons.fitness_center,
-      'flight': Icons.flight,
-      'hotel': Icons.hotel,
-      'local_cafe': Icons.local_cafe,
-      'movie': Icons.movie,
-    };
-    return iconMap[iconName] ?? Icons.category;
-  }
+IconData _getIconData(String iconName) {
+  final iconMap = {
+    'shopping_cart': Icons.shopping_cart,
+    'restaurant': Icons.restaurant,
+    'local_gas_station': Icons.local_gas_station,
+    'home': Icons.home,
+    'shopping_bag': Icons.shopping_bag,
+    'fitness_center': Icons.fitness_center,
+    'flight': Icons.flight,
+    'hotel': Icons.hotel,
+    'local_cafe': Icons.local_cafe,
+    'movie': Icons.movie,
+  };
+  return iconMap[iconName] ?? Icons.category;
 }

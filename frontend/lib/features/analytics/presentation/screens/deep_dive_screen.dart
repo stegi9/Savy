@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:fl_chart/fl_chart.dart';
 import 'package:go_router/go_router.dart';
 import 'dart:math' as math;
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/providers/app_providers.dart';
+import '../../../../core/l10n/app_strings.dart';
 import '../widgets/cumulative_chart_widgets.dart';
 
 class DeepDiveScreen extends ConsumerStatefulWidget {
@@ -22,13 +22,14 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
   @override
   Widget build(BuildContext context) {
     final analyticsAsync = ref.watch(deepDiveAnalyticsProvider(_selectedPeriod));
+    final theme = Theme.of(context);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
-        title: const Text('Analisi Avanzata'),
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
+        title: Text(AppStrings.get('analyticsTitle')),
+        backgroundColor: theme.colorScheme.primary,
+        foregroundColor: theme.colorScheme.onPrimary,
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
@@ -41,20 +42,20 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
       body: analyticsAsync.when(
         data: (response) {
           final data = response['data'] ?? {};
-          return _buildContent(data);
+          return _buildContent(data, theme);
         },
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, s) => Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.error_outline, size: 64, color: AppColors.error),
+              Icon(Icons.error_outline, size: 64, color: theme.colorScheme.error),
               const SizedBox(height: 16),
-              Text('Errore: $e'),
+              Text('${AppStrings.get('error')}: $e', style: TextStyle(color: theme.colorScheme.error)),
               const SizedBox(height: 16),
               ElevatedButton(
                 onPressed: () => ref.invalidate(deepDiveAnalyticsProvider(_selectedPeriod)),
-                child: const Text('Riprova'),
+                child: const Text('Riprova'), // 'Retry' key could be added, or use generic
               ),
             ],
           ),
@@ -63,28 +64,28 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
     );
   }
 
-  Widget _buildContent(Map<String, dynamic> data) {
+  Widget _buildContent(Map<String, dynamic> data, ThemeData theme) {
     return SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // Period Selector
-          _buildPeriodSelector(),
+          _buildPeriodSelector(theme),
           
           // Summary Cards
           Padding(
             padding: const EdgeInsets.all(16),
-            child: _buildSummaryCards(data),
+            child: _buildSummaryCards(data, theme),
           ),
           
           // AI Insights (horizontal scrollable)
-          _buildAIInsightsSection(data),
+          _buildAIInsightsSection(data, theme),
           
           // Visualization Tabs
-          _buildVisualizationTabs(),
+          _buildVisualizationTabs(theme),
           
           // Main Chart Area
-          _buildChartArea(data),
+          _buildChartArea(data, theme),
           
           const SizedBox(height: 24),
         ],
@@ -92,37 +93,37 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
     );
   }
 
-  Widget _buildPeriodSelector() {
+  Widget _buildPeriodSelector(ThemeData theme) {
     return Container(
       padding: const EdgeInsets.all(16),
-      color: AppColors.surface,
+      color: theme.cardColor,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(Icons.calendar_today, size: 18, color: AppColors.primary),
+              Icon(Icons.calendar_today, size: 18, color: theme.colorScheme.primary),
               const SizedBox(width: 8),
-              const Text(
-                'Seleziona Periodo',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              Text(
+                AppStrings.get('selectPeriod'),
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: theme.colorScheme.onSurface),
               ),
             ],
           ),
           const SizedBox(height: 12),
           SegmentedButton<String>(
-            segments: const [
+            segments: [
               ButtonSegment(
                 value: 'monthly',
-                label: Text('Mese'),
+                label: Text(AppStrings.get('periodMonth')),
               ),
               ButtonSegment(
                 value: '3months',
-                label: Text('3 Mesi'),
+                label: Text(AppStrings.get('period3Months')),
               ),
               ButtonSegment(
                 value: 'yearly',
-                label: Text('Anno'),
+                label: Text(AppStrings.get('periodYear')),
               ),
             ],
             selected: {_selectedPeriod},
@@ -135,16 +136,17 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
             style: ButtonStyle(
               backgroundColor: WidgetStateProperty.resolveWith((states) {
                 if (states.contains(WidgetState.selected)) {
-                  return AppColors.primary;
+                  return theme.colorScheme.primary;
                 }
                 return Colors.transparent;
               }),
               foregroundColor: WidgetStateProperty.resolveWith((states) {
                 if (states.contains(WidgetState.selected)) {
-                  return Colors.white;
+                  return theme.colorScheme.onPrimary;
                 }
-                return AppColors.textPrimary;
+                return theme.colorScheme.onSurface;
               }),
+              side: WidgetStateProperty.all(BorderSide(color: theme.colorScheme.outline)),
             ),
           ),
         ],
@@ -152,7 +154,7 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
     );
   }
 
-  Widget _buildSummaryCards(Map<String, dynamic> data) {
+  Widget _buildSummaryCards(Map<String, dynamic> data, ThemeData theme) {
     final totalSpent = (data['total_spent'] as num?)?.toDouble() ?? 0.0;
     final totalIncome = (data['total_income'] as num?)?.toDouble() ?? 0.0;
     final netBalance = (data['net_balance'] as num?)?.toDouble() ?? 0.0;
@@ -164,16 +166,16 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
           children: [
             Expanded(
               child: _SummaryCard(
-                title: 'Totale Speso',
+                title: AppStrings.get('totalSpent'),
                 value: '€${totalSpent.toStringAsFixed(2)}',
                 icon: Icons.arrow_upward,
-                color: AppColors.error,
+                color: theme.colorScheme.error,
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: _SummaryCard(
-                title: 'Totale Entrate',
+                title: AppStrings.get('totalIncome'),
                 value: '€${totalIncome.toStringAsFixed(2)}',
                 icon: Icons.arrow_downward,
                 color: AppColors.success,
@@ -186,20 +188,20 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
           children: [
             Expanded(
               child: _SummaryCard(
-                title: 'Bilancio Netto',
+                title: AppStrings.get('netBalance'),
                 value: '${netBalance >= 0 ? '+' : ''}€${netBalance.toStringAsFixed(2)}',
                 icon: netBalance >= 0 ? Icons.trending_up : Icons.trending_down,
-                color: netBalance >= 0 ? AppColors.success : AppColors.error,
+                color: netBalance >= 0 ? AppColors.success : theme.colorScheme.error,
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: _SummaryCard(
-                title: 'Velocità Spesa',
+                title: AppStrings.get('spendingVelocity'),
                 value: '${velocity >= 0 ? '+' : ''}${velocity.toStringAsFixed(1)}%',
                 icon: Icons.speed,
                 color: velocity >= 0 ? AppColors.warning : AppColors.success,
-                subtitle: velocity >= 0 ? 'più veloce' : 'più lento',
+                subtitle: velocity >= 0 ? AppStrings.get('velocityFaster') : AppStrings.get('velocitySlower'),
               ),
             ),
           ],
@@ -208,7 +210,7 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
     );
   }
 
-  Widget _buildAIInsightsSection(Map<String, dynamic> data) {
+  Widget _buildAIInsightsSection(Map<String, dynamic> data, ThemeData theme) {
     final insights = (data['ai_insights'] as List?)?.cast<Map<String, dynamic>>() ?? [];
     
     if (insights.isEmpty) return const SizedBox();
@@ -220,23 +222,23 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
           child: Row(
             children: [
-              Icon(Icons.auto_awesome, size: 20, color: AppColors.primary),
+              Icon(Icons.auto_awesome, size: 20, color: theme.colorScheme.primary),
               const SizedBox(width: 8),
               Text(
-                'Insights AI',
+                AppStrings.get('aiInsights'),
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
+                  color: theme.colorScheme.onSurface,
                 ),
               ),
               const Spacer(),
               TextButton.icon(
                 onPressed: () => context.push('/chat'),
                 icon: const Icon(Icons.chat_bubble_outline, size: 18),
-                label: const Text('Chiedi al Coach'),
+                label: Text(AppStrings.get('askCoach')),
                 style: TextButton.styleFrom(
-                  foregroundColor: AppColors.primary,
+                  foregroundColor: theme.colorScheme.primary,
                 ),
               ),
             ],
@@ -257,31 +259,31 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
     );
   }
 
-  Widget _buildVisualizationTabs() {
+  Widget _buildVisualizationTabs(ThemeData theme) {
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: theme.cardColor,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Padding(
         padding: const EdgeInsets.all(8),
         child: SegmentedButton<int>(
-          segments: const [
+          segments: [
             ButtonSegment(
               value: 0,
-              label: Text('Distribuzione'),
-              icon: Icon(Icons.pie_chart, size: 18),
+              label: FittedBox(child: Text(AppStrings.get('distribution'), maxLines: 1)),
+              icon: const Icon(Icons.pie_chart, size: 18),
             ),
             ButtonSegment(
               value: 1,
-              label: Text('Andamento'),
-              icon: Icon(Icons.show_chart, size: 18),
+              label: FittedBox(child: Text(AppStrings.get('trend'), maxLines: 1)),
+              icon: const Icon(Icons.show_chart, size: 18),
             ),
             ButtonSegment(
               value: 2,
-              label: Text('Confronto'),
-              icon: Icon(Icons.bar_chart, size: 18),
+              label: FittedBox(child: Text(AppStrings.get('comparison'), maxLines: 1)),
+              icon: const Icon(Icons.bar_chart, size: 18),
             ),
           ],
           selected: {_selectedTabIndex},
@@ -291,70 +293,71 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
           style: ButtonStyle(
             backgroundColor: WidgetStateProperty.resolveWith((states) {
               if (states.contains(WidgetState.selected)) {
-                return AppColors.primary;
+                return theme.colorScheme.primary;
               }
               return Colors.transparent;
             }),
             foregroundColor: WidgetStateProperty.resolveWith((states) {
               if (states.contains(WidgetState.selected)) {
-                return Colors.white;
+                return theme.colorScheme.onPrimary;
               }
-              return AppColors.textPrimary;
+              return theme.colorScheme.onSurface;
             }),
+             side: WidgetStateProperty.all(BorderSide(color: theme.colorScheme.outline)),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildChartArea(Map<String, dynamic> data) {
+  Widget _buildChartArea(Map<String, dynamic> data, ThemeData theme) {
     return Padding(
       padding: const EdgeInsets.all(16),
-      child: _buildSelectedChart(data),
+      child: _buildSelectedChart(data, theme),
     );
   }
 
-  Widget _buildSelectedChart(Map<String, dynamic> data) {
+  Widget _buildSelectedChart(Map<String, dynamic> data, ThemeData theme) {
     switch (_selectedTabIndex) {
       case 0:
-        return _buildTreemapChart(data);
+        return _buildTreemapChart(data, theme);
       case 1:
-        return _buildCumulativeLineChart(data);
+        return _buildCumulativeLineChart(data, theme);
       case 2:
-        return _buildComparisonChart(data);
+        return _buildComparisonChart(data, theme);
       default:
         return const SizedBox();
     }
   }
 
-  Widget _buildTreemapChart(Map<String, dynamic> data) {
+  Widget _buildTreemapChart(Map<String, dynamic> data, ThemeData theme) {
     final categories = (data['categories_comparison'] as List?)?.cast<Map<String, dynamic>>() ?? [];
     
     if (categories.isEmpty) {
-      return _buildEmptyState('Nessuna categoria con spese');
+      return _buildEmptyState(AppStrings.get('noData'), theme);
     }
 
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: theme.cardColor,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Distribuzione Spese',
+            AppStrings.get('expensesDistribution'),
             style: TextStyle(
               fontSize: 20,
               fontWeight: FontWeight.bold,
-              color: AppColors.textPrimary,
+              color: theme.colorScheme.onSurface,
             ),
           ),
           const SizedBox(height: 8),
           Text(
-            'Tocca una categoria per vedere i dettagli',
-            style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            AppStrings.get('tapForDetails'),
+            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
           ),
           const SizedBox(height: 24),
           _ImprovedTreemapWidget(
@@ -371,20 +374,20 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
     );
   }
 
-  Widget _buildCumulativeLineChart(Map<String, dynamic> data) {
+  Widget _buildCumulativeLineChart(Map<String, dynamic> data, ThemeData theme) {
     final currentCumulative = (data['current_cumulative'] as List?)?.cast<Map<String, dynamic>>() ?? [];
     final previousCumulative = (data['previous_cumulative'] as List?)?.cast<Map<String, dynamic>>() ?? [];
     final projected = (data['projected_end_of_month'] as num?)?.toDouble() ?? 0.0;
     final totalSpent = (data['total_spent'] as num?)?.toDouble() ?? 0.0;
     
     if (currentCumulative.isEmpty) {
-      return _buildEmptyState('Nessun dato disponibile');
+      return _buildEmptyState(AppStrings.get('noData'), theme);
     }
 
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: theme.cardColor,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
@@ -398,17 +401,17 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Andamento Cumulativo',
+                      AppStrings.get('cumulativeTrend'),
                       style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.bold,
-                        color: AppColors.textPrimary,
+                        color: theme.colorScheme.onSurface,
                       ),
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Confronto con periodo precedente',
-                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                      AppStrings.get('comparePrevious'),
+                      style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                     ),
                   ],
                 ),
@@ -423,8 +426,8 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
                 child: Column(
                   children: [
                     Text(
-                      'Proiezione',
-                      style: TextStyle(
+                      AppStrings.get('projection'),
+                      style: const TextStyle(
                         fontSize: 10,
                         color: AppColors.warning,
                         fontWeight: FontWeight.w600,
@@ -432,7 +435,7 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
                     ),
                     Text(
                       '€${projected.toStringAsFixed(0)}',
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
                         color: AppColors.warning,
@@ -457,18 +460,18 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
             alignment: WrapAlignment.center,
             children: [
               LegendItem(
-                color: AppColors.primary,
-                label: 'Periodo Corrente',
+                color: theme.colorScheme.primary,
+                label: AppStrings.get('currentPeriod'),
                 isArea: true,
               ),
               LegendItem(
                 color: AppColors.textSecondary,
-                label: 'Periodo Precedente',
+                label: AppStrings.get('previousPeriod'),
                 isDashed: true,
               ),
               LegendItem(
                 color: AppColors.warning,
-                label: 'Proiezione',
+                label: AppStrings.get('projection'),
                 isDashed: true,
               ),
             ],
@@ -478,34 +481,34 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
     );
   }
 
-  Widget _buildComparisonChart(Map<String, dynamic> data) {
+  Widget _buildComparisonChart(Map<String, dynamic> data, ThemeData theme) {
     final categories = (data['categories_comparison'] as List?)?.cast<Map<String, dynamic>>() ?? [];
     
     if (categories.isEmpty) {
-      return _buildEmptyState('Nessuna categoria');
+      return _buildEmptyState(AppStrings.get('noData'), theme);
     }
 
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: theme.cardColor,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Confronto Periodi',
+            AppStrings.get('periodComparison'),
             style: TextStyle(
               fontSize: 20,
               fontWeight: FontWeight.bold,
-              color: AppColors.textPrimary,
+              color: theme.colorScheme.onSurface,
             ),
           ),
           const SizedBox(height: 8),
           Text(
-            'Confronto con il periodo precedente',
-            style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            AppStrings.get('comparePrevious'),
+            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
           ),
           const SizedBox(height: 24),
           _ComparisonBarsWidget(
@@ -522,12 +525,12 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
     );
   }
 
-  Widget _buildEmptyState(String message) {
+  Widget _buildEmptyState(String message, ThemeData theme) {
     return Container(
       height: 300,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: theme.cardColor,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
@@ -537,7 +540,7 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
           const SizedBox(height: 16),
           Text(
             message,
-            style: TextStyle(fontSize: 16, color: AppColors.textSecondary),
+            style: const TextStyle(fontSize: 16, color: AppColors.textSecondary),
           ),
         ],
       ),
@@ -566,10 +569,11 @@ class _SummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: theme.cardColor,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: color.withOpacity(0.2)),
       ),
@@ -590,7 +594,7 @@ class _SummaryCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   title,
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 12,
                     color: AppColors.textSecondary,
                     fontWeight: FontWeight.w500,
@@ -614,7 +618,7 @@ class _SummaryCard extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               subtitle!,
-              style: TextStyle(
+              style: const TextStyle(
                 fontSize: 10,
                 color: AppColors.textSecondary,
               ),
@@ -636,6 +640,7 @@ class _AIInsightCard extends StatelessWidget {
     final type = insight['insight_type'] as String;
     final title = insight['title'] as String;
     final message = insight['message'] as String;
+    final theme = Theme.of(context);
 
     Color color;
     IconData icon;
@@ -649,7 +654,7 @@ class _AIInsightCard extends StatelessWidget {
         icon = Icons.check_circle_rounded;
         break;
       default:
-        color = AppColors.primary;
+        color = theme.colorScheme.primary;
         icon = Icons.info_rounded;
     }
 
@@ -693,7 +698,7 @@ class _AIInsightCard extends StatelessWidget {
               message,
               style: TextStyle(
                 fontSize: 12,
-                color: AppColors.textPrimary,
+                color: theme.colorScheme.onSurface,
                 height: 1.4,
               ),
               maxLines: 3,
@@ -744,7 +749,7 @@ class _ImprovedTreemapWidget extends StatelessWidget {
         final name = cat['category_name'] as String;
         final colorHex = cat['color'] as String? ?? '#3B82F6';
         final isAnomaly = cat['is_anomaly'] as bool? ?? false;
-        final categoryId = cat['category_id'] as String;
+        final categoryId = cat['category_id'] as String?;
         final isSelected = categoryId == selectedCategoryId;
         final changePercentage = (cat['change_percentage'] as num?)?.toDouble() ?? 0.0;
         
@@ -754,7 +759,9 @@ class _ImprovedTreemapWidget extends StatelessWidget {
         }
 
         return GestureDetector(
-          onTap: () => onCategoryTap(categoryId),
+          onTap: () {
+             if (categoryId != null) onCategoryTap(categoryId);
+          },
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 200),
             padding: const EdgeInsets.all(16),
@@ -796,33 +803,18 @@ class _ImprovedTreemapWidget extends StatelessWidget {
                         child: Icon(
                           changePercentage > 0 ? Icons.trending_up : Icons.trending_down,
                           color: Colors.white,
-                          size: 16,
+                          size: 14,
                         ),
                       ),
                   ],
                 ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '€${amount.toStringAsFixed(2)}',
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                      ),
-                    ),
-                    if (changePercentage != 0) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        '${changePercentage > 0 ? '+' : ''}${changePercentage.toStringAsFixed(0)}% vs precedente',
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: Colors.white.withOpacity(0.9),
-                        ),
-                      ),
-                    ],
-                  ],
+                Text(
+                  '€${amount.toStringAsFixed(0)}',
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
                 ),
               ],
             ),
@@ -851,6 +843,8 @@ class _ComparisonBarsWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+     final theme = Theme.of(context);
+    // Sort by current amount descending
     final sortedCategories = List<Map<String, dynamic>>.from(categories)
       ..sort((a, b) {
         final aAmount = (a['current_amount'] as num?)?.toDouble() ?? 0.0;
@@ -858,29 +852,41 @@ class _ComparisonBarsWidget extends StatelessWidget {
         return bAmount.compareTo(aAmount);
       });
 
-    return Column(
-      children: sortedCategories.map((cat) {
+    final maxVal = sortedCategories.fold(0.0, (prev, cat) {
+      final current = (cat['current_amount'] as num?)?.toDouble() ?? 0.0;
+      final previous = (cat['previous_amount'] as num?)?.toDouble() ?? 0.0;
+      return math.max(prev, math.max(current, previous));
+    });
+
+    return ListView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: sortedCategories.length,
+      itemBuilder: (context, index) {
+        final cat = sortedCategories[index];
         final currentAmount = (cat['current_amount'] as num?)?.toDouble() ?? 0.0;
         final previousAmount = (cat['previous_amount'] as num?)?.toDouble() ?? 0.0;
         final name = cat['category_name'] as String;
         final colorHex = cat['color'] as String? ?? '#3B82F6';
-        final changePercentage = (cat['change_percentage'] as num?)?.toDouble() ?? 0.0;
-        final categoryId = cat['category_id'] as String;
+        final categoryId = cat['category_id'] as String?;
         final isSelected = categoryId == selectedCategoryId;
         
-        final maxAmount = math.max(currentAmount, previousAmount);
         final color = _hexToColor(colorHex);
 
         return GestureDetector(
-          onTap: () => onCategoryTap(categoryId),
+          onTap: () {
+             if (categoryId != null) onCategoryTap(categoryId);
+          },
           child: Container(
-            margin: const EdgeInsets.only(bottom: 20),
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: isSelected ? color.withOpacity(0.1) : Colors.transparent,
-              borderRadius: BorderRadius.circular(12),
-              border: isSelected ? Border.all(color: color, width: 2) : null,
-            ),
+            margin: const EdgeInsets.only(bottom: 16),
+            padding: const EdgeInsets.all(12),
+            decoration: isSelected 
+              ? BoxDecoration(
+                  color: color.withOpacity(0.05),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: color.withOpacity(0.3)),
+                )
+              : null,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -889,126 +895,92 @@ class _ComparisonBarsWidget extends StatelessWidget {
                   children: [
                     Text(
                       name,
-                      style: const TextStyle(
-                        fontSize: 15,
+                      style: TextStyle(
                         fontWeight: FontWeight.w600,
+                        fontSize: 14,
+                        color: theme.colorScheme.onSurface,
                       ),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: changePercentage >= 0 
-                            ? AppColors.error.withOpacity(0.1) 
-                            : AppColors.success.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(8),
+                    Text(
+                      '€${currentAmount.toStringAsFixed(0)}',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                        color: theme.colorScheme.onSurface,
                       ),
-                      child: Text(
-                        '${changePercentage >= 0 ? '+' : ''}${changePercentage.toStringAsFixed(0)}%',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: changePercentage >= 0 ? AppColors.error : AppColors.success,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Stack(
+                  children: [
+                    // Background track
+                    Container(
+                      height: 12,
+                      width: double.infinity,
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                    ),
+                    // Previous period marker (if larger)
+                    if (previousAmount > currentAmount)
+                      FractionallySizedBox(
+                        widthFactor: (previousAmount / maxVal).clamp(0.0, 1.0),
+                        child: Container(
+                          height: 12,
+                          decoration: BoxDecoration(
+                            color: AppColors.textSecondary.withOpacity(0.3),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                        ),
+                      ),
+                    // Current period bar
+                    FractionallySizedBox(
+                      widthFactor: (currentAmount / maxVal).clamp(0.0, 1.0),
+                      child: Container(
+                        height: 12,
+                        decoration: BoxDecoration(
+                          color: color,
+                          borderRadius: BorderRadius.circular(6),
                         ),
                       ),
                     ),
+                     // Previous period marker (if smaller/overlay)
+                    if (previousAmount <= currentAmount && previousAmount > 0)
+                      FractionallySizedBox(
+                        widthFactor: (previousAmount / maxVal).clamp(0.0, 1.0),
+                        child: Container(
+                          height: 12,
+                          decoration: BoxDecoration(
+                            border: Border(
+                              right: BorderSide(
+                                color: AppColors.textSecondary.withOpacity(0.5),
+                                width: 2,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                   ],
                 ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    SizedBox(
-                      width: 70,
-                      child: Text(
-                        'Attuale:',
-                        style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                if (isSelected) 
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      'Precedente: €${previousAmount.toStringAsFixed(0)}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                        fontStyle: FontStyle.italic,
                       ),
                     ),
-                    Expanded(
-                      child: Stack(
-                        children: [
-                          Container(
-                            height: 32,
-                            decoration: BoxDecoration(
-                              color: AppColors.surfaceVariant,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                          ),
-                          FractionallySizedBox(
-                            widthFactor: maxAmount > 0 ? (currentAmount / maxAmount).clamp(0.0, 1.0) : 0,
-                            child: Container(
-                              height: 32,
-                              decoration: BoxDecoration(
-                                color: color,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              alignment: Alignment.centerRight,
-                              padding: const EdgeInsets.only(right: 12),
-                              child: Text(
-                                '€${currentAmount.toStringAsFixed(2)}',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    SizedBox(
-                      width: 70,
-                      child: Text(
-                        'Precedente:',
-                        style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                      ),
-                    ),
-                    Expanded(
-                      child: Stack(
-                        children: [
-                          Container(
-                            height: 24,
-                            decoration: BoxDecoration(
-                              color: AppColors.surfaceVariant,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                          ),
-                          FractionallySizedBox(
-                            widthFactor: maxAmount > 0 ? (previousAmount / maxAmount).clamp(0.0, 1.0) : 0,
-                            child: Container(
-                              height: 24,
-                              decoration: BoxDecoration(
-                                color: color.withOpacity(0.3),
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: color, width: 1.5),
-                              ),
-                              alignment: Alignment.centerRight,
-                              padding: const EdgeInsets.only(right: 8),
-                              child: Text(
-                                '€${previousAmount.toStringAsFixed(2)}',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: color,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
               ],
             ),
           ),
         );
-      }).toList(),
+      },
     );
   }
 

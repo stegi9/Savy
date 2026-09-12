@@ -1,27 +1,19 @@
 # ============================================================================
-# SISTEMA E IDE (Windows, macOS, VS Code, Cursor)
+# SAVY - Git Ignore
 # ============================================================================
-.DS_Store
-.DS_Store?
-._*
-.Spotlight-V100
-.Trashes
-ehthumbs.db
-Thumbs.db
-*.swp
-*.swo
-*~
-.vscode/
-.idea/
-*.iml
-*.ipr
-*.iws
-.cursorignore
-.cursorindexingignore
+
+# Environment Variables (CRITICAL - NEVER COMMIT)
+.env
+.env.*
+!.env.example
+!env.example
+!env.docker.example
 
 # ============================================================================
-# PYTHON / BACKEND (Django, Flask, FastAPI, ecc.)
+# BACKEND (Python)
 # ============================================================================
+
+# Python
 __pycache__/
 *.py[cod]
 *$py.class
@@ -33,6 +25,7 @@ dist/
 downloads/
 eggs/
 .eggs/
+lib/
 lib64/
 parts/
 sdist/
@@ -42,91 +35,217 @@ wheels/
 .installed.cfg
 *.egg
 MANIFEST
-pip-log.txt
-pip-delete-this-directory.txt
+
+# Virtual Environment
+venv/
+ENV/
+env/
+.venv/
+backend/.venv/
+backend/venv/
+
+# PyCharm
+.idea/
+*.iml
+
+# VSCode
+.vscode/
+*.code-workspace
+
+# Pytest
+.pytest_cache/
+.cache/
 htmlcov/
-.tox/
-.nox/
 .coverage
 .coverage.*
-.cache
-nosetests.xml
 coverage.xml
 *.cover
-*.py.cover
-.hypothesis/
-.pytest_cache/
 
-# Virtual Environments
-venv/
-.venv/
-env/
-ENV/
-backend/venv/
-backend/.venv/
+# Alembic
+backend/alembic/versions/*.pyc
 
-# ============================================================================
-# FLUTTER & DART / FRONTEND
-# ============================================================================
-# Ignora solo i file generati e le cache, NON il codice
-frontend/.dart_tool/
-frontend/.flutter-plugins
-frontend/.flutter-plugins-dependencies
-frontend/.packages
-frontend/.pub-cache/
-frontend/.pub/
-frontend/build/
-frontend/flutter_*.png
-frontend/linked_*.ds
-frontend/unlinked.ds
-frontend/unlinked_spec.ds
+# Logs
+*.log
+logs/
+backend/logs/
 
-# Android specific (Ignora solo le cache pesanti)
-frontend/android/.gradle/
-frontend/android/local.properties
-frontend/android/captures/
-frontend/android/**/GeneratedPluginRegistrant.java
-frontend/android/key.properties
-*.jks
-
-# iOS specific
-frontend/ios/Pods/
-frontend/ios/.generated/
-frontend/ios/Flutter/.last_build_id
-frontend/ios/Flutter/App.framework
-frontend/ios/Flutter/Flutter.framework
-frontend/ios/Flutter/Generated.xcconfig
-frontend/ios/Flutter/ephemeral/
-frontend/ios/ServiceDefinitions.json
-frontend/ios/Runner/GeneratedPluginRegistrant.*
-
-# macOS/Web
-frontend/macos/Flutter/GeneratedPluginRegistrant.swift
-frontend/web/
-
-# ============================================================================
-# DATABASE (MySQL, SQLite) & AMBIENTE
-# ============================================================================
-# File di configurazione sensibili (API Keys, Password DB)
-.env
-.env.*
-backend/.env
-frontend/.env
-
-# Database locali e log
-*.sql
+# Database
+*.db
 *.sqlite
 *.sqlite3
-*.db
-mysql-bin.*
-*.err
-*.log
-*.pid
+
+# Celery
+celerybeat-schedule
+celerybeat.pid
 
 # ============================================================================
-# ECCEZIONI (File che vogliamo ASSOLUTAMENTE tenere)
+# FRONTEND (Flutter/Dart)
 # ============================================================================
-!frontend/pubspec.yaml
-!frontend/android/*.gradle
-!frontend/android/app/*.gradle
-!backend/db/migrations/*.sql
+
+# Flutter/Dart/Pub
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+flutter_*.log
+
+# Android
+frontend/android/**/gradle-wrapper.jar
+frontend/android/.gradle
+frontend/android/captures/
+frontend/android/gradlew
+frontend/android/gradlew.bat
+frontend/android/local.properties
+frontend/android/**/GeneratedPluginRegistrant.java
+frontend/android/key.properties
+frontend/android/app/google-services.json
+
+# iOS
+frontend/ios/**/*.mode1v3
+frontend/ios/**/*.mode2v3
+frontend/ios/**/*.moved-aside
+frontend/ios/**/*.pbxuser
+frontend/ios/**/*.perspectivev3
+frontend/ios/**/*sync/
+frontend/ios/**/.sconsign.dblite
+frontend/ios/**/.tags*
+frontend/ios/**/.vagrant/
+frontend/ios/**/DerivedData/
+frontend/ios/**/Icon?
+frontend/ios/**/Pods/
+frontend/ios/**/.symlinks/
+frontend/ios/**/profile
+frontend/ios/**/xcuserdata
+frontend/ios/.generated/
+frontend/ios/Flutter/App.framework
+frontend/ios/Flutter/Flutter.framework
+frontend/ios/Flutter/Flutter.podspec
+frontend/ios/Flutter/Generated.xcconfig
+frontend/ios/Flutter/app.flx
+frontend/ios/Flutter/app.zip
+frontend/ios/Flutter/flutter_assets/
+frontend/ios/Flutter/flutter_export_environment.sh
+frontend/ios/ServiceDefinitions.json
+frontend/ios/Runner/GeneratedPluginRegistrant.*
+frontend/ios/Runner/GoogleService-Info.plist
+
+# Web
+frontend/web/flutter_service_worker.js
+frontend/web/version.json
+
+# Coverage
+frontend/coverage/
+frontend/test/.test_coverage.dart
+
+# Hive (Offline Storage)
+frontend/*.hive
+frontend/*.lock
+
+# ============================================================================
+# DOCKER
+# ============================================================================
+
+# Docker volumes
+mysql_data/
+redis_data/
+backend_logs/
+
+# ============================================================================
+# IDE & OS
+# ============================================================================
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# Linux
+*~
+.nfs*
+
+# ============================================================================
+# SECRETS & CREDENTIALS
+# ============================================================================
+
+# SSH Keys
+*.pem
+*.key
+*.crt
+id_rsa*
+id_ed25519*
+
+# Firebase
+google-services.json
+GoogleService-Info.plist
+firebase-adminsdk-*.json
+
+# SSL Certificates
+nginx/ssl/*.pem
+nginx/ssl/*.key
+*.pfx
+
+# API Keys Files
+secrets/
+credentials/
+
+# ============================================================================
+# DOCUMENTATION & TEMPORARY
+# ============================================================================
+
+# Temporary files
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+
+# Backup files
+*.bak
+*.backup
+
+# Archive files
+*.zip
+*.tar.gz
+*.rar
+
+# ============================================================================
+# CI/CD
+# ============================================================================
+
+# GitHub Actions cache
+.github/actions-runner/
+
+# Terraform (if using)
+.terraform/
+*.tfstate
+*.tfstate.backup
+
+# ============================================================================
+# MONITORING & ANALYTICS
+# ============================================================================
+
+# Sentry
+.sentryclirc
+
+# ============================================================================
+# NOTES
+# ============================================================================
+# Assicurati SEMPRE che:
+# 1. .env files non siano mai committati
+# 2. Firebase config files siano in .gitignore
+# 3. SSL certificates non siano esposti
+# 4. Database dumps locali siano ignorati
+# 5. API keys hardcoded vengano rimosse prima del commit
+# ============================================================================

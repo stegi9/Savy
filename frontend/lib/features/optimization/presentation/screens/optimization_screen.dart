@@ -37,7 +37,7 @@ class OptimizationScreen extends ConsumerWidget {
               color: AppColors.primary.withOpacity(0.5),
             ),
             const SizedBox(height: 24),
-            Text(
+            const Text(
               'Funzionalità in arrivo',
               style: TextStyle(
                 fontSize: 20,
@@ -46,8 +46,8 @@ class OptimizationScreen extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 48),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 48),
               child: Text(
                 'L\'AI analizzerà le tue bollette e troverà offerte migliori per te',
                 textAlign: TextAlign.center,
@@ -63,5 +63,6 @@ class OptimizationScreen extends ConsumerWidget {
     );
   }
 }
+
 
 

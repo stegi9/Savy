@@ -39,7 +39,7 @@ class ReportRepository:
             List of dicts with category_id, category_name, total_spent, budget_monthly
         """
         try:
-            # Convert datetime to date for comparison with Transaction.date
+            # Convert datetime to date for comparison with Transaction.transaction_date
             start = start_date.date() if isinstance(start_date, datetime) else start_date
             end = end_date.date() if isinstance(end_date, datetime) else end_date
             
@@ -57,8 +57,8 @@ class ReportRepository:
                 .outerjoin(UserCategory, Transaction.category_id == UserCategory.id)
                 .filter(
                     Transaction.user_id == user_id,
-                    Transaction.date >= start,
-                    Transaction.date <= end,
+                    Transaction.transaction_date >= start,
+                    Transaction.transaction_date <= end,
                     # Only include EXPENSES, not income
                     or_(
                         Transaction.transaction_type == 'expense',
@@ -121,7 +121,7 @@ class ReportRepository:
             Total spending amount
         """
         try:
-            # Convert datetime to date for comparison with Transaction.date
+            # Convert datetime to date for comparison with Transaction.transaction_date
             start = start_date.date() if isinstance(start_date, datetime) else start_date
             end = end_date.date() if isinstance(end_date, datetime) else end_date
             
@@ -129,8 +129,8 @@ class ReportRepository:
                 self.db.query(func.sum(Transaction.amount))
                 .filter(
                     Transaction.user_id == user_id,
-                    Transaction.date >= start,
-                    Transaction.date <= end,
+                    Transaction.transaction_date >= start,
+                    Transaction.transaction_date <= end,
                     # Only include EXPENSES
                     or_(
                         Transaction.transaction_type == 'expense',
@@ -174,7 +174,7 @@ class ReportRepository:
             Total income amount
         """
         try:
-            # Convert datetime to date for comparison with Transaction.date
+            # Convert datetime to date for comparison with Transaction.transaction_date
             start = start_date.date() if isinstance(start_date, datetime) else start_date
             end = end_date.date() if isinstance(end_date, datetime) else end_date
             
@@ -182,8 +182,8 @@ class ReportRepository:
                 self.db.query(func.sum(Transaction.amount))
                 .filter(
                     Transaction.user_id == user_id,
-                    Transaction.date >= start,
-                    Transaction.date <= end,
+                    Transaction.transaction_date >= start,
+                    Transaction.transaction_date <= end,
                     Transaction.transaction_type == 'income'
                 )
                 .scalar()
@@ -233,24 +233,24 @@ class ReportRepository:
             # Query transactions grouped by date
             results = (
                 self.db.query(
-                    Transaction.date,
+                    Transaction.transaction_date,
                     func.sum(Transaction.amount).label('amount')
                 )
                 .filter(
                     Transaction.user_id == user_id,
                     Transaction.category_id == category_id,
-                    Transaction.date >= start,
-                    Transaction.date <= end,
+                    Transaction.transaction_date >= start,
+                    Transaction.transaction_date <= end,
                     Transaction.transaction_type == 'expense'
                 )
-                .group_by(Transaction.date)
-                .order_by(Transaction.date)
+                .group_by(Transaction.transaction_date)
+                .order_by(Transaction.transaction_date)
                 .all()
             )
             
             return [
                 {
-                    'date': row.date.isoformat(),
+                    'date': row.transaction_date.isoformat(),
                     'amount': float(row.amount)
                 }
                 for row in results
@@ -284,17 +284,17 @@ class ReportRepository:
             # Query transactions grouped by date
             results = (
                 self.db.query(
-                    Transaction.date,
+                    Transaction.transaction_date,
                     func.sum(Transaction.amount).label('amount')
                 )
                 .filter(
                     Transaction.user_id == user_id,
-                    Transaction.date >= start,
-                    Transaction.date <= end,
+                    Transaction.transaction_date >= start,
+                    Transaction.transaction_date <= end,
                     Transaction.transaction_type == 'expense'
                 )
-                .group_by(Transaction.date)
-                .order_by(Transaction.date)
+                .group_by(Transaction.transaction_date)
+                .order_by(Transaction.transaction_date)
                 .all()
             )
             
@@ -305,7 +305,7 @@ class ReportRepository:
                 amount = float(row.amount)
                 cumulative += amount
                 data.append({
-                    'date': row.date.isoformat(),
+                    'date': row.transaction_date.isoformat(),
                     'daily_amount': amount,
                     'cumulative_amount': cumulative
                 })

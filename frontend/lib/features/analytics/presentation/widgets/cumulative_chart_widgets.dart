@@ -57,7 +57,7 @@ class CumulativeLineChartWidget extends StatelessWidget {
                       final date = DateTime.parse(currentData[value.toInt()]['date'] as String);
                       return Padding(
                         padding: const EdgeInsets.only(top: 8),
-                        child: Text('${date.day}/${date.month}', style: const TextStyle(fontSize: 10)),
+                        child: Text('${date.day}/${date.month}', style: const TextStyle(fontSize: 10, color: AppColors.textSecondary)),
                       );
                     }
                     return const SizedBox();
@@ -70,7 +70,7 @@ class CumulativeLineChartWidget extends StatelessWidget {
                   showTitles: true,
                   reservedSize: 50,
                   getTitlesWidget: (value, meta) {
-                    return Text('€${value.toInt()}', style: const TextStyle(fontSize: 10));
+                    return Text('€${value.toInt()}', style: const TextStyle(fontSize: 10, color: AppColors.textSecondary));
                   },
                 ),
               ),
@@ -81,11 +81,11 @@ class CumulativeLineChartWidget extends StatelessWidget {
               show: true,
               drawVerticalLine: false,
               horizontalInterval: maxY / 5,
-              getDrawingHorizontalLine: (value) => FlLine(color: AppColors.surfaceVariant, strokeWidth: 1),
+              getDrawingHorizontalLine: (value) => const FlLine(color: AppColors.surfaceVariant, strokeWidth: 1),
             ),
             borderData: FlBorderData(
               show: true,
-              border: Border(
+              border: const Border(
                 left: BorderSide(color: AppColors.surfaceVariant),
                 bottom: BorderSide(color: AppColors.surfaceVariant),
               ),
@@ -96,8 +96,9 @@ class CumulativeLineChartWidget extends StatelessWidget {
                 getTooltipItems: (touchedSpots) {
                   return touchedSpots.map((spot) {
                     String label = '';
-                    if (spot.barIndex == 0) label = 'Corrente: €${spot.y.toStringAsFixed(2)}';
-                    else if (spot.barIndex == 1) label = 'Precedente: €${spot.y.toStringAsFixed(2)}';
+                    if (spot.barIndex == 0) {
+                      label = 'Corrente: €${spot.y.toStringAsFixed(2)}';
+                    } else if (spot.barIndex == 1) label = 'Precedente: €${spot.y.toStringAsFixed(2)}';
                     else if (spot.barIndex == 2) label = 'Proiezione: €${spot.y.toStringAsFixed(2)}';
                     return LineTooltipItem(label, const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12));
                   }).toList();
@@ -214,4 +215,5 @@ class DashedLinePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
+
 
