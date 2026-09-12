@@ -1,54 +1,71 @@
 """
-MySQL database connection and session management.
+Connessione al database e gestione delle sessioni.
+
+Il motore viene costruito a partire da un unico URL, così lo stesso codice
+gira su Postgres in produzione, SQLite in sviluppo e nei test, MySQL dove
+già esiste un'installazione. Le differenze fra i driver sono confinate qui.
 """
-from sqlalchemy import create_engine
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker, Session
+import re
 from typing import Generator
-from urllib.parse import quote_plus
+
 import structlog
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, declarative_base, sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from config import settings
 
 logger = structlog.get_logger()
 
-# MySQL connection URL (with URL encoding for special characters in password)
-mysql_user_encoded = quote_plus(settings.mysql_user)
-mysql_password_encoded = quote_plus(settings.mysql_password)
-DATABASE_URL = f"mysql+pymysql://{mysql_user_encoded}:{mysql_password_encoded}@{settings.mysql_host}:{settings.mysql_port}/{settings.mysql_database}"
+DATABASE_URL = settings.resolved_database_url
 
-# Debug: Print connection URL (hide password)
-import re
-safe_url = re.sub(r':([^@]+)@', ':****@', DATABASE_URL)
-logger.info("database_url_configured", url=safe_url)
 
-# Create SQLAlchemy engine
-engine = create_engine(
-    DATABASE_URL,
-    pool_pre_ping=True,  # Verify connections before using them
-    pool_size=20,  # Increased from 10 for better concurrency
-    max_overflow=30,  # Increased from 20 for peak loads
-    pool_recycle=3600,  # Recycle connections every hour to prevent stale connections
-    pool_timeout=30,  # Wait up to 30s for a connection
-    echo=False  # Set to True for SQL query logging
+def _engine_options(url: str) -> dict:
+    """
+    Opzioni del pool adatte al database in uso.
+
+    SQLite non ha un vero pool di connessioni e richiede di disattivare il
+    controllo sul thread di provenienza; gli altri motori vogliono invece un
+    pool dimensionato e connessioni riciclate, perché i database gestiti
+    chiudono le connessioni inattive senza avvisare.
+    """
+    if url.startswith("sqlite"):
+        options = {"connect_args": {"check_same_thread": False}}
+        if ":memory:" in url:
+            # Un database in memoria esiste finché esiste la connessione:
+            # con un pool normale ogni sessione ne vedrebbe uno diverso.
+            options["poolclass"] = StaticPool
+        return options
+
+    return {
+        "pool_pre_ping": True,  # verifica la connessione prima di usarla
+        "pool_size": 5,
+        "max_overflow": 10,
+        "pool_recycle": 300,  # i piani gratuiti chiudono presto le connessioni inattive
+        "pool_timeout": 30,
+    }
+
+
+def _safe_url(url: str) -> str:
+    """URL con la password oscurata, per poterlo scrivere nei log."""
+    return re.sub(r"://([^:/@]+):[^@]*@", r"://\1:****@", url)
+
+
+engine = create_engine(DATABASE_URL, echo=False, **_engine_options(DATABASE_URL))
+
+logger.info(
+    "database_configured",
+    url=_safe_url(DATABASE_URL),
+    dialect=engine.dialect.name,
 )
 
-# Create SessionLocal class
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
-# Base class for models
 Base = declarative_base()
 
 
 def get_db() -> Generator[Session, None, None]:
-    """
-    Dependency function to get database session.
-    
-    Usage in FastAPI:
-        @app.get("/items")
-        def get_items(db: Session = Depends(get_db)):
-            ...
-    """
+    """Dipendenza FastAPI che fornisce una sessione e la chiude a fine richiesta."""
     db = SessionLocal()
     try:
         yield db
@@ -56,12 +73,16 @@ def get_db() -> Generator[Session, None, None]:
         db.close()
 
 
-def init_db():
+def init_db() -> None:
     """
-    Initialize database (create all tables).
-    Call this on application startup.
+    Crea le tabelle mancanti.
+
+    Serve in sviluppo e nei test. In produzione lo schema è gestito dalle
+    migrazioni Alembic, che sanno anche modificare tabelle già esistenti.
     """
-    logger.info("database_initializing")
+    # L'import registra tutti i modelli sul metadata prima della creazione.
+    import models  # noqa: F401
+
+    logger.info("database_initializing", dialect=engine.dialect.name)
     Base.metadata.create_all(bind=engine)
     logger.info("database_initialized")
-

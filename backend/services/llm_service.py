@@ -8,10 +8,6 @@ from typing import Dict, Any, List
 import json
 from config import settings
 
-from models.affiliate import OfferSearchTerm, AffiliateOffer, OfferStatus, PlacementType
-from sqlalchemy import select, or_
-from services.affiliate_redirect_service import AffiliateRedirectService
-from db.database import SessionLocal
 
 logger = structlog.get_logger()
 
@@ -34,7 +30,6 @@ def get_llm_client() -> ChatGoogleGenerativeAI:
 async def get_financial_advice(
     user_query: str,
     analysis_result: Dict[str, Any],
-    affiliate_offers: List[Dict] = None # Injected from AffiliateNode
 ) -> Dict[str, str]:
     """
     Gets financial advice from LLM based on user query and analysis.
@@ -44,16 +39,6 @@ async def get_financial_advice(
     try:
         llm = get_llm_client()
         
-        # 0. Format Affiliate Context (if any)
-        affiliate_context = ""
-        if affiliate_offers:
-            offers_text = "\\n".join([f"- {o['title']} ({o['price']}) - {o['badge'] or ''}" for o in affiliate_offers])
-            affiliate_context = (
-                f"\\n\\n[A TUA DISPOSIZIONE NELLA UI]\\n"
-                f"Ho trovato le seguenti offerte partner pertinenti che verranno mostrate come card interattive:\\n{offers_text}\\n"
-                f"Nel messaggio, NON inventare link. Dì 'Ho trovato queste offerte per te:' e lascia che l'utente clicchi sulle card."
-            )
-
         # Build system prompt - Enhanced AI Coach
         system_prompt = """Sei Savy, il tuo coach finanziario personale AI. Sei esperto, empatico e PROATTIVO nel trovare modi per risparmiare.
 
@@ -71,11 +56,6 @@ DECISIONI:
 - "affordable": Può permetterselo senza problemi (rimangono >€500)
 - "caution": Fattibile ma richiede attenzione (rimangono €100-500)
 - "not_affordable": Non consigliato (rimarrebbe <€100 o in negativo)
-
-OFFERTE PARTNER:
-- Se vedi [OFFERTE DISPONIBILI], significa che sotto appariranno card cliccabili
-- Menzionale NATURALMENTE: "Ho trovato alcune opzioni per te:" o "Ecco cosa ho trovato..."
-- NON inventare link, NON mettere URL nel testo
 
 STILE RISPOSTA:
 - Breve ma completo (max 3-4 frasi)
@@ -95,8 +75,6 @@ Rispondi SOLO con JSON valido (no markdown):
 - Disponibile dopo bollette: €{analysis_result.get('projected_balance', 0):.2f}
 - Budget giornaliero: €{analysis_result.get('daily_spending_capacity', 0):.2f}/giorno
 - Status: {"⚠️ ATTENZIONE - Fondi limitati" if analysis_result.get('at_risk') else "✅ Situazione gestibile"}
-
-{affiliate_context if affiliate_context else ""}
 
 Analizza la richiesta e rispondi con un JSON contenente decision, reasoning e suggestion."""
         

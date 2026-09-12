@@ -1,65 +1,48 @@
-# FastAPI & Server
+# Web framework
 fastapi==0.115.5
 uvicorn[standard]==0.34.0
 python-multipart==0.0.20
 
-# Pydantic & Validation
+# Validazione e configurazione
 pydantic==2.10.5
 pydantic-settings==2.7.1
 
-# Database (MySQL)
+# Database
 sqlalchemy>=2.0.0
-pymysql>=1.1.0
 alembic>=1.13.0
+psycopg[binary]>=3.2.0   # Postgres: Neon, Render, Supabase
+pymysql>=1.1.0           # MySQL: solo per le installazioni locali preesistenti
+# SQLite è incluso in Python e non richiede driver
 
-# LangChain & LangGraph  
+# AI: l'orchestrazione resta, la chiave arriva dall'utente a ogni richiesta
 langchain>=0.3.0
-langchain-google-genai>=2.0.0
-langchain-community>=0.3.0
+langchain-core>=0.3.0
 langgraph>=0.2.0
+langchain-google-genai>=2.0.0
 
-# AI/LLM (Google Gemini)
-google-genai>=1.56.0
-
-# Auth & Security
+# Autenticazione
 python-jose[cryptography]==3.3.0
 passlib[bcrypt,argon2]==1.7.4
 argon2-cffi==23.1.0
 pyjwt==2.8.0
 python-dotenv==1.0.1
 
-# Logging & Monitoring
+# Logging
 structlog==24.4.0
 
-# HTTP Client
+# Client HTTP
 httpx>=0.28.1
 
-# Affiliate APIs
-python-amazon-paapi>=1.1.0
-
-# Date/Time
+# Date
 python-dateutil==2.9.0.post0
 
-# Testing
+# Server di produzione
+gunicorn>=21.0.0
+
+# Test
 pytest==8.3.4
 pytest-asyncio==0.25.2
 pytest-cov==6.0.0
 
-# Production Server
-gunicorn>=21.0.0
-uvloop>=0.19.0
-
-# Caching & Background Jobs
-redis>=5.0.0
-celery>=5.4.0
-flower>=2.0.1  # Celery monitoring
-
-# Email Service (Optional)
-sendgrid>=6.11.0
-python-decouple>=3.8
-
-# Error Monitoring (Optional)
+# Monitoraggio degli errori (opzionale: attivo solo se SENTRY_DSN è impostata)
 sentry-sdk[fastapi]>=2.19.0
-
-# Firebase Admin (for push notifications)
-firebase-admin>=6.5.0

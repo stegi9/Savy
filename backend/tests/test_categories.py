@@ -25,7 +25,7 @@ def test_create_custom_category(test_client, auth_headers):
         },
         headers=auth_headers
     )
-    assert response.status_code == 200
+    assert response.status_code == 201  # 201 Created: la POST ha creato una risorsa
     data = response.json()
     assert data["name"] == "My Hobby"
     assert data["is_system"] == False

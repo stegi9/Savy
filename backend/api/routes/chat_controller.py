@@ -53,7 +53,6 @@ async def chat_endpoint(
         return ChatResponse(
             decision=result["decision"],
             reasoning=result["reasoning"],
-            affiliate_offers=result.get("affiliate_offers", [])
         )
         
     except LLMServiceException as e:

@@ -6,8 +6,6 @@ import 'package:fl_chart/fl_chart.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/providers/app_providers.dart';
 import '../../../../core/widgets/modern_widgets.dart';
-import '../../../affiliate/presentation/widgets/smart_suggestion_card.dart';
-import '../../../affiliate/presentation/providers/affiliate_provider.dart';
 import '../../../../core/l10n/app_strings.dart';
 
 /// SAVY Dashboard - Ultra-Modern Design
@@ -123,7 +121,6 @@ class DashboardScreen extends ConsumerWidget {
     return RefreshIndicator(
       onRefresh: () async {
         ref.invalidate(dashboardDataProvider);
-        ref.invalidate(dashboardRecommendationProvider);
       },
       child: CustomScrollView(
         physics: const BouncingScrollPhysics(),
@@ -148,11 +145,6 @@ class DashboardScreen extends ConsumerWidget {
                 
                 // Stats Row
                 _StatsRow(reportData: reportData),
-                
-                const SizedBox(height: 24),
-                
-                // Smart Suggestion
-                const SmartSuggestionCard(),
                 
                 const SizedBox(height: 24),
                 

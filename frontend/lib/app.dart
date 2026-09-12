@@ -14,7 +14,6 @@ import 'features/reports/presentation/screens/spending_report_screen.dart';
 import 'features/chat/presentation/screens/chat_screen.dart';
 import 'features/optimization/presentation/screens/optimization_screen.dart';
 import 'features/analytics/presentation/screens/deep_dive_screen.dart';
-import 'features/bank_integration/presentation/bank_connect_screen.dart';
 import 'features/onboarding/presentation/screens/onboarding_screen.dart';
 
 import 'core/providers/preferences_provider.dart';
@@ -146,17 +145,6 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/optimization',
         builder: (context, state) => const OptimizationScreen(),
-      ),
-      GoRoute(
-        path: '/bank-connect',
-        builder: (context, state) {
-          final success = state.uri.queryParameters['success'];
-          return BankConnectScreen(initialSuccess: success == 'true');
-        },
-      ),
-      GoRoute(
-        path: '/callback',
-        redirect: (context, state) => '/bank-connect?success=true',
       ),
     ],
     refreshListenable: GoRouterRefreshStream(authState),

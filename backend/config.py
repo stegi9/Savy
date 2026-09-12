@@ -1,96 +1,181 @@
 """
-Application configuration using Pydantic Settings.
-Loads environment variables from .env file.
+Configurazione dell'applicazione, letta dalle variabili d'ambiente.
+
+Principio di questo file: il backend deve potersi avviare senza alcuna
+variabile impostata. In sviluppo tutto ha un default sensato; in produzione
+le poche cose che non possono avere un default (il segreto JWT) vengono
+richieste esplicitamente all'avvio, con un errore che spiega cosa fare.
 """
+import secrets
+from typing import List, Optional
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from typing import List
 
 
 class Settings(BaseSettings):
-    """Application settings loaded from environment variables."""
-    
-    # MySQL Database
-    mysql_host: str = "localhost"
-    mysql_port: int = 3306
-    mysql_user: str = "root"
-    mysql_password: str
-    mysql_database: str = "savy_db"
-    
-    # Google Gemini
-    gemini_api_key: str
-    
-    # Application
+    """Impostazioni lette dall'ambiente e dal file .env."""
+
+    # ------------------------------------------------------------------
+    # Ambiente
+    # ------------------------------------------------------------------
     environment: str = "development"
     debug: bool = True
     log_level: str = "INFO"
 
-    # Salt Edge
-    saltedge_app_id: str
-    saltedge_secret: str
-    saltedge_base_url: str = "https://www.saltedge.com/api/v6"
-    
-    # JWT
-    jwt_secret_key: str
+    # ------------------------------------------------------------------
+    # Database
+    # ------------------------------------------------------------------
+    # Un unico URL, nel formato SQLAlchemy, così lo stesso codice gira su
+    # Postgres in produzione, SQLite in sviluppo e nei test, MySQL se serve:
+    #   postgresql+psycopg://utente:password@host/nome
+    #   sqlite:///./savy.db
+    #   mysql+pymysql://utente:password@host:3306/nome
+    database_url: str = ""
+
+    # Parametri MySQL legacy: usati solo se database_url non è impostato,
+    # per non rompere le installazioni locali preesistenti.
+    mysql_host: str = "localhost"
+    mysql_port: int = 3306
+    mysql_user: str = "root"
+    mysql_password: str = ""
+    mysql_database: str = "savy_db"
+
+    # ------------------------------------------------------------------
+    # Autenticazione
+    # ------------------------------------------------------------------
+    # Vuoto in sviluppo: ne viene generato uno a ogni avvio. In produzione
+    # è obbligatorio, altrimenti a ogni riavvio tutti verrebbero disconnessi.
+    jwt_secret_key: str = ""
     jwt_algorithm: str = "HS256"
-    access_token_expire_minutes: int = 1440  # 24 hours (more secure default)
-    refresh_token_expire_days: int = 30  # 30 days for refresh tokens
-    
-    # Affiliate APIs (Optional - falls back to mock if not set)
-    amazon_access_key: str = ""
-    amazon_secret_key: str = ""
-    amazon_partner_tag: str = "savy-21"
-    amazon_country: str = "IT"
-    
-    awin_api_token: str = ""
-    awin_publisher_id: str = ""
-    
-    booking_affiliate_id: str = ""
-    booking_api_key: str = ""
-    
-    # API
+    access_token_expire_minutes: int = 1440  # 24 ore
+    refresh_token_expire_days: int = 30
+
+    # ------------------------------------------------------------------
+    # API e origini consentite
+    # ------------------------------------------------------------------
     api_v1_prefix: str = "/api/v1"
-    cors_origins: str = "http://localhost:3000,http://localhost:8080,http://10.0.2.2:8000"
-    frontend_url: str = "http://localhost:3000"  # For email links
-    
-    # Email (SMTP)
+
+    # Limite di richieste per client. Disattivato nei test, dove tutte le
+    # chiamate arrivano dallo stesso indirizzo e saturerebbero la finestra.
+    rate_limit_calls: int = 100
+    rate_limit_period: int = 60
+    rate_limit_enabled: bool = True
+    cors_origins: str = (
+        "http://localhost:3000,http://localhost:8080,"
+        "http://localhost:5000,http://10.0.2.2:8000"
+    )
+    frontend_url: str = "http://localhost:3000"
+
+    # ------------------------------------------------------------------
+    # Intelligenza artificiale
+    # ------------------------------------------------------------------
+    # Nessuna chiave lato server: ogni utente porta la propria, inviata in
+    # un header a ogni richiesta e mai salvata. Questa impostazione resta
+    # solo come comodità per lo sviluppo locale.
+    gemini_api_key: str = ""
+
+    # ------------------------------------------------------------------
+    # Email (opzionale: senza SMTP le mail vengono solo registrate nei log)
+    # ------------------------------------------------------------------
     email_from: str = "noreply@savy.app"
-    email_from_name: str = "Savy - Personal Finance Coach"
-    smtp_host: str = "smtp.gmail.com"
+    email_from_name: str = "Savy"
+    smtp_host: str = ""
     smtp_port: int = 587
     smtp_user: str = ""
     smtp_password: str = ""
     smtp_use_tls: bool = True
-    
-    # Redis (for caching and rate limiting)
-    redis_host: str = "localhost"
-    redis_port: int = 6379
-    redis_password: str = ""
-    redis_db: int = 0
-    
-    # Celery (for background jobs)
-    celery_broker_url: str = "redis://localhost:6379/1"
-    celery_result_backend: str = "redis://localhost:6379/2"
-    
-    # Sentry (for error monitoring)
-    sentry_dsn: str = ""  # Optional
-    
-    # Firebase (for push notifications)
-    firebase_credentials_path: str = ""  # Path to firebase credentials JSON
-    
+
+    # ------------------------------------------------------------------
+    # Monitoraggio (opzionale, spento se non configurato)
+    # ------------------------------------------------------------------
+    sentry_dsn: str = ""
+
     model_config = SettingsConfigDict(
         env_file=".env",
         case_sensitive=False,
-        extra="ignore"
+        extra="ignore",
     )
-    
+
+    # ------------------------------------------------------------------
+    # Valori derivati
+    # ------------------------------------------------------------------
+    @property
+    def is_production(self) -> bool:
+        return self.environment.lower() == "production"
+
+    @property
+    def resolved_database_url(self) -> str:
+        """
+        URL del database effettivamente usato.
+
+        Ordine di precedenza:
+        1. DATABASE_URL, se impostato (è la via normale in produzione);
+        2. i parametri MYSQL_*, se è stata data una password, per le
+           installazioni locali che già esistono;
+        3. un file SQLite nella cartella del backend, così un clone fresco
+           parte senza installare né configurare nulla.
+        """
+        if self.database_url:
+            return _normalize_database_url(self.database_url)
+        if self.mysql_password:
+            from urllib.parse import quote_plus
+
+            user = quote_plus(self.mysql_user)
+            password = quote_plus(self.mysql_password)
+            return (
+                f"mysql+pymysql://{user}:{password}"
+                f"@{self.mysql_host}:{self.mysql_port}/{self.mysql_database}"
+            )
+        return "sqlite:///./savy.db"
+
     @property
     def cors_origins_list(self) -> List[str]:
-        """Parse CORS origins from comma-separated string."""
-        return [origin.strip() for origin in self.cors_origins.split(",")]
+        """Origini consentite, come lista."""
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def email_enabled(self) -> bool:
+        """L'invio email è attivo solo se è stato configurato un server SMTP."""
+        return bool(self.smtp_host and self.smtp_user)
 
 
-# Global settings instance
+def _normalize_database_url(url: str) -> str:
+    """
+    Adatta l'URL al driver installato.
+
+    Neon, Render e in generale i servizi gestiti forniscono URL che iniziano
+    con `postgres://`, forma che SQLAlchemy non riconosce più. Si traduce
+    nella forma esplicita con il driver, invece di lasciare fallire la
+    connessione con un errore oscuro.
+    """
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url[len("postgres://"):]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url[len("postgresql://"):]
+    return url
+
+
+def _resolve_jwt_secret(settings: "Settings") -> str:
+    """
+    Restituisce il segreto per firmare i token.
+
+    In produzione deve arrivare dall'ambiente: generarlo a ogni avvio
+    invaliderebbe tutte le sessioni a ogni deploy o riavvio del servizio.
+    In sviluppo un segreto casuale è preferibile a uno cablato nel codice.
+    """
+    if settings.jwt_secret_key:
+        return settings.jwt_secret_key
+    if settings.is_production:
+        raise RuntimeError(
+            "JWT_SECRET_KEY non impostata. In produzione è obbligatoria: "
+            "senza, ogni riavvio disconnetterebbe tutti gli utenti. "
+            "Generane una con: python -c \"import secrets; print(secrets.token_urlsafe(48))\""
+        )
+    return secrets.token_urlsafe(48)
+
+
 settings = Settings()
 
-
-
+# Risolto una volta sola all'avvio, così in sviluppo il segreto resta stabile
+# per tutta la vita del processo.
+settings.jwt_secret_key = _resolve_jwt_secret(settings)

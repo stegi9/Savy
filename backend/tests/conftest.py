@@ -1,6 +1,16 @@
 """
-Test configuration and fixtures.
+Configurazione e fixture dei test.
 """
+import os
+
+# Impostato prima di qualsiasi import dell'applicazione: la configurazione è
+# un singleton costruito al momento dell'import, quindi cambiarla dopo non
+# avrebbe effetto.
+os.environ.setdefault("ENVIRONMENT", "test")
+os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
+os.environ.setdefault("JWT_SECRET_KEY", "chiave-di-prova-non-usare-in-produzione")
+os.environ.setdefault("RATE_LIMIT_ENABLED", "false")
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -50,28 +60,33 @@ def test_client():
 
 @pytest.fixture(scope="function")
 def auth_headers(test_client):
-    """Register a user and return auth headers."""
+    """Registra un utente e restituisce l'intestazione di autenticazione."""
     email = "test_user@example.com"
-    password = "password123"
-    
+    # Deve soddisfare le regole di robustezza: maiuscola, minuscola, cifra e
+    # carattere speciale. Una password debole qui faceva fallire la
+    # registrazione in silenzio e ogni test a valle rispondeva 401.
+    password = "TestPass123!"
+
     response = test_client.post(
         "/api/v1/auth/register",
-        json={
-            "email": email,
-            "password": password,
-            "full_name": "Test User"
-        }
+        json={"email": email, "password": password, "full_name": "Test User"},
     )
-    
-    # If already exists (shouldn't happen with function scope but just in case)
-    if response.status_code == 400:
-        login_response = test_client.post(
-             "/api/v1/auth/login",
-             json={"email": email, "password": password}
-        )
-        token = login_response.json()["access_token"]
-    else:
-        token = response.json().get("access_token")
-        
-    return {"Authorization": f"Bearer {token}"}
 
+    if response.status_code == 201:
+        token = response.json()["access_token"]
+    elif response.status_code in (400, 409):
+        login = test_client.post(
+            "/api/v1/auth/login", json={"email": email, "password": password}
+        )
+        assert login.status_code == 200, (
+            f"login dell'utente di prova fallito: {login.status_code} {login.text}"
+        )
+        token = login.json()["access_token"]
+    else:
+        raise AssertionError(
+            f"registrazione dell'utente di prova fallita: "
+            f"{response.status_code} {response.text}"
+        )
+
+    assert token, "il backend non ha restituito un access token"
+    return {"Authorization": f"Bearer {token}"}

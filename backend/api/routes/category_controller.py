@@ -44,7 +44,7 @@ async def get_categories(
         )
 
 
-@router.post("", response_model=UserCategoryResponse)
+@router.post("", response_model=UserCategoryResponse, status_code=status.HTTP_201_CREATED)
 async def create_category(
     request: UserCategoryCreate,
     db: Session = Depends(get_db),

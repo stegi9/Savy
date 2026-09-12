@@ -1,6 +1,7 @@
 """
 Merchant Normalization Service.
-Cleans and standardizes merchant names for Affiliate Matching.
+Ripulisce e uniforma i nomi dei negozi così come arrivano dagli estratti
+conto, dove la stessa catena compare in decine di forme diverse.
 """
 import re
 from typing import Optional

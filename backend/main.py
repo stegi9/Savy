@@ -11,17 +11,15 @@ from sqlalchemy.orm import Session
 from config import settings
 from db.database import init_db, get_db
 from api.routes import (
-    auth_router, 
-    category_router, 
-    chat_router, 
-    report_router, 
-    optimization_router, 
-    transaction_router, 
-    user_router, 
-    bill_router, 
-    deep_dive_router, 
-    bank_router, 
-    affiliate_controller
+    auth_router,
+    category_router,
+    chat_router,
+    report_router,
+    optimization_router,
+    transaction_router,
+    user_router,
+    bill_router,
+    deep_dive_router,
 )
 from api.routes import gdpr_controller
 from schemas import HealthResponse
@@ -40,7 +38,6 @@ if settings.sentry_dsn:
         import sentry_sdk
         from sentry_sdk.integrations.fastapi import FastApiIntegration
         from sentry_sdk.integrations.sqlalchemy import SqlalchemyIntegration
-        from sentry_sdk.integrations.redis import RedisIntegration
         
         sentry_sdk.init(
             dsn=settings.sentry_dsn,
@@ -50,7 +47,6 @@ if settings.sentry_dsn:
             integrations=[
                 FastApiIntegration(),
                 SqlalchemyIntegration(),
-                RedisIntegration(),
             ],
             send_default_pii=False,  # Don't send personally identifiable information
         )
@@ -110,24 +106,28 @@ async def lifespan(app: FastAPI):
 # Create FastAPI application
 app = FastAPI(
     title="Savy API",
-    description="AI Personal Finance Coach - Backend API",
+    description="Coach finanziario personale con AI",
     version="2.0.0",
     lifespan=lifespan
 )
 
-# Rate Limiting Middleware (before CORS)
-app.add_middleware(
-    RateLimitMiddleware,
-    calls=100,  # 100 requests
-    period=60   # per 60 seconds
-)
+# Rate limiting, applicato prima del CORS.
+if settings.rate_limit_enabled:
+    app.add_middleware(
+        RateLimitMiddleware,
+        calls=settings.rate_limit_calls,
+        period=settings.rate_limit_period,
+    )
 
-# CORS Middleware
+# CORS.
+# Un tempo qui c'era allow_origins=["*"] insieme ad allow_credentials=True:
+# combinazione che i browser rifiutano e che in rete non va comunque lasciata.
+# Le origini sono sempre esplicite, in ogni ambiente.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origins_list if settings.environment == "production" else ["*"],
+    allow_origins=settings.cors_origins_list,
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 
@@ -217,16 +217,16 @@ async def detailed_health_check(db: Session = Depends(get_db)):
     # Check database
     try:
         db.execute(text("SELECT 1"))
+        from db.database import engine
         health_status["components"]["database"] = {
             "status": "healthy",
-            "type": "MySQL",
+            "type": engine.dialect.name,
             "message": "Connection successful"
         }
     except Exception as e:
         health_status["status"] = "degraded"
         health_status["components"]["database"] = {
             "status": "unhealthy",
-            "type": "MySQL",
             "error": str(e)
         }
     
@@ -277,8 +277,6 @@ app.include_router(transaction_router, prefix=settings.api_v1_prefix)
 app.include_router(user_router, prefix=settings.api_v1_prefix)
 app.include_router(bill_router, prefix=settings.api_v1_prefix)
 app.include_router(deep_dive_router, prefix=settings.api_v1_prefix)
-app.include_router(bank_router, prefix=settings.api_v1_prefix)
-app.include_router(affiliate_controller.router, prefix=settings.api_v1_prefix)
 app.include_router(gdpr_controller.router, prefix=settings.api_v1_prefix)
 
 
@@ -292,7 +290,7 @@ async def root():
     return {
         "message": "Savy API - AI Personal Finance Coach",
         "version": "2.0.0",
-        "architecture": "Repository-Service-Controller with MySQL",
+        "architecture": "Repository-Service-Controller",
         "docs_url": "/docs",
         "health_url": "/health"
     }

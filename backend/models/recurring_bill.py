@@ -2,7 +2,6 @@
 Recurring Bill model.
 """
 from sqlalchemy import Column, String, Numeric, Integer, Boolean, DateTime, ForeignKey, func
-from sqlalchemy.dialects.mysql import CHAR
 from sqlalchemy.orm import relationship
 from db.database import Base
 import uuid
@@ -11,8 +10,8 @@ import uuid
 class RecurringBill(Base):
     __tablename__ = "recurring_bills"
     
-    id = Column(CHAR(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    user_id = Column(CHAR(36), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False, index=True)
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String(36), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False, index=True)
     name = Column(String(255), nullable=False)
     amount = Column(Numeric(10, 2), nullable=False)
     due_day = Column(Integer, nullable=True)  # Day of month (1-31)
@@ -26,6 +25,3 @@ class RecurringBill(Base):
     user = relationship("User", back_populates="recurring_bills")
     optimization_leads = relationship("OptimizationLead", back_populates="bill", cascade="all, delete-orphan")
     
-    __table_args__ = (
-        {'mysql_engine': 'InnoDB', 'mysql_charset': 'utf8mb4'},
-    )

@@ -2,7 +2,6 @@
 User model (profiles table).
 """
 from sqlalchemy import Column, String, Numeric, DateTime, Boolean, func, JSON
-from sqlalchemy.dialects.mysql import CHAR
 from sqlalchemy.orm import relationship
 from db.database import Base
 import uuid
@@ -11,7 +10,7 @@ import uuid
 class User(Base):
     __tablename__ = "profiles"
     
-    id = Column(CHAR(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     email = Column(String(255), unique=True, nullable=False, index=True)  # For authentication
     hashed_password = Column(String(255), nullable=False)  # Bcrypt hash
     full_name = Column(String(255), nullable=False)
@@ -22,7 +21,6 @@ class User(Base):
     budget_notifications = Column(Boolean, default=True)
     ai_tips_enabled = Column(Boolean, default=True)
     optimization_alerts = Column(Boolean, default=True)
-    saltedge_customer_id = Column(String(100), nullable=True, index=True)
     
     # Auth tokens
     refresh_token = Column(String(500), nullable=True)  # Store refresh token
@@ -48,7 +46,8 @@ class User(Base):
     transactions = relationship("Transaction", back_populates="user", cascade="all, delete-orphan")
     recurring_bills = relationship("RecurringBill", back_populates="user", cascade="all, delete-orphan")
     optimization_leads = relationship("OptimizationLead", back_populates="user", cascade="all, delete-orphan")
+    # Tabella separata invece del campo refresh_token qui sotto: un utente ha
+    # più dispositivi (telefono e web), e con un solo token accedere da uno
+    # disconnetterebbe l'altro. Il passaggio avviene in fase 7.
+    refresh_tokens = relationship("RefreshToken", back_populates="user", cascade="all, delete-orphan")
     
-    __table_args__ = (
-        {'mysql_engine': 'InnoDB', 'mysql_charset': 'utf8mb4'},
-    )

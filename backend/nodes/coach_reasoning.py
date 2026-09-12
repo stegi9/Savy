@@ -36,14 +36,13 @@ async def coach_reasoning(state: Dict[str, Any]) -> Dict[str, Any]:
         from services.llm_service import get_financial_advice
         
         user_id = state.get("user_id")
-        affiliate_offers = state.get("affiliate_offers", [])
         
-        result = await get_financial_advice(user_query, analysis, affiliate_offers)
+        result = await get_financial_advice(user_query, analysis)
         
         state["decision"] = result.get("decision", "caution")
         state["reasoning"] = result.get("reasoning", "Non riesco ad analizzare la tua situazione.")
         
-        logger.info("coach_reasoning_completed", decision=state["decision"], offers_count=len(affiliate_offers))
+        logger.info("coach_reasoning_completed", decision=state["decision"])
         
         return state
         

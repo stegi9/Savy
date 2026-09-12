@@ -14,7 +14,7 @@ class TestAuthentication:
             "/api/v1/auth/register",
             json={
                 "email": "test@example.com",
-                "password": "testpass123",
+                "password": "TestPass123!",
                 "full_name": "Test User"
             }
         )
@@ -32,7 +32,7 @@ class TestAuthentication:
             "/api/v1/auth/register",
             json={
                 "email": "test@example.com",
-                "password": "testpass123",
+                "password": "TestPass123!",
                 "full_name": "Test User"
             }
         )
@@ -42,12 +42,14 @@ class TestAuthentication:
             "/api/v1/auth/register",
             json={
                 "email": "test@example.com",
-                "password": "different123",
+                "password": "Different123!",
                 "full_name": "Another User"
             }
         )
         
-        assert response.status_code == 400
+        # 409 Conflict: la richiesta è formalmente valida, ma è in conflitto
+        # con lo stato attuale della risorsa. Più preciso di un 400 generico.
+        assert response.status_code == 409
         assert "already registered" in response.json()["detail"].lower()
     
     def test_register_missing_fields(self, test_client):
@@ -57,7 +59,7 @@ class TestAuthentication:
             "/api/v1/auth/register",
             json={
                 "email": "test@example.com",
-                "password": "testpass123"
+                "password": "TestPass123!"
                 # Missing full_name
             }
         )
@@ -84,7 +86,7 @@ class TestAuthentication:
             "/api/v1/auth/register",
             json={
                 "email": "test@example.com",
-                "password": "testpass123",
+                "password": "TestPass123!",
                 "full_name": "Test User"
             }
         )
@@ -94,7 +96,7 @@ class TestAuthentication:
             "/api/v1/auth/login",
             json={
                 "email": "test@example.com",
-                "password": "testpass123"
+                "password": "TestPass123!"
             }
         )
         
@@ -110,7 +112,7 @@ class TestAuthentication:
             "/api/v1/auth/register",
             json={
                 "email": "test@example.com",
-                "password": "testpass123",
+                "password": "TestPass123!",
                 "full_name": "Test User"
             }
         )
@@ -132,7 +134,7 @@ class TestAuthentication:
             "/api/v1/auth/login",
             json={
                 "email": "nonexistent@example.com",
-                "password": "testpass123"
+                "password": "TestPass123!"
             }
         )
         
@@ -145,7 +147,7 @@ class TestAuthentication:
             "/api/v1/auth/register",
             json={
                 "email": "test@example.com",
-                "password": "testpass123",
+                "password": "TestPass123!",
                 "full_name": "Test User"
             }
         )
@@ -168,7 +170,9 @@ class TestAuthentication:
         """Test getting profile without token."""
         response = test_client.get("/api/v1/auth/me")
         
-        assert response.status_code == 403  # Forbidden (no token)
+        # 401: manca l'autenticazione. 403 significherebbe "sei autenticato
+        # ma non ti è permesso", che qui non è il caso.
+        assert response.status_code == 401
     
     def test_get_current_user_invalid_token(self, test_client):
         """Test getting profile with invalid token."""
