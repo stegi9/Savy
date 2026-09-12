@@ -25,8 +25,13 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
-lib64/
+# ATTENZIONE: qui c'erano "lib/" e "lib64/", copiati dal template Python
+# standard dove indicano artefatti di build. In questo repository però
+# escludevano frontend/lib/, cioè l'intero codice sorgente Flutter: 19 file
+# Dart su 41 non sono mai entrati nel repository, e chi lo clonava otteneva
+# un progetto che non compila.
+# Non vanno reintrodotti: le cartelle Python da ignorare sono già coperte da
+# .venv/, build/, dist/ e *.egg-info/.
 parts/
 sdist/
 var/
