@@ -83,14 +83,18 @@ async def scan_optimizations(
 
 @router.get("/leads", response_model=OptimizationScanResponse)
 async def get_optimization_leads(
-    user_id: str,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """
-    Get all optimization leads for a user.
-    
-    - **user_id**: The ID of the user
+    Restituisce le occasioni di risparmio dell'utente autenticato.
+
+    L'identificativo viene dal token, non da un parametro nell'URL: nella
+    versione precedente questo endpoint non richiedeva autenticazione e
+    accettava un user_id qualunque, quindi bastava conoscere l'id di un'altra
+    persona per leggere le sue bollette e le sue spese.
     """
+    user_id = current_user.id
     try:
         logger.info("get_optimization_leads_request", user_id=user_id)
         
