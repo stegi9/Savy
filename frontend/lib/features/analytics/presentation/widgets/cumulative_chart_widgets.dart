@@ -98,8 +98,11 @@ class CumulativeLineChartWidget extends StatelessWidget {
                     String label = '';
                     if (spot.barIndex == 0) {
                       label = 'Corrente: €${spot.y.toStringAsFixed(2)}';
-                    } else if (spot.barIndex == 1) label = 'Precedente: €${spot.y.toStringAsFixed(2)}';
-                    else if (spot.barIndex == 2) label = 'Proiezione: €${spot.y.toStringAsFixed(2)}';
+                    } else if (spot.barIndex == 1) {
+                      label = 'Precedente: €${spot.y.toStringAsFixed(2)}';
+                    } else if (spot.barIndex == 2) {
+                      label = 'Proiezione: €${spot.y.toStringAsFixed(2)}';
+                    }
                     return LineTooltipItem(label, const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12));
                   }).toList();
                 },
@@ -125,7 +128,7 @@ class CumulativeLineChartWidget extends StatelessWidget {
       belowBarData: BarAreaData(
         show: true,
         gradient: LinearGradient(
-          colors: [AppColors.primary.withOpacity(0.3), AppColors.primary.withOpacity(0.0)],
+          colors: [AppColors.primary.withValues(alpha: 0.3), AppColors.primary.withValues(alpha: 0.0)],
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
         ),

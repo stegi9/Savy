@@ -102,7 +102,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
           Container(
             padding: const EdgeInsets.all(32),
             decoration: BoxDecoration(
-              color: theme.colorScheme.primary.withOpacity(0.1),
+              color: theme.colorScheme.primary.withValues(alpha: 0.1),
               shape: BoxShape.circle,
             ),
             child: Icon(
@@ -143,6 +143,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     // Force refresh categories
     ref.invalidate(categoriesProvider);
     final categoriesAsync = await ref.read(categoriesProvider.future);
+    if (!mounted) return;
     final theme = Theme.of(context);
 
     // Filter categories by transaction type
@@ -199,7 +200,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: theme.colorScheme.primary.withOpacity(0.1),
+                color: theme.colorScheme.primary.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Icon(Icons.category, color: theme.colorScheme.primary),
@@ -223,13 +224,13 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                 decoration: BoxDecoration(
                   color: theme.scaffoldBackgroundColor,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: color.withOpacity(0.2)),
+                  border: Border.all(color: color.withValues(alpha: 0.2)),
                 ),
                 child: ListTile(
                   leading: Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: color.withOpacity(0.1),
+                      color: color.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Icon(_getIconData(cat['icon']), color: color, size: 20),
@@ -372,7 +373,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                   decoration: InputDecoration(
                     labelText: '${AppStrings.get('amount')} (€)',
                     prefixIcon: Icon(Icons.euro, color: theme.colorScheme.primary),
-                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withValues(alpha: 0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -391,7 +392,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                   decoration: InputDecoration(
                     labelText: AppStrings.get('description'),
                     prefixIcon: Icon(Icons.description_outlined, color: theme.colorScheme.primary),
-                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withValues(alpha: 0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -445,6 +446,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     // Force refresh and wait for categories
     ref.invalidate(categoriesProvider);
     final categories = await ref.read(categoriesProvider.future);
+    if (!mounted) return;
     final theme = Theme.of(context);
     
     final hasMatchingCategories = categories.any((cat) => 
@@ -501,8 +503,8 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
         );
         
         if (proceed == null) {
-          // User wants to create category first
-          context.push('/categories');
+          // L'utente vuole prima creare la categoria.
+          if (mounted) context.push('/categories');
           return;
         }
         if (proceed != true) {
@@ -654,11 +656,11 @@ class _TransactionCard extends StatelessWidget {
           color: theme.cardColor,
           borderRadius: BorderRadius.circular(16),
           border: needsReview
-              ? Border.all(color: AppColors.warning.withOpacity(0.5), width: 2)
+              ? Border.all(color: AppColors.warning.withValues(alpha: 0.5), width: 2)
               : null,
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.05),
+              color: Colors.black.withValues(alpha: 0.05),
               blurRadius: 10,
               offset: const Offset(0, 2),
             ),
@@ -670,10 +672,10 @@ class _TransactionCard extends StatelessWidget {
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: transaction.categoryColor != null
-                  ? _hexToColor(transaction.categoryColor!).withOpacity(0.1)
+                  ? _hexToColor(transaction.categoryColor!).withValues(alpha: 0.1)
                   : (isIncome
-                      ? AppColors.success.withOpacity(0.1)
-                      : theme.colorScheme.error.withOpacity(0.1)),
+                      ? AppColors.success.withValues(alpha: 0.1)
+                      : theme.colorScheme.error.withValues(alpha: 0.1)),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Icon(
@@ -707,7 +709,7 @@ class _TransactionCard extends StatelessWidget {
                   margin: const EdgeInsets.only(top: 6),
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
-                    color: AppColors.warning.withOpacity(0.1),
+                    color: AppColors.warning.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: const Row(
@@ -731,7 +733,7 @@ class _TransactionCard extends StatelessWidget {
                   margin: const EdgeInsets.only(top: 6),
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
-                    color: theme.colorScheme.primary.withOpacity(0.1),
+                    color: theme.colorScheme.primary.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
@@ -762,7 +764,7 @@ class _TransactionCard extends StatelessWidget {
                   icon: const Icon(Icons.edit_outlined, size: 20, color: AppColors.warning),
                   onPressed: onEdit,
                   style: IconButton.styleFrom(
-                    backgroundColor: AppColors.warning.withOpacity(0.1),
+                    backgroundColor: AppColors.warning.withValues(alpha: 0.1),
                     padding: const EdgeInsets.all(8),
                   ),
                 ),

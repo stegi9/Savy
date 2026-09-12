@@ -127,7 +127,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               end: Alignment.bottomRight,
               colors: [
                 theme.colorScheme.primary,
-                theme.colorScheme.primary.withOpacity(0.8),
+                theme.colorScheme.primary.withValues(alpha: 0.8),
               ],
             ),
           ),
@@ -160,14 +160,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 children: [
                   const SizedBox(width: 16),
                   CircleAvatar(
-                    backgroundColor: theme.colorScheme.primary.withOpacity(0.1),
+                    backgroundColor: theme.colorScheme.primary.withValues(alpha: 0.1),
                     child: Icon(Icons.psychology, color: theme.colorScheme.primary),
                   ),
                   const SizedBox(width: 12),
                   Text(
                     AppStrings.get('coachThinking'),
                     style: TextStyle(
-                      color: theme.colorScheme.onSurface.withOpacity(0.7),
+                      color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
                       fontStyle: FontStyle.italic,
                     ),
                   ),
@@ -191,7 +191,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               color: theme.cardColor,
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.05),
+                  color: Colors.black.withValues(alpha: 0.05),
                   blurRadius: 10,
                   offset: const Offset(0, -2),
                 ),
@@ -206,7 +206,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       style: TextStyle(color: theme.colorScheme.onSurface),
                       decoration: InputDecoration(
                         hintText: AppStrings.get('coachInputHint'),
-                        hintStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.6)),
+                        hintStyle: TextStyle(color: theme.colorScheme.onSurface.withValues(alpha: 0.6)),
                         filled: true,
                         fillColor: theme.scaffoldBackgroundColor,
                         border: OutlineInputBorder(
@@ -227,7 +227,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   Container(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
-                        colors: [theme.colorScheme.primary, theme.colorScheme.primary.withOpacity(0.8)],
+                        colors: [theme.colorScheme.primary, theme.colorScheme.primary.withValues(alpha: 0.8)],
                       ),
                       shape: BoxShape.circle,
                     ),
@@ -254,7 +254,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           Container(
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
-              color: theme.colorScheme.primary.withOpacity(0.1),
+              color: theme.colorScheme.primary.withValues(alpha: 0.1),
               shape: BoxShape.circle,
             ),
             child: Icon(
@@ -280,7 +280,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 14,
-                color: theme.colorScheme.onSurface.withOpacity(0.7),
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
               ),
             ),
           ),
@@ -310,7 +310,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: theme.colorScheme.onSurface.withOpacity(0.7),
+              color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
             ),
           ),
           const SizedBox(height: 12),
@@ -330,7 +330,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     color: theme.cardColor,
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(
-                      color: theme.colorScheme.primary.withOpacity(0.2),
+                      color: theme.colorScheme.primary.withValues(alpha: 0.2),
                     ),
                   ),
                   child: Text(
@@ -367,7 +367,7 @@ class _MessageBubble extends StatelessWidget {
         children: [
           if (!message.isUser) ...[
             CircleAvatar(
-              backgroundColor: theme.colorScheme.primary.withOpacity(0.1),
+              backgroundColor: theme.colorScheme.primary.withValues(alpha: 0.1),
               child: Icon(Icons.psychology, color: theme.colorScheme.primary, size: 20),
             ),
             const SizedBox(width: 12),
@@ -414,7 +414,7 @@ class _MessageBubble extends StatelessWidget {
                   _formatTime(message.timestamp),
                   style: TextStyle(
                     fontSize: 11,
-                    color: theme.colorScheme.onSurface.withOpacity(0.6),
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
                   ),
                 ),
 
@@ -430,7 +430,7 @@ class _MessageBubble extends StatelessWidget {
           if (message.isUser) ...[
             const SizedBox(width: 12),
             CircleAvatar(
-              backgroundColor: theme.colorScheme.secondary.withOpacity(0.2),
+              backgroundColor: theme.colorScheme.secondary.withValues(alpha: 0.2),
               child: Icon(Icons.person, color: theme.colorScheme.secondary, size: 20),
             ),
           ],
@@ -493,7 +493,8 @@ class _AffiliateCard extends StatelessWidget {
 
     try {
       final Uri url = Uri.parse(fullUrl);
-      if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
+      final opened = await launchUrl(url, mode: LaunchMode.externalApplication);
+      if (!opened && context.mounted) {
          ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Impossibile aprire l\'offerta')),
         );
@@ -518,10 +519,10 @@ class _AffiliateCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: theme.cardColor,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: theme.dividerColor.withOpacity(0.1)),
+        border: Border.all(color: theme.dividerColor.withValues(alpha: 0.1)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 8,
             offset: const Offset(0, 4),
           ),
@@ -546,13 +547,13 @@ class _AffiliateCard extends StatelessWidget {
                         imageUrl,
                         fit: BoxFit.cover,
                         errorBuilder: (_, __, ___) => Container(
-                         color: theme.colorScheme.surfaceVariant,
+                         color: theme.colorScheme.surfaceContainerHighest,
                          child: Icon(Icons.shopping_bag_outlined, color: theme.colorScheme.onSurfaceVariant),
                         ),
                       )
                     else
                       Container(
-                        color: theme.colorScheme.primary.withOpacity(0.1),
+                        color: theme.colorScheme.primary.withValues(alpha: 0.1),
                         child: Icon(Icons.local_offer, color: theme.colorScheme.primary, size: 32),
                       ),
                     
@@ -675,7 +676,7 @@ class _DecisionBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.15),
+        color: color.withValues(alpha: 0.15),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(

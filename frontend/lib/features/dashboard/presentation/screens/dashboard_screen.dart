@@ -80,7 +80,7 @@ class DashboardScreen extends ConsumerWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            IconContainer(
+            const IconContainer(
               icon: Icons.error_outline_rounded,
               color: AppColors.error,
               size: 80,
@@ -199,8 +199,8 @@ class DashboardScreen extends ConsumerWidget {
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  AppColors.primary.withOpacity(0.95),
-                  AppColors.primaryAccent.withOpacity(0.95),
+                  AppColors.primary.withValues(alpha: 0.95),
+                  AppColors.primaryAccent.withValues(alpha: 0.95),
                 ],
               ),
             ),
@@ -228,7 +228,7 @@ class DashboardScreen extends ConsumerWidget {
           icon: Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.2),
+              color: Colors.white.withValues(alpha: 0.2),
               shape: BoxShape.circle,
             ),
             child: const Icon(Icons.notifications_none_rounded, color: Colors.white, size: 22),
@@ -246,7 +246,7 @@ class DashboardScreen extends ConsumerWidget {
           icon: Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.2),
+              color: Colors.white.withValues(alpha: 0.2),
               shape: BoxShape.circle,
             ),
             child: const Icon(Icons.settings_outlined, color: Colors.white, size: 22),
@@ -269,7 +269,7 @@ class DashboardScreen extends ConsumerWidget {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primary.withOpacity(0.4),
+            color: AppColors.primary.withValues(alpha: 0.4),
             blurRadius: 20,
             offset: const Offset(0, 10),
           ),
@@ -379,7 +379,7 @@ class _ModernBalanceCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.2),
+                  color: Colors.white.withValues(alpha: 0.2),
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: const Icon(
@@ -396,10 +396,10 @@ class _ModernBalanceCard extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.15),
+              color: Colors.white.withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: Colors.white.withOpacity(0.3),
+                color: Colors.white.withValues(alpha: 0.3),
                 width: 1,
               ),
             ),
@@ -417,7 +417,7 @@ class _ModernBalanceCard extends StatelessWidget {
                     Container(
                       width: 1,
                       height: 40,
-                      color: Colors.white.withOpacity(0.3),
+                      color: Colors.white.withValues(alpha: 0.3),
                     ),
                     Expanded(
                       child: _BalanceInfo(
@@ -436,10 +436,10 @@ class _ModernBalanceCard extends StatelessWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Flexible(
+                        const Flexible(
                           child: Text(
                             'Budget utilizzato',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 13,
                               color: Colors.white70,
                               fontWeight: FontWeight.w500,
@@ -463,7 +463,7 @@ class _ModernBalanceCard extends StatelessWidget {
                       child: LinearProgressIndicator(
                         value: percentUsed / 100,
                         minHeight: 10,
-                        backgroundColor: Colors.white.withOpacity(0.2),
+                        backgroundColor: Colors.white.withValues(alpha: 0.2),
                         valueColor: AlwaysStoppedAnimation<Color>(
                           percentUsed > 90 
                               ? AppColors.accentOrange 
@@ -642,13 +642,13 @@ class _ActionCard extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
         decoration: BoxDecoration(
           gradient: LinearGradient(
-            colors: gradient.map((c) => c.withOpacity(0.1)).toList(),
+            colors: gradient.map((c) => c.withValues(alpha: 0.1)).toList(),
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: gradient.first.withOpacity(0.3),
+            color: gradient.first.withValues(alpha: 0.3),
             width: 1.5,
           ),
         ),
@@ -703,11 +703,11 @@ class _ModernSpendingChart extends StatelessWidget {
       decoration: BoxDecoration(
         color: Theme.of(context).cardColor,
         borderRadius: BorderRadius.circular(24),
-        boxShadow: [
+        boxShadow: const [
           BoxShadow(
             color: AppColors.shadowLight,
             blurRadius: 20,
-            offset: const Offset(0, 10),
+            offset: Offset(0, 10),
           ),
         ],
       ),
@@ -815,7 +815,7 @@ class _EmptyChartCard extends StatelessWidget {
       ),
       child: Column(
         children: [
-          IconContainer(
+          const IconContainer(
             icon: Icons.pie_chart_outline_rounded,
             color: AppColors.textTertiary,
             size: 80,
@@ -885,13 +885,13 @@ class _ModernBillsList extends StatelessWidget {
               color: Theme.of(context).cardColor,
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: AppColors.warning.withOpacity(0.2),
+                color: AppColors.warning.withValues(alpha: 0.2),
                 width: 1.5,
               ),
             ),
             child: Row(
               children: [
-                IconContainer(
+                const IconContainer(
                   icon: Icons.receipt_rounded,
                   color: AppColors.warning,
                   size: 48,

@@ -102,13 +102,13 @@ class _BalanceSummaryCard extends StatelessWidget {
           end: Alignment.bottomRight,
           colors: [
             netBalance >= 0 ? AppColors.success : AppColors.error,
-            (netBalance >= 0 ? AppColors.success : AppColors.error).withOpacity(0.7),
+            (netBalance >= 0 ? AppColors.success : AppColors.error).withValues(alpha: 0.7),
           ],
         ),
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: (netBalance >= 0 ? AppColors.success : AppColors.error).withOpacity(0.3),
+            color: (netBalance >= 0 ? AppColors.success : AppColors.error).withValues(alpha: 0.3),
             blurRadius: 20,
             offset: const Offset(0, 10),
           ),
@@ -237,8 +237,8 @@ class _BudgetCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: isOverBudget
-              ? AppColors.error.withOpacity(0.3)
-              : AppColors.success.withOpacity(0.3),
+              ? AppColors.error.withValues(alpha: 0.3)
+              : AppColors.success.withValues(alpha: 0.3),
           width: 2,
         ),
       ),
@@ -260,8 +260,8 @@ class _BudgetCard extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
                   color: isOverBudget
-                      ? AppColors.error.withOpacity(0.1)
-                      : AppColors.success.withOpacity(0.1),
+                      ? AppColors.error.withValues(alpha: 0.1)
+                      : AppColors.success.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
@@ -406,7 +406,7 @@ class _CategoryBreakdown extends StatelessWidget {
           decoration: BoxDecoration(
             color: AppColors.surface,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: color.withOpacity(0.2)),
+            border: Border.all(color: color.withValues(alpha: 0.2)),
           ),
           child: Row(
             children: [
@@ -414,7 +414,7 @@ class _CategoryBreakdown extends StatelessWidget {
                 width: 48,
                 height: 48,
                 decoration: BoxDecoration(
-                  color: color.withOpacity(0.1),
+                  color: color.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Center(

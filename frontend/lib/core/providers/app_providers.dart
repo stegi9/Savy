@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/api_client.dart';
 import '../services/storage_helper.dart';
-import 'auth_provider.dart';
 
 // API Client Provider
 final apiClientProvider = Provider<ApiClient>((ref) {

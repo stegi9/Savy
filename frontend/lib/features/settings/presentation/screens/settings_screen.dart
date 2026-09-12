@@ -50,7 +50,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       // TODO: Save preference
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
+          const SnackBar(
             content: Text('Autenticazione biometrica abilitata'),
             backgroundColor: AppColors.success,
           ),
@@ -63,7 +63,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     // TODO: Remove preference
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
+        const SnackBar(
           content: Text('Autenticazione biometrica disabilitata'),
         ),
       );
@@ -73,7 +73,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final settingsAsync = ref.watch(userSettingsProvider);
-    final prefsState = ref.watch(preferencesProvider);
     final prefsNotifier = ref.read(preferencesProvider.notifier);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
@@ -133,11 +132,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       title: Text(AppStrings.get('addBankTitle'), style: TextStyle(fontWeight: FontWeight.w600, color: colorScheme.onSurface)),
-                      subtitle: Text(AppStrings.get('addBankSubtitle'), style: TextStyle(color: colorScheme.onSurface.withOpacity(0.7))),
+                      subtitle: Text(AppStrings.get('addBankSubtitle'), style: TextStyle(color: colorScheme.onSurface.withValues(alpha: 0.7))),
                       leading: Container(
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: colorScheme.primary.withOpacity(0.1),
+                          color: colorScheme.primary.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Icon(Icons.add_link, color: colorScheme.primary),
@@ -342,7 +341,7 @@ class _SettingsSection extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 10,
             offset: const Offset(0, 2),
           ),
@@ -356,7 +355,7 @@ class _SettingsSection extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.primary.withOpacity(0.1),
+                  color: theme.colorScheme.primary.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Icon(icon, color: theme.colorScheme.primary, size: 20),
@@ -403,7 +402,7 @@ class _SettingsTextField extends StatelessWidget {
       style: TextStyle(color: theme.colorScheme.onSurface),
       decoration: InputDecoration(
         labelText: label,
-        labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
+        labelStyle: TextStyle(color: theme.colorScheme.onSurface.withValues(alpha: 0.7)),
         prefixIcon: Icon(icon, color: theme.colorScheme.primary),
         filled: true,
         fillColor: isDark ? theme.scaffoldBackgroundColor : AppColors.background,
@@ -465,7 +464,7 @@ class _SettingsSwitch extends StatelessWidget {
                   subtitle,
                   style: TextStyle(
                     fontSize: 13,
-                    color: theme.colorScheme.onSurface.withOpacity(0.7),
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
                   ),
                 ),
               ],
@@ -505,7 +504,7 @@ class _SaveButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
           BoxShadow(
-            color: theme.colorScheme.primary.withOpacity(0.4),
+            color: theme.colorScheme.primary.withValues(alpha: 0.4),
             blurRadius: 12,
             offset: const Offset(0, 6),
           ),

@@ -25,13 +25,6 @@ class CategoriesScreen extends ConsumerWidget {
             return _buildEmptyState(context, ref, theme);
           }
 
-          // Extract used colors (handle null values)
-          final usedColors = categories
-              .map((c) => c['color'] as String?)
-              .where((c) => c != null)
-              .cast<String>()
-              .toSet();
-
           return ListView.builder(
             padding: const EdgeInsets.all(16),
             itemCount: categories.length,
@@ -64,7 +57,7 @@ class CategoriesScreen extends ConsumerWidget {
           Container(
             padding: const EdgeInsets.all(32),
             decoration: BoxDecoration(
-              color: theme.colorScheme.primary.withOpacity(0.1),
+              color: theme.colorScheme.primary.withValues(alpha: 0.1),
               shape: BoxShape.circle,
             ),
             child: Icon(
@@ -129,7 +122,7 @@ class CategoriesScreen extends ConsumerWidget {
 
     // Find first available color
     for (final color in AppColors.categoryColors) {
-      final hexColor = '#${color.value.toRadixString(16).substring(2).toUpperCase()}';
+      final hexColor = '#${color.toARGB32().toRadixString(16).substring(2).toUpperCase()}';
       if (!usedColors.contains(hexColor)) {
         selectedColor = hexColor;
         break;
@@ -147,7 +140,7 @@ class CategoriesScreen extends ConsumerWidget {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.primary.withOpacity(0.1),
+                  color: theme.colorScheme.primary.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Icon(Icons.category, color: theme.colorScheme.primary),
@@ -195,7 +188,7 @@ class CategoriesScreen extends ConsumerWidget {
                   decoration: InputDecoration(
                     labelText: AppStrings.get('nameLabel'),
                     prefixIcon: Icon(Icons.label_outline, color: theme.colorScheme.primary),
-                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withValues(alpha: 0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -213,7 +206,7 @@ class CategoriesScreen extends ConsumerWidget {
                   decoration: InputDecoration(
                     labelText: AppStrings.get('budgetLabel'),
                     prefixIcon: Icon(Icons.euro, color: theme.colorScheme.primary),
-                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withValues(alpha: 0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -287,7 +280,7 @@ class CategoriesScreen extends ConsumerWidget {
                   spacing: 12,
                   runSpacing: 12,
                   children: AppColors.categoryColors.map((color) {
-                    final colorHex = '#${color.value.toRadixString(16).substring(2).toUpperCase()}';
+                    final colorHex = '#${color.toARGB32().toRadixString(16).substring(2).toUpperCase()}';
                     final isUsed = usedColors.contains(colorHex);
                     final isSelected = selectedColor == colorHex;
 
@@ -309,7 +302,7 @@ class CategoriesScreen extends ConsumerWidget {
                             boxShadow: [
                               if (isSelected)
                                 BoxShadow(
-                                  color: color.withOpacity(0.4),
+                                  color: color.withValues(alpha: 0.4),
                                   blurRadius: 8,
                                   spreadRadius: 2,
                                 )
@@ -487,7 +480,7 @@ class _CategoryCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 10,
             offset: const Offset(0, 2),
           ),
@@ -498,9 +491,9 @@ class _CategoryCard extends StatelessWidget {
         leading: Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: color.withOpacity(0.1),
+            color: color.withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: color.withOpacity(0.2)),
+            border: Border.all(color: color.withValues(alpha: 0.2)),
           ),
           child: Icon(_getIconData(icon), color: color, size: 24),
         ),

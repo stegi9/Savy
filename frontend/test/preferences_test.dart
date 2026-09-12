@@ -63,7 +63,7 @@ void main() {
       );
 
       // Force load
-      final notifier = container.read(preferencesProvider.notifier);
+      container.read(preferencesProvider.notifier); // forza il caricamento
       // Wait for async load if needed, but constructor runs synchronously with mock data usually?
       // Actually _loadPreferences is synchronous in my implementation.
       

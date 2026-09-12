@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../../../core/services/api_client.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/providers/auth_provider.dart';
 import '../../../../core/providers/app_providers.dart';
-import '../../../../core/services/storage_helper.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -17,11 +15,10 @@ class LoginScreen extends ConsumerStatefulWidget {
 
 class _LoginScreenState extends ConsumerState<LoginScreen>
     with SingleTickerProviderStateMixin {
-  final _emailController = TextEditingController(text: 'stegi@gmail.com');
-  final _passwordController = TextEditingController(text: 'ciaociao1234');
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
   bool _isLoading = false;
   bool _isRegisterMode = false;
-  final _storage = StorageHelper.instance;
   final _nameController = TextEditingController();
   late AnimationController _animController;
   late Animation<double> _fadeAnimation;
@@ -73,8 +70,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       
       // Update auth state (this also saves to secure storage)
       await ref.read(authStateProvider.notifier).login(token, userId);
-      
-      print("[Login] Token saved and auth state updated");
+
 
       // Invalidate providers to force refresh with new token
       ref.invalidate(dashboardDataProvider);
@@ -122,11 +118,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
       if (mounted) {
         _showSnackBar('Account creato con successo!', isError: false);
-        await Future.delayed(const Duration(milliseconds: 500));
-        
-        // Invalidate providers
+      }
+      // Lascia il tempo di leggere il messaggio prima di cambiare schermata.
+      await Future.delayed(const Duration(milliseconds: 500));
+      if (mounted) {
         ref.invalidate(dashboardDataProvider);
-        
         context.go('/dashboard');
       }
     } catch (e) {
@@ -160,7 +156,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             end: Alignment.bottomRight,
             colors: [
               AppColors.primary,
-              AppColors.primary.withOpacity(0.7),
+              AppColors.primary.withValues(alpha: 0.7),
               AppColors.primaryDark,
             ],
           ),
@@ -180,7 +176,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                       Container(
                         padding: const EdgeInsets.all(20),
                         decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.2),
+                          color: Colors.white.withValues(alpha: 0.2),
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(
@@ -219,7 +215,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                           borderRadius: BorderRadius.circular(24),
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.black.withOpacity(0.1),
+                              color: Colors.black.withValues(alpha: 0.1),
                               blurRadius: 20,
                               offset: const Offset(0, 10),
                             ),

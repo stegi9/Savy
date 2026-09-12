@@ -21,7 +21,7 @@ class OptimizationScreen extends ConsumerWidget {
               end: Alignment.bottomRight,
               colors: [
                 AppColors.primary,
-                AppColors.primary.withOpacity(0.8),
+                AppColors.primary.withValues(alpha: 0.8),
               ],
             ),
           ),
@@ -34,7 +34,7 @@ class OptimizationScreen extends ConsumerWidget {
             Icon(
               Icons.lightbulb_outline,
               size: 80,
-              color: AppColors.primary.withOpacity(0.5),
+              color: AppColors.primary.withValues(alpha: 0.5),
             ),
             const SizedBox(height: 24),
             const Text(

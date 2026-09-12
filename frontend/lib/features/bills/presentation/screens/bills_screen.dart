@@ -64,7 +64,7 @@ class BillsScreen extends ConsumerWidget {
           Container(
             padding: const EdgeInsets.all(32),
             decoration: BoxDecoration(
-              color: AppColors.warning.withOpacity(0.1),
+              color: AppColors.warning.withValues(alpha: 0.1),
               shape: BoxShape.circle,
             ),
             child: const Icon(
@@ -129,7 +129,7 @@ class BillsScreen extends ConsumerWidget {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: AppColors.warning.withOpacity(0.1),
+                  color: AppColors.warning.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: const Icon(Icons.receipt, color: AppColors.warning),
@@ -147,7 +147,7 @@ class BillsScreen extends ConsumerWidget {
                   decoration: InputDecoration(
                     labelText: AppStrings.get('nameLabel'),
                     prefixIcon: Icon(Icons.label_outline, color: theme.colorScheme.secondary),
-                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withValues(alpha: 0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -165,7 +165,7 @@ class BillsScreen extends ConsumerWidget {
                   decoration: InputDecoration(
                     labelText: '${AppStrings.get('amount')} (€)',
                     prefixIcon: Icon(Icons.euro, color: theme.colorScheme.secondary),
-                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withValues(alpha: 0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -185,7 +185,7 @@ class BillsScreen extends ConsumerWidget {
                   decoration: InputDecoration(
                     labelText: 'Giorno scadenza (1-31)', // Add key
                     prefixIcon: Icon(Icons.calendar_today, color: theme.colorScheme.secondary),
-                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withValues(alpha: 0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -203,7 +203,7 @@ class BillsScreen extends ConsumerWidget {
                   decoration: InputDecoration(
                     labelText: 'Fornitore (opzionale)', // Add key
                     prefixIcon: Icon(Icons.business, color: theme.colorScheme.secondary),
-                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withValues(alpha: 0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -220,7 +220,7 @@ class BillsScreen extends ConsumerWidget {
                   decoration: InputDecoration(
                     labelText: 'Categoria',
                     prefixIcon: Icon(Icons.category, color: theme.colorScheme.secondary),
-                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withValues(alpha: 0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -307,7 +307,7 @@ class BillsScreen extends ConsumerWidget {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: AppColors.primary.withOpacity(0.1),
+                  color: AppColors.primary.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: const Icon(Icons.edit, color: AppColors.primary),
@@ -325,7 +325,7 @@ class BillsScreen extends ConsumerWidget {
                   decoration: InputDecoration(
                     labelText: 'Nome',
                     prefixIcon: Icon(Icons.label_outline, color: theme.colorScheme.secondary),
-                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withValues(alpha: 0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -342,7 +342,7 @@ class BillsScreen extends ConsumerWidget {
                   decoration: InputDecoration(
                     labelText: 'Importo (€)',
                     prefixIcon: Icon(Icons.euro, color: theme.colorScheme.secondary),
-                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withValues(alpha: 0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -360,7 +360,7 @@ class BillsScreen extends ConsumerWidget {
                   decoration: InputDecoration(
                     labelText: 'Giorno scadenza',
                     prefixIcon: Icon(Icons.calendar_today, color: theme.colorScheme.secondary),
-                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withValues(alpha: 0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -378,7 +378,7 @@ class BillsScreen extends ConsumerWidget {
                   decoration: InputDecoration(
                     labelText: 'Fornitore',
                     prefixIcon: Icon(Icons.business, color: theme.colorScheme.secondary),
-                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withValues(alpha: 0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -395,7 +395,7 @@ class BillsScreen extends ConsumerWidget {
                   decoration: InputDecoration(
                     labelText: 'Categoria',
                     prefixIcon: Icon(Icons.category, color: theme.colorScheme.secondary),
-                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withOpacity(0.7)),
+                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withValues(alpha: 0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -666,10 +666,10 @@ class _BillCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: theme.cardColor,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: categoryColor.withOpacity(0.2)),
+        border: Border.all(color: categoryColor.withValues(alpha: 0.2)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 10,
             offset: const Offset(0, 2),
           ),
@@ -682,7 +682,7 @@ class _BillCard extends StatelessWidget {
             leading: Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: categoryColor.withOpacity(0.1),
+                color: categoryColor.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Icon(categoryIcon, color: categoryColor, size: 24),

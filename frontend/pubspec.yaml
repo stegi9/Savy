@@ -26,8 +26,6 @@ dependencies:
   url_launcher: ^6.2.4
   visibility_detector: ^0.4.0+2
 
-  # Supabase
-  supabase_flutter: ^2.0.0
 
   # Secure Storage
   flutter_secure_storage: ^9.0.0
