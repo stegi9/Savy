@@ -1,11 +1,39 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'app_colors.dart';
 
 /// SAVY Modern Theme - iOS/Revolut Inspired
 /// Elegant, minimal, premium design system
 class AppTheme {
+  /// Catena tipografica di sistema. Lasciando `fontFamily` nullo, Flutter usa
+  /// il font predefinito della piattaforma: SF Pro su iPhone e Mac, Roboto su
+  /// Android. È esattamente l'aspetto che questo tema vuole ottenere, senza
+  /// scaricare nulla: l'app si apre subito anche offline e al primo avvio.
+  static const List<String> _systemFonts = <String>[
+    'SF Pro Text',
+    'Roboto',
+    'Segoe UI',
+    'Helvetica Neue',
+    'Arial',
+  ];
+
+  /// Sostituisce GoogleFonts.inter: stessa firma per i parametri usati qui.
+  static TextStyle _font({
+    double? fontSize,
+    FontWeight? fontWeight,
+    Color? color,
+    double? letterSpacing,
+    double? height,
+  }) {
+    return TextStyle(
+      fontFamilyFallback: _systemFonts,
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      color: color,
+      letterSpacing: letterSpacing,
+      height: height,
+    );
+  }
   // ============================================================================
   // LIGHT THEME - Main theme with SF Pro Text (iOS-like)
   // ============================================================================
@@ -49,14 +77,14 @@ class AppTheme {
         backgroundColor: Colors.transparent,
         foregroundColor: AppColors.textPrimary,
         systemOverlayStyle: SystemUiOverlayStyle.dark,
-        titleTextStyle: GoogleFonts.inter(
+        titleTextStyle: _font(
           fontSize: 34, // iOS Large Title size
           fontWeight: FontWeight.w700,
           color: AppColors.textPrimary,
           letterSpacing: -0.5,
           height: 1.2,
         ),
-        toolbarTextStyle: GoogleFonts.inter(
+        toolbarTextStyle: _font(
           fontSize: 17,
           fontWeight: FontWeight.w600,
           color: AppColors.textPrimary,
@@ -89,7 +117,7 @@ class AppTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
-          textStyle: GoogleFonts.inter(
+          textStyle: _font(
             fontSize: 17,
             fontWeight: FontWeight.w600,
             letterSpacing: -0.3,
@@ -106,7 +134,7 @@ class AppTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
-          textStyle: GoogleFonts.inter(
+          textStyle: _font(
             fontSize: 17,
             fontWeight: FontWeight.w600,
             letterSpacing: -0.3,
@@ -122,7 +150,7 @@ class AppTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
-          textStyle: GoogleFonts.inter(
+          textStyle: _font(
             fontSize: 17,
             fontWeight: FontWeight.w600,
             letterSpacing: -0.3,
@@ -134,7 +162,7 @@ class AppTheme {
         style: TextButton.styleFrom(
           foregroundColor: AppColors.primary,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          textStyle: GoogleFonts.inter(
+          textStyle: _font(
             fontSize: 16,
             fontWeight: FontWeight.w600,
             letterSpacing: -0.2,
@@ -181,7 +209,7 @@ class AppTheme {
           borderSide: const BorderSide(color: AppColors.error, width: 2),
         ),
         contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-        hintStyle: GoogleFonts.inter(
+        hintStyle: _font(
           color: AppColors.textTertiary,
           fontSize: 16,
           fontWeight: FontWeight.w400,
@@ -222,7 +250,7 @@ class AppTheme {
       chipTheme: ChipThemeData(
         backgroundColor: AppColors.surfaceVariant,
         selectedColor: AppColors.primary,
-        labelStyle: GoogleFonts.inter(
+        labelStyle: _font(
           fontSize: 14,
           fontWeight: FontWeight.w600,
           color: AppColors.textPrimary,
@@ -275,7 +303,7 @@ class AppTheme {
         backgroundColor: Colors.transparent,
         foregroundColor: AppColors.textPrimaryDark,
         systemOverlayStyle: SystemUiOverlayStyle.light,
-        titleTextStyle: GoogleFonts.inter(
+        titleTextStyle: _font(
           fontSize: 34,
           fontWeight: FontWeight.w700,
           color: AppColors.textPrimaryDark,
@@ -325,21 +353,21 @@ class AppTheme {
     
     return TextTheme(
       // Display styles - Large hero text
-      displayLarge: GoogleFonts.inter(
+      displayLarge: _font(
         fontSize: 57,
         fontWeight: FontWeight.w800,
         color: baseColor,
         letterSpacing: -1.5,
         height: 1.1,
       ),
-      displayMedium: GoogleFonts.inter(
+      displayMedium: _font(
         fontSize: 45,
         fontWeight: FontWeight.w700,
         color: baseColor,
         letterSpacing: -1.0,
         height: 1.15,
       ),
-      displaySmall: GoogleFonts.inter(
+      displaySmall: _font(
         fontSize: 36,
         fontWeight: FontWeight.w700,
         color: baseColor,
@@ -348,21 +376,21 @@ class AppTheme {
       ),
       
       // Headline styles - Section headers
-      headlineLarge: GoogleFonts.inter(
+      headlineLarge: _font(
         fontSize: 32,
         fontWeight: FontWeight.w700,
         color: baseColor,
         letterSpacing: -0.5,
         height: 1.25,
       ),
-      headlineMedium: GoogleFonts.inter(
+      headlineMedium: _font(
         fontSize: 28,
         fontWeight: FontWeight.w600,
         color: baseColor,
         letterSpacing: -0.3,
         height: 1.3,
       ),
-      headlineSmall: GoogleFonts.inter(
+      headlineSmall: _font(
         fontSize: 24,
         fontWeight: FontWeight.w600,
         color: baseColor,
@@ -371,21 +399,21 @@ class AppTheme {
       ),
       
       // Title styles - Card headers
-      titleLarge: GoogleFonts.inter(
+      titleLarge: _font(
         fontSize: 22,
         fontWeight: FontWeight.w600,
         color: baseColor,
         letterSpacing: -0.2,
         height: 1.4,
       ),
-      titleMedium: GoogleFonts.inter(
+      titleMedium: _font(
         fontSize: 18,
         fontWeight: FontWeight.w600,
         color: baseColor,
         letterSpacing: -0.15,
         height: 1.4,
       ),
-      titleSmall: GoogleFonts.inter(
+      titleSmall: _font(
         fontSize: 16,
         fontWeight: FontWeight.w600,
         color: baseColor,
@@ -394,21 +422,21 @@ class AppTheme {
       ),
       
       // Body styles - Main content
-      bodyLarge: GoogleFonts.inter(
+      bodyLarge: _font(
         fontSize: 17,
         fontWeight: FontWeight.w400,
         color: baseColor,
         letterSpacing: -0.2,
         height: 1.5,
       ),
-      bodyMedium: GoogleFonts.inter(
+      bodyMedium: _font(
         fontSize: 15,
         fontWeight: FontWeight.w400,
         color: secondaryColor,
         letterSpacing: -0.15,
         height: 1.5,
       ),
-      bodySmall: GoogleFonts.inter(
+      bodySmall: _font(
         fontSize: 13,
         fontWeight: FontWeight.w400,
         color: secondaryColor,
@@ -417,19 +445,19 @@ class AppTheme {
       ),
       
       // Label styles - Buttons, tabs
-      labelLarge: GoogleFonts.inter(
+      labelLarge: _font(
         fontSize: 17,
         fontWeight: FontWeight.w600,
         color: baseColor,
         letterSpacing: -0.2,
       ),
-      labelMedium: GoogleFonts.inter(
+      labelMedium: _font(
         fontSize: 14,
         fontWeight: FontWeight.w600,
         color: baseColor,
         letterSpacing: -0.1,
       ),
-      labelSmall: GoogleFonts.inter(
+      labelSmall: _font(
         fontSize: 12,
         fontWeight: FontWeight.w600,
         color: secondaryColor,
