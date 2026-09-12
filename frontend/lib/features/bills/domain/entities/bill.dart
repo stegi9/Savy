@@ -65,4 +65,3 @@ class Bill {
   /// Get due date string
   String get dueDateString => '$dueDay del mese';
 }
-

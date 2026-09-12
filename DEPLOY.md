@@ -1,219 +1,162 @@
-# 🚀 Savy - Deployment Guide
+# Mettere Savy online, gratis
 
-This guide covers deploying Savy to production.
+Tre servizi, nessuna carta di credito, zero euro l'anno.
+
+| Cosa | Dove | Perché |
+|---|---|---|
+| Database | [Neon](https://neon.tech) | Postgres gratuito che non scade. Quello di Render viene cancellato dopo 30 giorni. |
+| Backend | [Render](https://render.com) | 750 ore al mese. Si addormenta dopo 15 minuti di inattività. |
+| App | [Cloudflare Pages](https://pages.cloudflare.com) | Banda illimitata, HTTPS incluso, distribuita in tutto il mondo. |
+
+Da fare una volta sola. Conta circa quaranta minuti, quasi tutti di attesa.
 
 ---
 
-## 📦 Backend Deployment Options
+## 1. Database su Neon
 
-### Option 1: Railway (Recommended - Easiest)
+1. Registrati su [neon.tech](https://neon.tech) con l'account GitHub.
+2. **Create project**: nome `savy`, regione **Europe (Frankfurt)** — vicina
+   all'Italia e dentro l'Unione Europea.
+3. Copia la **Connection string**. Ha questa forma:
 
-1. **Create Railway Account**: https://railway.app
+   ```
+   postgresql://utente:password@ep-qualcosa.eu-central-1.aws.neon.tech/savy?sslmode=require
+   ```
 
-2. **Connect GitHub Repository**:
+   Tienila da parte: serve al passo successivo. Il backend converte da solo
+   il prefisso nella forma che si aspetta la libreria, quindi incollala così
+   com'è.
+
+> Il piano gratuito dà 0,5 GB. Sono centinaia di migliaia di transazioni:
+> non è un limite che incontrerai.
+
+---
+
+## 2. Backend su Render
+
+1. Registrati su [render.com](https://render.com) con GitHub.
+2. **New → Blueprint**, scegli il repository `Savy`. Render legge
+   `backend/render.yaml` e prepara il servizio da solo.
+3. Ti chiede i valori che il file lascia vuoti di proposito:
+
+   | Variabile | Valore |
+   |---|---|
+   | `DATABASE_URL` | la stringa copiata da Neon |
+   | `CORS_ORIGINS` | lascia vuoto per ora, si compila al passo 3 |
+   | `FRONTEND_URL` | come sopra |
+
+   `JWT_SECRET_KEY` viene generata da Render: non toccarla mai più, perché
+   cambiarla disconnetterebbe tutti.
+
+4. **Apply**. Il primo avvio impiega qualche minuto: costruisce l'immagine,
+   applica le migrazioni e poi parte.
+5. Annota l'indirizzo che ti assegna, tipo `https://savy-api.onrender.com`,
+   e verifica che risponda:
+
+   ```
+   https://savy-api.onrender.com/health
+   ```
+
+   Deve rispondere `{"status": "healthy", ...}`.
+
+---
+
+## 3. App su Cloudflare Pages
+
+1. Registrati su [pages.cloudflare.com](https://pages.cloudflare.com).
+2. **Create a project → Connect to Git**, scegli `Savy`.
+3. Impostazioni di build:
+
+   | Campo | Valore |
+   |---|---|
+   | Framework preset | None |
+   | Build command | vedi sotto |
+   | Build output directory | `frontend/build/web` |
+
+   Comando di build, con il tuo indirizzo di Render:
+
    ```bash
-   # Push your code to GitHub first
-   git push origin main
+   cd frontend && flutter build web --release --no-web-resources-cdn --dart-define=API_BASE_URL=https://savy-api.onrender.com
    ```
 
-3. **Create New Project**:
-   - Click "New Project" → "Deploy from GitHub repo"
-   - Select your repository
-   - Railway auto-detects the Dockerfile
+   Cloudflare non ha Flutter preinstallato. Se il comando fallisce, la via
+   più semplice è compilare sul tuo computer e caricare la cartella:
 
-4. **Configure Environment Variables**:
-   In Railway dashboard, add:
-   ```
-   MYSQL_HOST=your-db-host
-   MYSQL_PORT=3306
-   MYSQL_USER=your-user
-   MYSQL_PASSWORD=your-password
-   MYSQL_DATABASE=savy
-   JWT_SECRET_KEY=your-secret-key
-   GEMINI_API_KEY=your-gemini-key
-   ENVIRONMENT=production
-   ```
-
-5. **Deploy**: Railway auto-deploys on push!
-
----
-
-### Option 2: Render.com
-
-1. **Create Render Account**: https://render.com
-
-2. **New Web Service**:
-   - Connect GitHub repo
-   - Select "Docker" as runtime
-   - Root directory: `backend`
-
-3. **Configure Environment**:
-   Add all env vars in the dashboard
-
-4. **Deploy**: Click "Create Web Service"
-
----
-
-### Option 3: Fly.io
-
-1. **Install Fly CLI**:
    ```bash
-   curl -L https://fly.io/install.sh | sh
+   cd frontend
+   ./build_release.sh https://savy-api.onrender.com
    ```
 
-2. **Login & Initialize**:
-   ```bash
-   cd backend
-   fly auth login
-   fly launch  # Follow prompts
-   ```
+   poi su Cloudflare **Upload assets** e trascina `frontend/build/web`.
 
-3. **Set Secrets**:
-   ```bash
-   fly secrets set \
-     MYSQL_HOST=your-host \
-     MYSQL_USER=your-user \
-     MYSQL_PASSWORD=your-password \
-     MYSQL_DATABASE=savy \
-     JWT_SECRET_KEY=your-secret \
-     GEMINI_API_KEY=your-key
-   ```
+4. Annota l'indirizzo, tipo `https://savy.pages.dev`.
 
-4. **Deploy**:
-   ```bash
-   fly deploy
-   ```
+### Chiudere il cerchio
+
+Torna su Render, **Environment**, e imposta:
+
+| Variabile | Valore |
+|---|---|
+| `CORS_ORIGINS` | `https://savy.pages.dev` |
+| `FRONTEND_URL` | `https://savy.pages.dev` |
+
+Senza questo passaggio il browser blocca ogni chiamata dell'app al backend,
+e l'app sembra rotta senza dire perché. Render riavvia da solo.
 
 ---
 
-## 🗄️ Database Options
+## 4. APK per gli amici con Android
 
-### Option 1: PlanetScale (Recommended)
-
-**Free tier: 5GB storage, 1 billion row reads/month**
-
-1. **Create Account**: https://planetscale.com
-
-2. **Create Database**:
-   - Name: `savy`
-   - Region: `eu-west` (Frankfurt)
-
-3. **Get Connection String**:
-   - Go to "Connect" → "Connect with: MySQL CLI"
-   - Note the host, username, password
-
-4. **Run Schema**:
-   ```bash
-   # Connect via MySQL CLI or use their web console
-   mysql -h aws.connect.psdb.cloud -u your_username -p your_database < backend/db/mysql_schema.sql
-   ```
-
-5. **Enable SSL**: PlanetScale requires SSL, add to connection:
-   ```python
-   # In db/database.py, update connect_args:
-   connect_args={"ssl": {"ssl_mode": "REQUIRED"}}
-   ```
-
----
-
-### Option 2: Railway MySQL
-
-Railway can provision MySQL alongside your app:
-
-1. In Railway project, click "New" → "Database" → "MySQL"
-2. Railway auto-injects `DATABASE_URL` env var
-3. Update `db/database.py` to use `DATABASE_URL` if available
-
----
-
-### Option 3: Aiven MySQL
-
-**Free tier: 5GB, 1 node**
-
-1. Create account: https://aiven.io
-2. Create MySQL service
-3. Use provided connection details
-
----
-
-## 📱 Frontend Configuration
-
-Update `frontend/lib/core/constants/env.dart`:
-
-```dart
-class Env {
-  // Production API URL
-  static const String apiBaseUrl = 'https://your-api-url.railway.app';
-  
-  // OR use environment-based config:
-  static String get apiBaseUrl {
-    const url = String.fromEnvironment('API_URL', 
-      defaultValue: 'http://10.0.2.2:8000');
-    return url;
-  }
-}
-```
-
-Build for production:
 ```bash
 cd frontend
-flutter build apk --release --dart-define=API_URL=https://your-api.railway.app
-flutter build ios --release --dart-define=API_URL=https://your-api.railway.app
+./build_release.sh https://savy-api.onrender.com
 ```
 
----
+Trovi i file in `frontend/build/app/outputs/flutter-apk/`. Manda
+`app-arm64-v8a-release.apk`: va bene per tutti i telefoni degli ultimi
+otto anni circa.
 
-## ✅ Production Checklist
-
-### Security
-- [ ] JWT_SECRET_KEY is unique and secure (64+ chars)
-- [ ] CORS_ORIGINS restricted to your domains only
-- [ ] HTTPS enforced (Railway/Render/Fly do this automatically)
-- [ ] DEBUG=false in production
-- [ ] Database uses SSL connection
-
-### Performance
-- [ ] Database has appropriate indexes
-- [ ] API rate limiting enabled
-- [ ] Caching for repeated queries
-
-### Monitoring
-- [ ] Health check endpoint working (`/health`)
-- [ ] Error logging configured (consider Sentry)
-- [ ] Performance metrics tracked
+Pubblicalo come **Release** su GitHub invece di mandarlo su WhatsApp, che
+ricomprime i file: chi lo installa deve autorizzare una volta le "origini
+sconosciute".
 
 ---
 
-## 🔧 Useful Commands
+## Il servizio che si addormenta
+
+Render ferma il backend dopo 15 minuti senza richieste. Il primo che apre
+Savy dopo una pausa aspetta 30-50 secondi.
+
+Per attenuarlo, un ping gratuito ogni 10 minuti nelle ore in cui lo usate:
+crea un monitor HTTP su [uptimerobot.com](https://uptimerobot.com) che
+chiami `https://savy-api.onrender.com/health`.
+
+> Attenzione: un ping continuo, 24 ore su 24, consuma le 750 ore mensili in
+> circa 31 giorni. Con un solo servizio ci stai dentro, ma di poco. Se
+> l'attesa dà davvero fastidio, il piano a 7 dollari al mese la elimina.
+
+---
+
+## Aggiornare
+
+- **Backend**: `git push` su `main`, Render ricostruisce da solo.
+- **App**: ricompila e ricarica su Cloudflare, oppure lascia fare a
+  Cloudflare se hai collegato il repository. Chi ha la PWA installata
+  riceve la versione nuova alla successiva apertura.
+- **Android**: ricompila l'APK e ripubblica la release.
+
+---
+
+## Le migrazioni del database
+
+Vengono applicate da sole all'avvio del container. Dopo aver modificato un
+modello, genera la migrazione e mettila nel commit:
 
 ```bash
-# Test Docker build locally
 cd backend
-docker build -t savy-api .
-docker run -p 8000:8000 --env-file .env savy-api
-
-# Generate secure JWT secret
-python -c "import secrets; print(secrets.token_urlsafe(64))"
-
-# Test API health
-curl https://your-api-url.railway.app/health
+alembic revision --autogenerate -m "descrizione della modifica"
+alembic upgrade head          # provala in locale prima di pubblicare
 ```
 
----
-
-## 💰 Cost Estimates
-
-| Service | Free Tier | Paid |
-|---------|-----------|------|
-| Railway | $5 credit/month | $5-20/month |
-| Render | 750 hours/month | $7/month |
-| Fly.io | 3 shared VMs | $3-10/month |
-| PlanetScale | 5GB + 1B reads | $29/month |
-| Aiven | 5GB free | $19/month |
-
-**Recommended Stack (Budget):**
-- Railway (backend) + PlanetScale (DB) = ~$5-10/month
-
-**Recommended Stack (Production):**
-- Fly.io (backend) + PlanetScale Scaler (DB) = ~$30-50/month
-
+La CI controlla che non esistano modelli modificati senza la migrazione
+corrispondente, così la dimenticanza non arriva in produzione.

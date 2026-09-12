@@ -108,7 +108,8 @@ class DashboardScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildDashboard(BuildContext context, WidgetRef ref, Map<String, dynamic> data) {
+  Widget _buildDashboard(
+      BuildContext context, WidgetRef ref, Map<String, dynamic> data) {
     final profile = data['profile'];
     final settings = data['settings'];
     final bills = data['bills'] as List;
@@ -133,33 +134,33 @@ class DashboardScreen extends ConsumerWidget {
             sliver: SliverList(
               delegate: SliverChildListDelegate([
                 const SizedBox(height: 20),
-                
+
                 // Premium Balance Card
                 _ModernBalanceCard(
                   balance: currentBalance,
                   budget: monthlyBudget,
                   reportData: reportData,
                 ),
-                
+
                 const SizedBox(height: 24),
-                
+
                 // Stats Row
                 _StatsRow(reportData: reportData),
-                
+
                 const SizedBox(height: 24),
-                
+
                 // Quick Actions Grid
                 _ModernQuickActions(
                   onRefresh: () => ref.invalidate(dashboardDataProvider),
                 ),
-                
+
                 const SizedBox(height: 32),
-                
+
                 // Spending Chart
                 _ModernSpendingChart(reportData: reportData),
-                
+
                 const SizedBox(height: 32),
-                
+
                 // Bills Section
                 if (bills.isNotEmpty)
                   _ModernBillsList(
@@ -223,7 +224,8 @@ class DashboardScreen extends ConsumerWidget {
               color: Colors.white.withValues(alpha: 0.2),
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.notifications_none_rounded, color: Colors.white, size: 22),
+            child: const Icon(Icons.notifications_none_rounded,
+                color: Colors.white, size: 22),
           ),
           onPressed: () {
             ScaffoldMessenger.of(context).showSnackBar(
@@ -241,7 +243,8 @@ class DashboardScreen extends ConsumerWidget {
               color: Colors.white.withValues(alpha: 0.2),
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.settings_outlined, color: Colors.white, size: 22),
+            child: const Icon(Icons.settings_outlined,
+                color: Colors.white, size: 22),
           ),
           onPressed: () async {
             await context.push('/settings');
@@ -289,9 +292,9 @@ class DashboardScreen extends ConsumerWidget {
                 Text(
                   'AI Coach',
                   style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w600,
-                  ),
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                      ),
                 ),
               ],
             ),
@@ -326,7 +329,8 @@ class _ModernBalanceCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final report = reportData['data'] ?? {};
     final totalSpent = (report['total_spent'] as num?)?.toDouble() ?? 0.0;
-    final percentUsed = budget > 0 ? (totalSpent / budget * 100).clamp(0, 100) : 0.0;
+    final percentUsed =
+        budget > 0 ? (totalSpent / budget * 100).clamp(0, 100) : 0.0;
 
     return GradientCard(
       colors: const [
@@ -360,11 +364,11 @@ class _ModernBalanceCard extends StatelessWidget {
                       style: const TextStyle(
                         fontSize: 42,
                         fontWeight: FontWeight.w800,
-                      color: Colors.white,
-                      letterSpacing: -1.5,
-                      height: 1,
+                        color: Colors.white,
+                        letterSpacing: -1.5,
+                        height: 1,
+                      ),
                     ),
-                  ),
                   ],
                 ),
               ),
@@ -382,9 +386,7 @@ class _ModernBalanceCard extends StatelessWidget {
               ),
             ],
           ),
-          
           const SizedBox(height: 24),
-          
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
@@ -420,9 +422,7 @@ class _ModernBalanceCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                
                 const SizedBox(height: 20),
-                
                 Column(
                   children: [
                     Row(
@@ -443,7 +443,9 @@ class _ModernBalanceCard extends StatelessWidget {
                           '${percentUsed.toStringAsFixed(1)}%',
                           style: TextStyle(
                             fontSize: 15,
-                            color: percentUsed > 90 ? AppColors.accentOrange : Colors.white,
+                            color: percentUsed > 90
+                                ? AppColors.accentOrange
+                                : Colors.white,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -457,8 +459,8 @@ class _ModernBalanceCard extends StatelessWidget {
                         minHeight: 10,
                         backgroundColor: Colors.white.withValues(alpha: 0.2),
                         valueColor: AlwaysStoppedAnimation<Color>(
-                          percentUsed > 90 
-                              ? AppColors.accentOrange 
+                          percentUsed > 90
+                              ? AppColors.accentOrange
                               : AppColors.gradientGreenStart,
                         ),
                       ),
@@ -578,7 +580,10 @@ class _ModernQuickActions extends StatelessWidget {
               child: _ActionCard(
                 icon: Icons.add_circle_outline_rounded,
                 label: 'Nuova\nTransazione',
-                gradient: const [AppColors.gradientBlueStart, AppColors.gradientBlueEnd],
+                gradient: const [
+                  AppColors.gradientBlueStart,
+                  AppColors.gradientBlueEnd
+                ],
                 onTap: () async {
                   await context.push('/transactions');
                   onRefresh();
@@ -590,7 +595,10 @@ class _ModernQuickActions extends StatelessWidget {
               child: _ActionCard(
                 icon: Icons.category_rounded,
                 label: 'Gestisci\nCategorie',
-                gradient: const [AppColors.accentPurple, AppColors.primaryAccent],
+                gradient: const [
+                  AppColors.accentPurple,
+                  AppColors.primaryAccent
+                ],
                 onTap: () => context.push('/categories'),
               ),
             ),
@@ -684,7 +692,8 @@ class _ModernSpendingChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final report = reportData['data'] ?? {};
-    final categories = (report['categories'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+    final categories =
+        (report['categories'] as List?)?.cast<Map<String, dynamic>>() ?? [];
 
     if (categories.isEmpty) {
       return _EmptyChartCard();
@@ -729,7 +738,8 @@ class _ModernSpendingChart extends StatelessWidget {
               PieChartData(
                 sections: categories.map((cat) {
                   final total = (cat['total_spent'] as num?)?.toDouble() ?? 0.0;
-                  final percentage = (cat['percentage_of_total'] as num?)?.toDouble() ?? 0.0;
+                  final percentage =
+                      (cat['percentage_of_total'] as num?)?.toDouble() ?? 0.0;
                   final colorHex = cat['color'] as String? ?? '#0A84FF';
                   final color = _hexToColor(colorHex);
 
@@ -909,8 +919,8 @@ class _ModernBillsList extends StatelessWidget {
                 Text(
                   '€${amount.toStringAsFixed(2)}',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    color: AppColors.warning,
-                  ),
+                        color: AppColors.warning,
+                      ),
                 ),
               ],
             ),

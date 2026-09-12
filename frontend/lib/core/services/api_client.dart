@@ -45,11 +45,13 @@ class ApiClient {
 
   String get baseUrl => _dio.options.baseUrl;
 
-  Future<Response> get(String path, {Map<String, dynamic>? queryParameters}) async {
+  Future<Response> get(String path,
+      {Map<String, dynamic>? queryParameters}) async {
     return _dio.get(path, queryParameters: queryParameters);
   }
 
-  Future<Response> post(String path, {Object? data, Map<String, dynamic>? queryParameters}) async {
+  Future<Response> post(String path,
+      {Object? data, Map<String, dynamic>? queryParameters}) async {
     return _dio.post(path, data: data, queryParameters: queryParameters);
   }
 
@@ -58,14 +60,14 @@ class ApiClient {
       onRequest: (options, handler) async {
         // Inject JWT token
         final token = await _storage.read(key: 'access_token');
-        
+
         if (token != null && token.isNotEmpty) {
           options.headers['Authorization'] = 'Bearer $token';
           _logger.d('Token injected into request headers');
         } else {
           _logger.w('No auth token found in storage');
         }
-        
+
         // La chiave AI viaggia solo verso gli endpoint che la useranno.
         if (_aiPaths.contains(options.path)) {
           final settings = await _aiSettings.load();
@@ -204,7 +206,8 @@ class ApiClient {
       'merchant': description, // Backend expects 'merchant', not 'description'
       'amount': amount,
       'transaction_type': transactionType,
-      'date': '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}', // YYYY-MM-DD format
+      'date':
+          '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}', // YYYY-MM-DD format
       'auto_categorize': true,
     });
     return response.data;
@@ -263,7 +266,8 @@ class ApiClient {
   // REPORTS
   // ============================================================================
 
-  Future<Map<String, dynamic>> getSpendingReport({String period = 'monthly'}) async {
+  Future<Map<String, dynamic>> getSpendingReport(
+      {String period = 'monthly'}) async {
     final response = await _dio.post('/reports/spending', data: {
       'period': period,
     });
@@ -274,7 +278,8 @@ class ApiClient {
   // ANALYTICS (DEEP DIVE)
   // ============================================================================
 
-  Future<Map<String, dynamic>> getDeepDiveAnalytics({String period = 'monthly'}) async {
+  Future<Map<String, dynamic>> getDeepDiveAnalytics(
+      {String period = 'monthly'}) async {
     final response = await _dio.post('/analytics/deep-dive', data: {
       'period': period,
     });
@@ -310,20 +315,20 @@ class ApiClient {
   // BANK INTEGRATION
   // ============================================================================
 
-
   Future<String> startBankLink() async {
     final response = await _dio.post('/banks/link/start');
-    
+
     if (response.data['success'] == true) {
-        return response.data['data']['link'];
+      return response.data['data']['link'];
     }
-    throw Exception('Failed to initiate connection: ${response.data['message']}');
+    throw Exception(
+        'Failed to initiate connection: ${response.data['message']}');
   }
 
   Future<Map<String, dynamic>> syncBankData() async {
     final response = await _dio.post('/banks/sync');
-     if (response.data['success'] == true) {
-        return response.data['data'] ?? {};
+    if (response.data['success'] == true) {
+      return response.data['data'] ?? {};
     }
     throw Exception('Failed to sync bank data: ${response.data['message']}');
   }

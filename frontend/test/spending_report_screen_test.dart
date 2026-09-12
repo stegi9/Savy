@@ -31,11 +31,13 @@ void main() {
     }
   };
 
-  testWidgets('SpendingReportScreen display loaded data', skip: true, (WidgetTester tester) async {
+  testWidgets('SpendingReportScreen display loaded data', skip: true,
+      (WidgetTester tester) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          spendingReportProvider.overrideWith((ref) => Future.value(mockReportData)),
+          spendingReportProvider
+              .overrideWith((ref) => Future.value(mockReportData)),
         ],
         child: const MaterialApp(
           home: SpendingReportScreen(),
@@ -45,7 +47,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Report Finanziario'), findsOneWidget);
-    
+
     // Check if error occurred
     if (find.textContaining('Errore:').evaluate().isNotEmpty) {
       debugPrint('Found error message in UI');
@@ -60,7 +62,8 @@ void main() {
     expect(find.text('Transport'), findsAtLeastNWidgets(1));
   });
 
-  testWidgets('SpendingReportScreen handles empty data', skip: true, (WidgetTester tester) async {
+  testWidgets('SpendingReportScreen handles empty data', skip: true,
+      (WidgetTester tester) async {
     final emptyData = {
       'data': {
         'total_spent': 0.0,

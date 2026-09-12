@@ -34,10 +34,15 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
             icon: Icon(Icons.filter_list, color: theme.colorScheme.onPrimary),
             onSelected: (value) => setState(() => _filter = value),
             itemBuilder: (context) => [
-              PopupMenuItem(value: 'all', child: Text(AppStrings.get('filterAll'))),
-              PopupMenuItem(value: 'review', child: Text(AppStrings.get('filterReview'))),
-              PopupMenuItem(value: 'income', child: Text(AppStrings.get('filterIncome'))),
-              PopupMenuItem(value: 'expense', child: Text(AppStrings.get('filterExpense'))),
+              PopupMenuItem(
+                  value: 'all', child: Text(AppStrings.get('filterAll'))),
+              PopupMenuItem(
+                  value: 'review', child: Text(AppStrings.get('filterReview'))),
+              PopupMenuItem(
+                  value: 'income', child: Text(AppStrings.get('filterIncome'))),
+              PopupMenuItem(
+                  value: 'expense',
+                  child: Text(AppStrings.get('filterExpense'))),
             ],
             color: theme.cardColor,
           ),
@@ -49,7 +54,9 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
               transactions.map((t) => TransactionModel.fromJson(t)).toList();
 
           final filtered = transactionModels.where((t) {
-            if (_filter == 'review') return t.needsReview || t.categoryId == null;
+            if (_filter == 'review') {
+              return t.needsReview || t.categoryId == null;
+            }
             if (_filter == 'income') return t.transactionType == 'income';
             if (_filter == 'expense') return t.transactionType == 'expense';
             return true;
@@ -83,13 +90,16 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
           );
         },
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, s) => Center(child: Text('Errore: $e', style: TextStyle(color: theme.colorScheme.error))),
+        error: (e, s) => Center(
+            child: Text('Errore: $e',
+                style: TextStyle(color: theme.colorScheme.error))),
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _showAddTransactionDialog,
         backgroundColor: theme.colorScheme.primary,
         icon: Icon(Icons.add, color: theme.colorScheme.onPrimary),
-        label: Text(AppStrings.get('newButton'), style: TextStyle(color: theme.colorScheme.onPrimary)),
+        label: Text(AppStrings.get('newButton'),
+            style: TextStyle(color: theme.colorScheme.onPrimary)),
       ),
     );
   }
@@ -113,7 +123,9 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
           ),
           const SizedBox(height: 24),
           Text(
-            _filter == 'review' ? 'Tutto OK!' : AppStrings.get('noTransactions'),
+            _filter == 'review'
+                ? 'Tutto OK!'
+                : AppStrings.get('noTransactions'),
             style: TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.bold,
@@ -157,14 +169,16 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       showDialog(
         context: context,
         builder: (context) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           backgroundColor: theme.cardColor,
           title: Row(
             children: [
               const Icon(Icons.warning_amber_rounded, color: AppColors.warning),
               const SizedBox(width: 12),
-              Text('Nessuna categoria ${transaction.transactionType == "income" ? "entrata" : "uscita"}', 
-                   style: TextStyle(color: theme.colorScheme.onSurface)),
+              Text(
+                  'Nessuna categoria ${transaction.transactionType == "income" ? "entrata" : "uscita"}',
+                  style: TextStyle(color: theme.colorScheme.onSurface)),
             ],
           ),
           content: Text(
@@ -206,8 +220,10 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
               child: Icon(Icons.category, color: theme.colorScheme.primary),
             ),
             const SizedBox(width: 12),
-            Expanded(child: Text('Seleziona categoria ${transaction.transactionType == "income" ? "entrata" : "uscita"}',
-               style: TextStyle(color: theme.colorScheme.onSurface))),
+            Expanded(
+                child: Text(
+                    'Seleziona categoria ${transaction.transactionType == "income" ? "entrata" : "uscita"}',
+                    style: TextStyle(color: theme.colorScheme.onSurface))),
           ],
         ),
         content: SizedBox(
@@ -218,7 +234,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
             itemBuilder: (context, index) {
               final cat = filteredCategories[index];
               final color = _hexToColor(cat['color'] as String? ?? '#3B82F6');
-              
+
               return Container(
                 margin: const EdgeInsets.only(bottom: 8),
                 decoration: BoxDecoration(
@@ -233,13 +249,17 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                       color: color.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: Icon(_getIconData(cat['icon']), color: color, size: 20),
+                    child:
+                        Icon(_getIconData(cat['icon']), color: color, size: 20),
                   ),
                   title: Text(
                     cat['name'],
-                    style: TextStyle(fontWeight: FontWeight.w600, color: theme.colorScheme.onSurface),
+                    style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: theme.colorScheme.onSurface),
                   ),
-                  trailing: const Icon(Icons.chevron_right, color: AppColors.textSecondary),
+                  trailing: const Icon(Icons.chevron_right,
+                      color: AppColors.textSecondary),
                   onTap: () async {
                     Navigator.pop(context);
                     await _updateCategory(transaction.id, cat['id']);
@@ -271,7 +291,8 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
             ),
             backgroundColor: AppColors.success,
             behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             margin: const EdgeInsets.all(16),
           ),
         );
@@ -298,7 +319,10 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(AppStrings.get('transactionDeleted') != 'transactionDeleted' ? AppStrings.get('transactionDeleted') : 'Transazione eliminata'),
+            content: Text(
+                AppStrings.get('transactionDeleted') != 'transactionDeleted'
+                    ? AppStrings.get('transactionDeleted')
+                    : 'Transazione eliminata'),
             backgroundColor: AppColors.success,
           ),
         );
@@ -308,9 +332,8 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('${AppStrings.get('error')}: $e'), 
-            backgroundColor: Theme.of(context).colorScheme.error
-          ),
+              content: Text('${AppStrings.get('error')}: $e'),
+              backgroundColor: Theme.of(context).colorScheme.error),
         );
       }
       return false;
@@ -327,7 +350,8 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           backgroundColor: theme.cardColor,
           title: Row(
             children: [
@@ -342,7 +366,8 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                 child: Icon(Icons.add, color: theme.colorScheme.onPrimary),
               ),
               const SizedBox(width: 12),
-              Text(AppStrings.get('newTransaction'), style: TextStyle(color: theme.colorScheme.onSurface)),
+              Text(AppStrings.get('newTransaction'),
+                  style: TextStyle(color: theme.colorScheme.onSurface)),
             ],
           ),
           content: SingleChildScrollView(
@@ -372,8 +397,11 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                   controller: amountController,
                   decoration: InputDecoration(
                     labelText: '${AppStrings.get('amount')} (€)',
-                    prefixIcon: Icon(Icons.euro, color: theme.colorScheme.primary),
-                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withValues(alpha: 0.7)),
+                    prefixIcon:
+                        Icon(Icons.euro, color: theme.colorScheme.primary),
+                    labelStyle: TextStyle(
+                        color:
+                            theme.colorScheme.onSurface.withValues(alpha: 0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -391,8 +419,11 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                   controller: descController,
                   decoration: InputDecoration(
                     labelText: AppStrings.get('description'),
-                    prefixIcon: Icon(Icons.description_outlined, color: theme.colorScheme.primary),
-                    labelStyle: TextStyle(color: theme.colorScheme.onSurface.withValues(alpha: 0.7)),
+                    prefixIcon: Icon(Icons.description_outlined,
+                        color: theme.colorScheme.primary),
+                    labelStyle: TextStyle(
+                        color:
+                            theme.colorScheme.onSurface.withValues(alpha: 0.7)),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -448,27 +479,29 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     final categories = await ref.read(categoriesProvider.future);
     if (!mounted) return;
     final theme = Theme.of(context);
-    
-    final hasMatchingCategories = categories.any((cat) => 
-      (cat['category_type'] as String? ?? 'expense') == type
-    );
-    
+
+    final hasMatchingCategories = categories
+        .any((cat) => (cat['category_type'] as String? ?? 'expense') == type);
+
     if (!hasMatchingCategories) {
       // Show warning but still allow creation
       if (mounted) {
         final proceed = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             backgroundColor: theme.cardColor,
             title: Row(
               children: [
-                const Icon(Icons.warning_amber_rounded, color: AppColors.warning),
+                const Icon(Icons.warning_amber_rounded,
+                    color: AppColors.warning),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     'Nessuna categoria ${type == "income" ? "entrata" : "uscita"}',
-                    style: TextStyle(fontSize: 18, color: theme.colorScheme.onSurface),
+                    style: TextStyle(
+                        fontSize: 18, color: theme.colorScheme.onSurface),
                   ),
                 ),
               ],
@@ -501,7 +534,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
             ],
           ),
         );
-        
+
         if (proceed == null) {
           // L'utente vuole prima creare la categoria.
           if (mounted) context.push('/categories');
@@ -512,7 +545,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
         }
       }
     }
-    
+
     try {
       final apiClient = ref.read(apiClientProvider);
       await apiClient.createTransaction(
@@ -534,7 +567,8 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
             ),
             backgroundColor: AppColors.success,
             behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             margin: const EdgeInsets.all(16),
           ),
         );
@@ -550,7 +584,6 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       }
     }
   }
-
 }
 
 Color _hexToColor(String hex) {
@@ -593,7 +626,8 @@ class _TransactionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isIncome = transaction.transactionType == 'income';
-    final needsReview = transaction.needsReview || transaction.categoryId == null;
+    final needsReview =
+        transaction.needsReview || transaction.categoryId == null;
     final theme = Theme.of(context);
 
     return Dismissible(
@@ -606,23 +640,27 @@ class _TransactionCard extends StatelessWidget {
           color: theme.colorScheme.error,
           borderRadius: BorderRadius.circular(16),
         ),
-        child: Icon(Icons.delete_outline, color: theme.colorScheme.onError, size: 28),
+        child: Icon(Icons.delete_outline,
+            color: theme.colorScheme.onError, size: 28),
       ),
       confirmDismiss: (direction) async {
         final confirmed = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             backgroundColor: theme.cardColor,
             title: Row(
               children: [
                 Icon(Icons.delete_outline, color: theme.colorScheme.error),
                 const SizedBox(width: 12),
-                Expanded(child: Text(AppStrings.get('deleteTransactionTitle'), style: TextStyle(color: theme.colorScheme.onSurface))),
+                Expanded(
+                    child: Text(AppStrings.get('deleteTransactionTitle'),
+                        style: TextStyle(color: theme.colorScheme.onSurface))),
               ],
             ),
-            content: Text(AppStrings.get('deleteTransactionConfirm'), 
-                          style: TextStyle(color: theme.colorScheme.onSurface)),
+            content: Text(AppStrings.get('deleteTransactionConfirm'),
+                style: TextStyle(color: theme.colorScheme.onSurface)),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
@@ -643,12 +681,12 @@ class _TransactionCard extends StatelessWidget {
         if (confirmed == true) {
           // Perform delete operation while item is still there
           // If successful, return true to animate away
-          return await onDelete(); 
+          return await onDelete();
         }
         return false;
       },
       onDismissed: (_) {
-         // Logic is handled in confirmDismiss, but we need this callback for Dismissible
+        // Logic is handled in confirmDismiss, but we need this callback for Dismissible
       },
       child: Container(
         margin: const EdgeInsets.only(bottom: 12),
@@ -656,7 +694,8 @@ class _TransactionCard extends StatelessWidget {
           color: theme.cardColor,
           borderRadius: BorderRadius.circular(16),
           border: needsReview
-              ? Border.all(color: AppColors.warning.withValues(alpha: 0.5), width: 2)
+              ? Border.all(
+                  color: AppColors.warning.withValues(alpha: 0.5), width: 2)
               : null,
           boxShadow: [
             BoxShadow(
@@ -667,12 +706,14 @@ class _TransactionCard extends StatelessWidget {
           ],
         ),
         child: ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           leading: Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: transaction.categoryColor != null
-                  ? _hexToColor(transaction.categoryColor!).withValues(alpha: 0.1)
+                  ? _hexToColor(transaction.categoryColor!)
+                      .withValues(alpha: 0.1)
                   : (isIncome
                       ? AppColors.success.withValues(alpha: 0.1)
                       : theme.colorScheme.error.withValues(alpha: 0.1)),
@@ -702,12 +743,14 @@ class _TransactionCard extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 DateFormat('dd/MM/yyyy').format(transaction.transactionDate),
-                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                style: const TextStyle(
+                    fontSize: 12, color: AppColors.textSecondary),
               ),
               if (needsReview)
                 Container(
                   margin: const EdgeInsets.only(top: 6),
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
                     color: AppColors.warning.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(6),
@@ -715,7 +758,8 @@ class _TransactionCard extends StatelessWidget {
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.warning_amber_rounded, size: 14, color: AppColors.warning),
+                      Icon(Icons.warning_amber_rounded,
+                          size: 14, color: AppColors.warning),
                       SizedBox(width: 4),
                       Text(
                         'Da categorizzare',
@@ -731,7 +775,8 @@ class _TransactionCard extends StatelessWidget {
               else if (transaction.categoryName != null)
                 Container(
                   margin: const EdgeInsets.only(top: 6),
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
                     color: theme.colorScheme.primary.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(6),
@@ -761,7 +806,8 @@ class _TransactionCard extends StatelessWidget {
               if (needsReview) ...[
                 const SizedBox(width: 8),
                 IconButton(
-                  icon: const Icon(Icons.edit_outlined, size: 20, color: AppColors.warning),
+                  icon: const Icon(Icons.edit_outlined,
+                      size: 20, color: AppColors.warning),
                   onPressed: onEdit,
                   style: IconButton.styleFrom(
                     backgroundColor: AppColors.warning.withValues(alpha: 0.1),

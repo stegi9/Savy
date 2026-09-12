@@ -12,7 +12,6 @@ class LoginScreen extends ConsumerStatefulWidget {
   ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
-
 class _LoginScreenState extends ConsumerState<LoginScreen>
     with SingleTickerProviderStateMixin {
   final _emailController = TextEditingController();
@@ -37,7 +36,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     _slideAnimation = Tween<Offset>(
       begin: const Offset(0, 0.3),
       end: Offset.zero,
-    ).animate(CurvedAnimation(parent: _animController, curve: Curves.easeOutCubic));
+    ).animate(
+        CurvedAnimation(parent: _animController, curve: Curves.easeOutCubic));
     _animController.forward();
   }
 
@@ -64,13 +64,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         _emailController.text,
         _passwordController.text,
       );
-      
+
       final token = response['access_token'] as String;
       final userId = response['user_id'] as String? ?? '';
-      
+
       // Update auth state (this also saves to secure storage)
       await ref.read(authStateProvider.notifier).login(token, userId);
-
 
       // Invalidate providers to force refresh with new token
       ref.invalidate(dashboardDataProvider);
@@ -112,7 +111,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
       final token = response['access_token'] as String;
       final userId = response['user_id'] as String? ?? '';
-      
+
       // Update auth state (this also saves to secure storage)
       await ref.read(authStateProvider.notifier).login(token, userId);
 
@@ -287,7 +286,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       ),
       obscureText: isPassword,
       keyboardType: keyboardType,
-      style: const TextStyle(color: Colors.black87), // Force black text on white card
+      style: const TextStyle(
+          color: Colors.black87), // Force black text on white card
     );
   }
 
@@ -296,9 +296,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       width: double.infinity,
       height: 56,
       child: ElevatedButton(
-        onPressed: _isLoading
-            ? null
-            : (_isRegisterMode ? _register : _login),
+        onPressed: _isLoading ? null : (_isRegisterMode ? _register : _login),
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.primary,
           foregroundColor: Colors.white,

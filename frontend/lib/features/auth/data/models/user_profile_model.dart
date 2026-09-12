@@ -35,6 +35,3 @@ class UserProfileModel {
     return 0.0;
   }
 }
-
-
-

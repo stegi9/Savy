@@ -46,7 +46,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final authenticated = await bioAuth.authenticate(
       reason: 'Abilita autenticazione biometrica per Savy',
     );
-    
+
     if (authenticated) {
       // TODO: Save preference
       if (mounted) {
@@ -136,7 +136,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         return ListTile(
                           contentPadding: EdgeInsets.zero,
                           title: Text(
-                            configured ? 'Chiave configurata' : 'Aggiungi la tua chiave',
+                            configured
+                                ? 'Chiave configurata'
+                                : 'Aggiungi la tua chiave',
                             style: TextStyle(
                               fontWeight: FontWeight.w600,
                               color: colorScheme.onSurface,
@@ -147,7 +149,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 ? 'Il coach e la categorizzazione automatica sono attivi.'
                                 : 'Senza chiave Savy funziona lo stesso, con le regole sui nomi dei negozi.',
                             style: TextStyle(
-                              color: colorScheme.onSurface.withValues(alpha: 0.7),
+                              color:
+                                  colorScheme.onSurface.withValues(alpha: 0.7),
                             ),
                           ),
                           leading: Container(
@@ -160,13 +163,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: Icon(
-                              configured ? Icons.check_circle_outline : Icons.key_outlined,
+                              configured
+                                  ? Icons.check_circle_outline
+                                  : Icons.key_outlined,
                               color: configured
                                   ? AppColors.successText
                                   : colorScheme.primary,
                             ),
                           ),
-                          trailing: Icon(Icons.chevron_right, color: colorScheme.onSurface),
+                          trailing: Icon(Icons.chevron_right,
+                              color: colorScheme.onSurface),
                           onTap: () => context.push('/settings/ai'),
                         );
                       },
@@ -195,7 +201,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       title: AppStrings.get('budgetAlertTitle'),
                       subtitle: AppStrings.get('budgetAlertSubtitle'),
                       value: _budgetNotifications,
-                      onChanged: (value) => setState(() => _budgetNotifications = value),
+                      onChanged: (value) =>
+                          setState(() => _budgetNotifications = value),
                     ),
                     _SettingsSwitch(
                       title: AppStrings.get('aiTipsTitle'),
@@ -207,7 +214,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       title: AppStrings.get('optAlertTitle'),
                       subtitle: AppStrings.get('optAlertSubtitle'),
                       value: _optimizationAlerts,
-                      onChanged: (value) => setState(() => _optimizationAlerts = value),
+                      onChanged: (value) =>
+                          setState(() => _optimizationAlerts = value),
                     ),
                   ],
                 ),
@@ -226,7 +234,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       padding: const EdgeInsets.only(top: 8.0, left: 4),
                       child: Row(
                         children: [
-                          Icon(Icons.info_outline, size: 16, color: theme.colorScheme.primary),
+                          Icon(Icons.info_outline,
+                              size: 16, color: theme.colorScheme.primary),
                           const SizedBox(width: 8),
                           Text(
                             AppStrings.get('settingsApplyImmediately'),
@@ -252,12 +261,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         final isAvailable = snapshot.data ?? false;
                         return _SettingsSwitch(
                           title: 'Autenticazione Biometrica',
-                          subtitle: isAvailable 
+                          subtitle: isAvailable
                               ? 'Usa Face ID / Fingerprint per accedere'
                               : 'Non disponibile su questo dispositivo',
                           value: false, // TODO: Load from preferences
                           onChanged: (value) {
-                            if (!isAvailable) return; // Early return if not available
+                            if (!isAvailable) {
+                              return; // Early return if not available
+                            }
                             if (value) {
                               _enableBiometric();
                             } else {
@@ -278,7 +289,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       title: AppStrings.get('languageTitle'),
                       subtitle: AppStrings.get('languageSubtitle'),
                       value: !prefsNotifier.isItalian,
-                      onChanged: (value) => prefsNotifier.setLocale(value ? 'en' : 'it'),
+                      onChanged: (value) =>
+                          prefsNotifier.setLocale(value ? 'en' : 'it'),
                     ),
                   ],
                 ),
@@ -326,7 +338,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
             backgroundColor: AppColors.success,
             behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             margin: const EdgeInsets.all(16),
           ),
         );
@@ -360,7 +373,7 @@ class _SettingsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    
+
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -423,16 +436,18 @@ class _SettingsTextField extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    
+
     return TextField(
       controller: controller,
       style: TextStyle(color: theme.colorScheme.onSurface),
       decoration: InputDecoration(
         labelText: label,
-        labelStyle: TextStyle(color: theme.colorScheme.onSurface.withValues(alpha: 0.7)),
+        labelStyle: TextStyle(
+            color: theme.colorScheme.onSurface.withValues(alpha: 0.7)),
         prefixIcon: Icon(icon, color: theme.colorScheme.primary),
         filled: true,
-        fillColor: isDark ? theme.scaffoldBackgroundColor : AppColors.background,
+        fillColor:
+            isDark ? theme.scaffoldBackgroundColor : AppColors.background,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide.none,
@@ -520,7 +535,7 @@ class _SaveButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    
+
     return Container(
       width: double.infinity,
       height: 56,

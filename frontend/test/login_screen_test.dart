@@ -17,13 +17,15 @@ class MockApiClient extends ApiClient {
   }
 
   @override
-  Future<Map<String, dynamic>> register(String? email, String? password, String? name) async {
+  Future<Map<String, dynamic>> register(
+      String? email, String? password, String? name) async {
     return {'access_token': 'fake_token'};
   }
 }
 
 void main() {
-  testWidgets('LoginScreen displays initial state', skip: true, (WidgetTester tester) async {
+  testWidgets('LoginScreen displays initial state', skip: true,
+      (WidgetTester tester) async {
     // Act
     await tester.pumpWidget(
       const ProviderScope(
@@ -41,7 +43,8 @@ void main() {
     expect(find.text('Accedi'), findsOneWidget); // Mode defaults to Login
   });
 
-  testWidgets('LoginScreen shows error if fields are empty', skip: true, (WidgetTester tester) async {
+  testWidgets('LoginScreen shows error if fields are empty', skip: true,
+      (WidgetTester tester) async {
     // Act
     await tester.pumpWidget(
       const ProviderScope(
@@ -54,14 +57,15 @@ void main() {
 
     final loginButton = find.text('Accedi');
     await tester.tap(loginButton);
-    await tester.pump(); 
-    await tester.pump(const Duration(seconds: 1)); 
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
 
     // Assert
     expect(find.text('Compila tutti i campi'), findsOneWidget);
   });
 
-  testWidgets('LoginScreen handles login error', skip: true, (WidgetTester tester) async {
+  testWidgets('LoginScreen handles login error', skip: true,
+      (WidgetTester tester) async {
     // Act
     await tester.pumpWidget(
       const ProviderScope(
@@ -73,7 +77,8 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('LoginScreen switches to Register mode', skip: true, (WidgetTester tester) async {
+  testWidgets('LoginScreen switches to Register mode', skip: true,
+      (WidgetTester tester) async {
     // Act
     await tester.pumpWidget(
       const ProviderScope(
@@ -90,11 +95,12 @@ void main() {
 
     // Assert
     expect(find.text('Crea il tuo account'), findsOneWidget);
-    expect(find.text('Nome completo'), findsOneWidget); 
+    expect(find.text('Nome completo'), findsOneWidget);
     expect(find.text('Registrati'), findsOneWidget);
   });
-  
-  testWidgets('LoginScreen handles valid login', skip: true, (WidgetTester tester) async {
+
+  testWidgets('LoginScreen handles valid login', skip: true,
+      (WidgetTester tester) async {
     // Act
     await tester.pumpWidget(
       const ProviderScope(
@@ -106,7 +112,8 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('LoginScreen switches back to Login mode', skip: true, (WidgetTester tester) async {
+  testWidgets('LoginScreen switches back to Login mode', skip: true,
+      (WidgetTester tester) async {
     // Act
     await tester.pumpWidget(
       const ProviderScope(

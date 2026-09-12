@@ -26,9 +26,13 @@ class SpendingReportScreen extends ConsumerWidget {
         child: reportAsync.when(
           data: (reportData) {
             final report = reportData['data'] ?? {};
-            final categories = (report['categories'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-            final totalSpent = (report['total_spent'] as num?)?.toDouble() ?? 0.0;
-            final totalIncome = (report['total_income'] as num?)?.toDouble() ?? 0.0;
+            final categories =
+                (report['categories'] as List?)?.cast<Map<String, dynamic>>() ??
+                    [];
+            final totalSpent =
+                (report['total_spent'] as num?)?.toDouble() ?? 0.0;
+            final totalIncome =
+                (report['total_income'] as num?)?.toDouble() ?? 0.0;
             final budget = (report['total_budget'] as num?)?.toDouble() ?? 0.0;
             final netBalance = totalIncome - totalSpent;
 
@@ -53,7 +57,8 @@ class SpendingReportScreen extends ConsumerWidget {
                   const SizedBox(height: 24),
                   const _SectionHeader(title: 'Dettaglio per Categoria'),
                   const SizedBox(height: 12),
-                  _CategoryBreakdown(categories: categories, totalSpent: totalSpent),
+                  _CategoryBreakdown(
+                      categories: categories, totalSpent: totalSpent),
                 ] else
                   _EmptyState(),
               ],
@@ -64,7 +69,8 @@ class SpendingReportScreen extends ConsumerWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(Icons.error_outline, size: 64, color: AppColors.error),
+                const Icon(Icons.error_outline,
+                    size: 64, color: AppColors.error),
                 const SizedBox(height: 16),
                 Text('Errore: $e'),
                 const SizedBox(height: 16),
@@ -102,13 +108,15 @@ class _BalanceSummaryCard extends StatelessWidget {
           end: Alignment.bottomRight,
           colors: [
             netBalance >= 0 ? AppColors.success : AppColors.error,
-            (netBalance >= 0 ? AppColors.success : AppColors.error).withValues(alpha: 0.7),
+            (netBalance >= 0 ? AppColors.success : AppColors.error)
+                .withValues(alpha: 0.7),
           ],
         ),
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: (netBalance >= 0 ? AppColors.success : AppColors.error).withValues(alpha: 0.3),
+            color: (netBalance >= 0 ? AppColors.success : AppColors.error)
+                .withValues(alpha: 0.3),
             blurRadius: 20,
             offset: const Offset(0, 10),
           ),
@@ -227,7 +235,8 @@ class _BudgetCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final percentage = budget > 0 ? (totalSpent / budget * 100).clamp(0, 100) : 0.0;
+    final percentage =
+        budget > 0 ? (totalSpent / budget * 100).clamp(0, 100) : 0.0;
     final isOverBudget = totalSpent > budget;
 
     return Container(
@@ -257,7 +266,8 @@ class _BudgetCard extends StatelessWidget {
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
                   color: isOverBudget
                       ? AppColors.error.withValues(alpha: 0.1)
@@ -293,11 +303,13 @@ class _BudgetCard extends StatelessWidget {
             children: [
               Text(
                 'Speso: €${totalSpent.toStringAsFixed(2)}',
-                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                style: const TextStyle(
+                    fontSize: 12, color: AppColors.textSecondary),
               ),
               Text(
                 'Budget: €${budget.toStringAsFixed(2)}',
-                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                style: const TextStyle(
+                    fontSize: 12, color: AppColors.textSecondary),
               ),
             ],
           ),
@@ -346,7 +358,8 @@ class _PieChartWidget extends StatelessWidget {
               PieChartData(
                 sections: categories.map((cat) {
                   final spent = (cat['total_spent'] as num?)?.toDouble() ?? 0.0;
-                  final percentage = (cat['percentage_of_total'] as num?)?.toDouble() ?? 0.0;
+                  final percentage =
+                      (cat['percentage_of_total'] as num?)?.toDouble() ?? 0.0;
                   final colorHex = cat['color'] as String? ?? '#3B82F6';
                   final color = _hexToColor(colorHex);
 
@@ -493,7 +506,8 @@ class _EmptyState extends StatelessWidget {
       child: const Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.pie_chart_outline, size: 80, color: AppColors.textSecondary),
+          Icon(Icons.pie_chart_outline,
+              size: 80, color: AppColors.textSecondary),
           SizedBox(height: 24),
           Text(
             'Nessuna spesa registrata',

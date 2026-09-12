@@ -34,6 +34,7 @@ class AppTheme {
       height: height,
     );
   }
+
   // ============================================================================
   // LIGHT THEME - Main theme with SF Pro Text (iOS-like)
   // ============================================================================
@@ -41,7 +42,7 @@ class AppTheme {
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.light,
-      
+
       // ========================================================================
       // COLOR SCHEME
       // ========================================================================
@@ -59,14 +60,14 @@ class AppTheme {
         onSurfaceVariant: AppColors.textSecondary,
         outline: AppColors.textTertiary,
       ),
-      
+
       scaffoldBackgroundColor: AppColors.background,
-      
+
       // ========================================================================
       // TYPOGRAPHY - SF Pro inspired (using Inter + System fonts)
       // ========================================================================
       textTheme: _buildTextTheme(Brightness.light),
-      
+
       // ========================================================================
       // APP BAR - iOS style, clean, minimal
       // ========================================================================
@@ -90,7 +91,7 @@ class AppTheme {
           color: AppColors.textPrimary,
         ),
       ),
-      
+
       // ========================================================================
       // CARD - Elevated with subtle shadow
       // ========================================================================
@@ -103,7 +104,7 @@ class AppTheme {
         shadowColor: AppColors.shadowLight,
         margin: const EdgeInsets.all(0),
       ),
-      
+
       // ========================================================================
       // BUTTONS - Modern, rounded, with haptic feedback feel
       // ========================================================================
@@ -124,7 +125,7 @@ class AppTheme {
           ),
         ),
       ),
-      
+
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: AppColors.primary,
@@ -141,7 +142,7 @@ class AppTheme {
           ),
         ),
       ),
-      
+
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: AppColors.primary,
@@ -157,7 +158,7 @@ class AppTheme {
           ),
         ),
       ),
-      
+
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: AppColors.primary,
@@ -169,7 +170,7 @@ class AppTheme {
           ),
         ),
       ),
-      
+
       // ========================================================================
       // FLOATING ACTION BUTTON - iOS style pill button
       // ========================================================================
@@ -181,7 +182,7 @@ class AppTheme {
           borderRadius: BorderRadius.all(Radius.circular(16)),
         ),
       ),
-      
+
       // ========================================================================
       // INPUT FIELDS - Clean, minimal, iOS-inspired
       // ========================================================================
@@ -208,14 +209,15 @@ class AppTheme {
           borderRadius: BorderRadius.circular(12),
           borderSide: const BorderSide(color: AppColors.error, width: 2),
         ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
         hintStyle: _font(
           color: AppColors.textTertiary,
           fontSize: 16,
           fontWeight: FontWeight.w400,
         ),
       ),
-      
+
       // ========================================================================
       // BOTTOM NAV BAR - iOS style with blur
       // ========================================================================
@@ -234,7 +236,7 @@ class AppTheme {
           fontWeight: FontWeight.w500,
         ),
       ),
-      
+
       // ========================================================================
       // DIVIDER - Subtle, minimal
       // ========================================================================
@@ -243,7 +245,7 @@ class AppTheme {
         thickness: 0.5,
         space: 1,
       ),
-      
+
       // ========================================================================
       // CHIP - Modern, rounded
       // ========================================================================
@@ -260,7 +262,7 @@ class AppTheme {
         ),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       ),
-      
+
       // ========================================================================
       // PROGRESS INDICATORS
       // ========================================================================
@@ -271,7 +273,7 @@ class AppTheme {
       ),
     );
   }
-  
+
   // ============================================================================
   // DARK THEME - OLED Black with iOS aesthetics
   // ============================================================================
@@ -279,7 +281,6 @@ class AppTheme {
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
-      
       colorScheme: const ColorScheme.dark(
         primary: AppColors.primary,
         primaryContainer: AppColors.primaryLight,
@@ -292,10 +293,8 @@ class AppTheme {
         onSurface: AppColors.textPrimaryDark,
         onSurfaceVariant: AppColors.textSecondaryDark,
       ),
-      
       scaffoldBackgroundColor: AppColors.backgroundDark,
       textTheme: _buildTextTheme(Brightness.dark),
-      
       appBarTheme: AppBarTheme(
         elevation: 0,
         scrolledUnderElevation: 0,
@@ -310,7 +309,6 @@ class AppTheme {
           letterSpacing: -0.5,
         ),
       ),
-      
       cardTheme: CardThemeData(
         elevation: 0,
         shape: RoundedRectangleBorder(
@@ -318,7 +316,6 @@ class AppTheme {
         ),
         color: AppColors.surfaceDark,
       ),
-      
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.primary,
@@ -330,7 +327,6 @@ class AppTheme {
           ),
         ),
       ),
-      
       bottomNavigationBarTheme: const BottomNavigationBarThemeData(
         backgroundColor: AppColors.surfaceVariantDark,
         selectedItemColor: AppColors.primary,
@@ -339,18 +335,18 @@ class AppTheme {
       ),
     );
   }
-  
+
   // ============================================================================
   // TEXT THEME BUILDER - SF Pro inspired with Inter font
   // ============================================================================
   static TextTheme _buildTextTheme(Brightness brightness) {
-    final baseColor = brightness == Brightness.light 
-        ? AppColors.textPrimary 
+    final baseColor = brightness == Brightness.light
+        ? AppColors.textPrimary
         : AppColors.textPrimaryDark;
     final secondaryColor = brightness == Brightness.light
         ? AppColors.textSecondary
         : AppColors.textSecondaryDark;
-    
+
     return TextTheme(
       // Display styles - Large hero text
       displayLarge: _font(
@@ -374,7 +370,7 @@ class AppTheme {
         letterSpacing: -0.5,
         height: 1.2,
       ),
-      
+
       // Headline styles - Section headers
       headlineLarge: _font(
         fontSize: 32,
@@ -397,7 +393,7 @@ class AppTheme {
         letterSpacing: -0.2,
         height: 1.35,
       ),
-      
+
       // Title styles - Card headers
       titleLarge: _font(
         fontSize: 22,
@@ -420,7 +416,7 @@ class AppTheme {
         letterSpacing: -0.1,
         height: 1.45,
       ),
-      
+
       // Body styles - Main content
       bodyLarge: _font(
         fontSize: 17,
@@ -443,7 +439,7 @@ class AppTheme {
         letterSpacing: -0.1,
         height: 1.5,
       ),
-      
+
       // Label styles - Buttons, tabs
       labelLarge: _font(
         fontSize: 17,
@@ -465,36 +461,34 @@ class AppTheme {
       ),
     );
   }
-  
+
   // ============================================================================
   // CUSTOM SHADOWS - iOS-like elevation
   // ============================================================================
   static List<BoxShadow> get cardShadow => [
-    const BoxShadow(
-      color: AppColors.shadowLight,
-      offset: Offset(0, 2),
-      blurRadius: 8,
-      spreadRadius: 0,
-    ),
-  ];
-  
+        const BoxShadow(
+          color: AppColors.shadowLight,
+          offset: Offset(0, 2),
+          blurRadius: 8,
+          spreadRadius: 0,
+        ),
+      ];
+
   static List<BoxShadow> get elevatedShadow => [
-    const BoxShadow(
-      color: AppColors.shadowMedium,
-      offset: Offset(0, 4),
-      blurRadius: 16,
-      spreadRadius: 0,
-    ),
-  ];
-  
+        const BoxShadow(
+          color: AppColors.shadowMedium,
+          offset: Offset(0, 4),
+          blurRadius: 16,
+          spreadRadius: 0,
+        ),
+      ];
+
   static List<BoxShadow> get floatingShadow => [
-    const BoxShadow(
-      color: AppColors.shadowHeavy,
-      offset: Offset(0, 8),
-      blurRadius: 24,
-      spreadRadius: 0,
-    ),
-  ];
+        const BoxShadow(
+          color: AppColors.shadowHeavy,
+          offset: Offset(0, 8),
+          blurRadius: 24,
+          spreadRadius: 0,
+        ),
+      ];
 }
-
-

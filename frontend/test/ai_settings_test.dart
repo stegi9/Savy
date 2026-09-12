@@ -86,7 +86,8 @@ void main() {
     });
 
     test('i campi vuoti non diventano intestazioni vuote', () {
-      const settings = AiSettings(provider: 'gemini', apiKey: _fakeKey, model: '');
+      const settings =
+          AiSettings(provider: 'gemini', apiKey: _fakeKey, model: '');
       final headers = AiSettingsService.headers(settings);
       expect(headers.containsKey('X-AI-Model'), isFalse);
     });

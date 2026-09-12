@@ -21,7 +21,8 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final analyticsAsync = ref.watch(deepDiveAnalyticsProvider(_selectedPeriod));
+    final analyticsAsync =
+        ref.watch(deepDiveAnalyticsProvider(_selectedPeriod));
     final theme = Theme.of(context);
 
     return Scaffold(
@@ -49,13 +50,17 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.error_outline, size: 64, color: theme.colorScheme.error),
+              Icon(Icons.error_outline,
+                  size: 64, color: theme.colorScheme.error),
               const SizedBox(height: 16),
-              Text('${AppStrings.get('error')}: $e', style: TextStyle(color: theme.colorScheme.error)),
+              Text('${AppStrings.get('error')}: $e',
+                  style: TextStyle(color: theme.colorScheme.error)),
               const SizedBox(height: 16),
               ElevatedButton(
-                onPressed: () => ref.invalidate(deepDiveAnalyticsProvider(_selectedPeriod)),
-                child: const Text('Riprova'), // 'Retry' key could be added, or use generic
+                onPressed: () =>
+                    ref.invalidate(deepDiveAnalyticsProvider(_selectedPeriod)),
+                child: const Text(
+                    'Riprova'), // 'Retry' key could be added, or use generic
               ),
             ],
           ),
@@ -71,22 +76,22 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
         children: [
           // Period Selector
           _buildPeriodSelector(theme),
-          
+
           // Summary Cards
           Padding(
             padding: const EdgeInsets.all(16),
             child: _buildSummaryCards(data, theme),
           ),
-          
+
           // AI Insights (horizontal scrollable)
           _buildAIInsightsSection(data, theme),
-          
+
           // Visualization Tabs
           _buildVisualizationTabs(theme),
-          
+
           // Main Chart Area
           _buildChartArea(data, theme),
-          
+
           const SizedBox(height: 24),
         ],
       ),
@@ -102,11 +107,15 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
         children: [
           Row(
             children: [
-              Icon(Icons.calendar_today, size: 18, color: theme.colorScheme.primary),
+              Icon(Icons.calendar_today,
+                  size: 18, color: theme.colorScheme.primary),
               const SizedBox(width: 8),
               Text(
                 AppStrings.get('selectPeriod'),
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: theme.colorScheme.onSurface),
+                style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: theme.colorScheme.onSurface),
               ),
             ],
           ),
@@ -146,7 +155,8 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
                 }
                 return theme.colorScheme.onSurface;
               }),
-              side: WidgetStateProperty.all(BorderSide(color: theme.colorScheme.outline)),
+              side: WidgetStateProperty.all(
+                  BorderSide(color: theme.colorScheme.outline)),
             ),
           ),
         ],
@@ -189,19 +199,25 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
             Expanded(
               child: _SummaryCard(
                 title: AppStrings.get('netBalance'),
-                value: '${netBalance >= 0 ? '+' : ''}€${netBalance.toStringAsFixed(2)}',
+                value:
+                    '${netBalance >= 0 ? '+' : ''}€${netBalance.toStringAsFixed(2)}',
                 icon: netBalance >= 0 ? Icons.trending_up : Icons.trending_down,
-                color: netBalance >= 0 ? AppColors.success : theme.colorScheme.error,
+                color: netBalance >= 0
+                    ? AppColors.success
+                    : theme.colorScheme.error,
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: _SummaryCard(
                 title: AppStrings.get('spendingVelocity'),
-                value: '${velocity >= 0 ? '+' : ''}${velocity.toStringAsFixed(1)}%',
+                value:
+                    '${velocity >= 0 ? '+' : ''}${velocity.toStringAsFixed(1)}%',
                 icon: Icons.speed,
                 color: velocity >= 0 ? AppColors.warning : AppColors.success,
-                subtitle: velocity >= 0 ? AppStrings.get('velocityFaster') : AppStrings.get('velocitySlower'),
+                subtitle: velocity >= 0
+                    ? AppStrings.get('velocityFaster')
+                    : AppStrings.get('velocitySlower'),
               ),
             ),
           ],
@@ -211,8 +227,9 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
   }
 
   Widget _buildAIInsightsSection(Map<String, dynamic> data, ThemeData theme) {
-    final insights = (data['ai_insights'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-    
+    final insights =
+        (data['ai_insights'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+
     if (insights.isEmpty) return const SizedBox();
 
     return Column(
@@ -222,7 +239,8 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
           child: Row(
             children: [
-              Icon(Icons.auto_awesome, size: 20, color: theme.colorScheme.primary),
+              Icon(Icons.auto_awesome,
+                  size: 20, color: theme.colorScheme.primary),
               const SizedBox(width: 8),
               Text(
                 AppStrings.get('aiInsights'),
@@ -272,17 +290,20 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
           segments: [
             ButtonSegment(
               value: 0,
-              label: FittedBox(child: Text(AppStrings.get('distribution'), maxLines: 1)),
+              label: FittedBox(
+                  child: Text(AppStrings.get('distribution'), maxLines: 1)),
               icon: const Icon(Icons.pie_chart, size: 18),
             ),
             ButtonSegment(
               value: 1,
-              label: FittedBox(child: Text(AppStrings.get('trend'), maxLines: 1)),
+              label:
+                  FittedBox(child: Text(AppStrings.get('trend'), maxLines: 1)),
               icon: const Icon(Icons.show_chart, size: 18),
             ),
             ButtonSegment(
               value: 2,
-              label: FittedBox(child: Text(AppStrings.get('comparison'), maxLines: 1)),
+              label: FittedBox(
+                  child: Text(AppStrings.get('comparison'), maxLines: 1)),
               icon: const Icon(Icons.bar_chart, size: 18),
             ),
           ],
@@ -303,7 +324,8 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
               }
               return theme.colorScheme.onSurface;
             }),
-             side: WidgetStateProperty.all(BorderSide(color: theme.colorScheme.outline)),
+            side: WidgetStateProperty.all(
+                BorderSide(color: theme.colorScheme.outline)),
           ),
         ),
       ),
@@ -331,8 +353,10 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
   }
 
   Widget _buildTreemapChart(Map<String, dynamic> data, ThemeData theme) {
-    final categories = (data['categories_comparison'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-    
+    final categories = (data['categories_comparison'] as List?)
+            ?.cast<Map<String, dynamic>>() ??
+        [];
+
     if (categories.isEmpty) {
       return _buildEmptyState(AppStrings.get('noData'), theme);
     }
@@ -357,14 +381,16 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
           const SizedBox(height: 8),
           Text(
             AppStrings.get('tapForDetails'),
-            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            style:
+                const TextStyle(fontSize: 12, color: AppColors.textSecondary),
           ),
           const SizedBox(height: 24),
           _ImprovedTreemapWidget(
             categories: categories,
             onCategoryTap: (categoryId) {
               setState(() {
-                _selectedCategoryId = _selectedCategoryId == categoryId ? null : categoryId;
+                _selectedCategoryId =
+                    _selectedCategoryId == categoryId ? null : categoryId;
               });
             },
             selectedCategoryId: _selectedCategoryId,
@@ -375,11 +401,16 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
   }
 
   Widget _buildCumulativeLineChart(Map<String, dynamic> data, ThemeData theme) {
-    final currentCumulative = (data['current_cumulative'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-    final previousCumulative = (data['previous_cumulative'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-    final projected = (data['projected_end_of_month'] as num?)?.toDouble() ?? 0.0;
+    final currentCumulative =
+        (data['current_cumulative'] as List?)?.cast<Map<String, dynamic>>() ??
+            [];
+    final previousCumulative =
+        (data['previous_cumulative'] as List?)?.cast<Map<String, dynamic>>() ??
+            [];
+    final projected =
+        (data['projected_end_of_month'] as num?)?.toDouble() ?? 0.0;
     final totalSpent = (data['total_spent'] as num?)?.toDouble() ?? 0.0;
-    
+
     if (currentCumulative.isEmpty) {
       return _buildEmptyState(AppStrings.get('noData'), theme);
     }
@@ -411,17 +442,20 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
                     const SizedBox(height: 4),
                     Text(
                       AppStrings.get('comparePrevious'),
-                      style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                      style: const TextStyle(
+                          fontSize: 12, color: AppColors.textSecondary),
                     ),
                   ],
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
                   color: AppColors.warning.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: AppColors.warning.withValues(alpha: 0.3)),
+                  border: Border.all(
+                      color: AppColors.warning.withValues(alpha: 0.3)),
                 ),
                 child: Column(
                   children: [
@@ -482,8 +516,10 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
   }
 
   Widget _buildComparisonChart(Map<String, dynamic> data, ThemeData theme) {
-    final categories = (data['categories_comparison'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-    
+    final categories = (data['categories_comparison'] as List?)
+            ?.cast<Map<String, dynamic>>() ??
+        [];
+
     if (categories.isEmpty) {
       return _buildEmptyState(AppStrings.get('noData'), theme);
     }
@@ -508,14 +544,16 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
           const SizedBox(height: 8),
           Text(
             AppStrings.get('comparePrevious'),
-            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            style:
+                const TextStyle(fontSize: 12, color: AppColors.textSecondary),
           ),
           const SizedBox(height: 24),
           _ComparisonBarsWidget(
             categories: categories,
             onCategoryTap: (categoryId) {
               setState(() {
-                _selectedCategoryId = _selectedCategoryId == categoryId ? null : categoryId;
+                _selectedCategoryId =
+                    _selectedCategoryId == categoryId ? null : categoryId;
               });
             },
             selectedCategoryId: _selectedCategoryId,
@@ -536,11 +574,13 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.inbox_outlined, size: 64, color: AppColors.textSecondary.withValues(alpha: 0.5)),
+          Icon(Icons.inbox_outlined,
+              size: 64, color: AppColors.textSecondary.withValues(alpha: 0.5)),
           const SizedBox(height: 16),
           Text(
             message,
-            style: const TextStyle(fontSize: 16, color: AppColors.textSecondary),
+            style:
+                const TextStyle(fontSize: 16, color: AppColors.textSecondary),
           ),
         ],
       ),
@@ -750,8 +790,9 @@ class _ImprovedTreemapWidget extends StatelessWidget {
         final isAnomaly = cat['is_anomaly'] as bool? ?? false;
         final categoryId = cat['category_id'] as String?;
         final isSelected = categoryId == selectedCategoryId;
-        final changePercentage = (cat['change_percentage'] as num?)?.toDouble() ?? 0.0;
-        
+        final changePercentage =
+            (cat['change_percentage'] as num?)?.toDouble() ?? 0.0;
+
         Color color = _hexToColor(colorHex);
         if (isAnomaly) {
           color = changePercentage > 0 ? AppColors.error : AppColors.success;
@@ -759,7 +800,7 @@ class _ImprovedTreemapWidget extends StatelessWidget {
 
         return GestureDetector(
           onTap: () {
-             if (categoryId != null) onCategoryTap(categoryId);
+            if (categoryId != null) onCategoryTap(categoryId);
           },
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 200),
@@ -767,10 +808,21 @@ class _ImprovedTreemapWidget extends StatelessWidget {
             decoration: BoxDecoration(
               color: color,
               borderRadius: BorderRadius.circular(16),
-              border: isSelected ? Border.all(color: Colors.white, width: 3) : null,
+              border:
+                  isSelected ? Border.all(color: Colors.white, width: 3) : null,
               boxShadow: isSelected
-                  ? [BoxShadow(color: color.withValues(alpha: 0.5), blurRadius: 12, offset: const Offset(0, 4))]
-                  : [BoxShadow(color: Colors.black.withValues(alpha: 0.1), blurRadius: 4, offset: const Offset(0, 2))],
+                  ? [
+                      BoxShadow(
+                          color: color.withValues(alpha: 0.5),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4))
+                    ]
+                  : [
+                      BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.1),
+                          blurRadius: 4,
+                          offset: const Offset(0, 2))
+                    ],
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -800,7 +852,9 @@ class _ImprovedTreemapWidget extends StatelessWidget {
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Icon(
-                          changePercentage > 0 ? Icons.trending_up : Icons.trending_down,
+                          changePercentage > 0
+                              ? Icons.trending_up
+                              : Icons.trending_down,
                           color: Colors.white,
                           size: 14,
                         ),
@@ -842,7 +896,7 @@ class _ComparisonBarsWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-     final theme = Theme.of(context);
+    final theme = Theme.of(context);
     // Sort by current amount descending
     final sortedCategories = List<Map<String, dynamic>>.from(categories)
       ..sort((a, b) {
@@ -863,29 +917,31 @@ class _ComparisonBarsWidget extends StatelessWidget {
       itemCount: sortedCategories.length,
       itemBuilder: (context, index) {
         final cat = sortedCategories[index];
-        final currentAmount = (cat['current_amount'] as num?)?.toDouble() ?? 0.0;
-        final previousAmount = (cat['previous_amount'] as num?)?.toDouble() ?? 0.0;
+        final currentAmount =
+            (cat['current_amount'] as num?)?.toDouble() ?? 0.0;
+        final previousAmount =
+            (cat['previous_amount'] as num?)?.toDouble() ?? 0.0;
         final name = cat['category_name'] as String;
         final colorHex = cat['color'] as String? ?? '#3B82F6';
         final categoryId = cat['category_id'] as String?;
         final isSelected = categoryId == selectedCategoryId;
-        
+
         final color = _hexToColor(colorHex);
 
         return GestureDetector(
           onTap: () {
-             if (categoryId != null) onCategoryTap(categoryId);
+            if (categoryId != null) onCategoryTap(categoryId);
           },
           child: Container(
             margin: const EdgeInsets.only(bottom: 16),
             padding: const EdgeInsets.all(12),
-            decoration: isSelected 
-              ? BoxDecoration(
-                  color: color.withValues(alpha: 0.05),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: color.withValues(alpha: 0.3)),
-                )
-              : null,
+            decoration: isSelected
+                ? BoxDecoration(
+                    color: color.withValues(alpha: 0.05),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: color.withValues(alpha: 0.3)),
+                  )
+                : null,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -929,7 +985,8 @@ class _ComparisonBarsWidget extends StatelessWidget {
                         child: Container(
                           height: 12,
                           decoration: BoxDecoration(
-                            color: AppColors.textSecondary.withValues(alpha: 0.3),
+                            color:
+                                AppColors.textSecondary.withValues(alpha: 0.3),
                             borderRadius: BorderRadius.circular(6),
                           ),
                         ),
@@ -945,7 +1002,7 @@ class _ComparisonBarsWidget extends StatelessWidget {
                         ),
                       ),
                     ),
-                     // Previous period marker (if smaller/overlay)
+                    // Previous period marker (if smaller/overlay)
                     if (previousAmount <= currentAmount && previousAmount > 0)
                       FractionallySizedBox(
                         widthFactor: (previousAmount / maxVal).clamp(0.0, 1.0),
@@ -954,7 +1011,8 @@ class _ComparisonBarsWidget extends StatelessWidget {
                           decoration: BoxDecoration(
                             border: Border(
                               right: BorderSide(
-                                color: AppColors.textSecondary.withValues(alpha: 0.5),
+                                color: AppColors.textSecondary
+                                    .withValues(alpha: 0.5),
                                 width: 2,
                               ),
                             ),
@@ -963,7 +1021,7 @@ class _ComparisonBarsWidget extends StatelessWidget {
                       ),
                   ],
                 ),
-                if (isSelected) 
+                if (isSelected)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
                     child: Text(

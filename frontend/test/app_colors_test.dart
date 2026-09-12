@@ -25,9 +25,15 @@ double _toLinear(double v) =>
 /// euclidee al suo interno corrispondono a differenze visive reali.
 List<double> _oklab(Color c) {
   final r = _toLinear(c.r), g = _toLinear(c.g), b = _toLinear(c.b);
-  final l = math.pow(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b, 1 / 3).toDouble();
-  final m = math.pow(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b, 1 / 3).toDouble();
-  final s = math.pow(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b, 1 / 3).toDouble();
+  final l = math
+      .pow(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b, 1 / 3)
+      .toDouble();
+  final m = math
+      .pow(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b, 1 / 3)
+      .toDouble();
+  final s = math
+      .pow(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b, 1 / 3)
+      .toDouble();
   return [
     0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
     1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
@@ -130,8 +136,8 @@ void main() {
 
       for (var i = 0; i < AppColors.categoryColors.length; i++) {
         for (var j = i + 1; j < AppColors.categoryColors.length; j++) {
-          final d = _deltaE(
-              AppColors.categoryColors[i], AppColors.categoryColors[j]);
+          final d =
+              _deltaE(AppColors.categoryColors[i], AppColors.categoryColors[j]);
           if (d < worst) {
             worst = d;
             worstPair = 'slot $i e $j';

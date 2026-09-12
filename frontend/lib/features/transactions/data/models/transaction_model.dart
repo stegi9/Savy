@@ -32,13 +32,17 @@ class TransactionModel {
       id: json['id'] as String,
       userId: json['user_id'] as String,
       amount: _parseDouble(json['amount']),
-      description: json['description'] as String? ?? json['merchant'] as String? ?? 'N/A',
+      description: json['description'] as String? ??
+          json['merchant'] as String? ??
+          'N/A',
       categoryId: json['category_id'] as String?,
-      categoryName: json['category_name'] as String? ?? json['category'] as String?,
+      categoryName:
+          json['category_name'] as String? ?? json['category'] as String?,
       categoryIcon: json['category_icon'] as String?,
       categoryColor: json['category_color'] as String?,
       transactionType: json['transaction_type'] as String? ?? 'expense',
-      transactionDate: DateTime.parse(json['date'] as String? ?? json['transaction_date'] as String),
+      transactionDate: DateTime.parse(
+          json['date'] as String? ?? json['transaction_date'] as String),
       createdAt: DateTime.parse(json['created_at'] as String),
       needsReview: json['needs_review'] as bool? ?? false,
     );
@@ -62,4 +66,3 @@ class TransactionModel {
     };
   }
 }
-

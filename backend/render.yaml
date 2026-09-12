@@ -1,41 +1,66 @@
-# Render.com deployment configuration
-# https://render.com/docs/blueprint-spec
+# Configurazione del deploy su Render.
+#
+# Da usare con "New → Blueprint" puntando a questo repository: Render legge
+# questo file e crea il servizio già configurato.
+#
+# Il database NON è qui: sul piano gratuito Render offre Postgres solo per
+# 30 giorni, dopo i quali viene cancellato. Si usa invece Neon, che ha un
+# piano gratuito senza scadenza, e se ne incolla l'URL in DATABASE_URL.
 
 services:
   - type: web
     name: savy-api
     runtime: docker
+    rootDir: backend
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    region: frankfurt  # EU region for GDPR compliance
-    plan: starter  # $7/month, can upgrade to standard
-    
-    # Environment variables (set in Render dashboard)
+    # Francoforte: è la regione europea, quindi i dati restano nell'Unione
+    # e la latenza dall'Italia è di poche decine di millisecondi.
+    region: frankfurt
+    plan: free
+    branch: main
+
+    # Render considera il servizio vivo solo quando questo percorso risponde.
+    # Deve restare fuori dal rate limit, altrimenti un picco di traffico
+    # farebbe apparire il servizio come guasto.
+    healthCheckPath: /health
+
+    autoDeploy: true
+
     envVars:
       - key: ENVIRONMENT
         value: production
-      - key: MYSQL_HOST
-        sync: false  # Set manually in dashboard
-      - key: MYSQL_PORT
-        value: "3306"
-      - key: MYSQL_USER
-        sync: false
-      - key: MYSQL_PASSWORD
-        sync: false
-      - key: MYSQL_DATABASE
-        sync: false
-      - key: JWT_SECRET
-        generateValue: true  # Auto-generate secure secret
-      - key: GEMINI_API_KEY
-        sync: false
-    
-    # Health check
-    healthCheckPath: /health
-    
-    # Auto-deploy on push
-    autoDeploy: true
-    
-    # Build settings
-    buildCommand: ""
-    startCommand: ""
 
+      # Generata da Render alla creazione e mai più cambiata: se cambiasse,
+      # tutti verrebbero disconnessi a ogni deploy.
+      - key: JWT_SECRET_KEY
+        generateValue: true
+
+      # Da incollare a mano dal pannello di Neon. sync:false significa che
+      # il valore non sta in questo file, che è pubblico nel repository.
+      - key: DATABASE_URL
+        sync: false
+
+      # Il dominio della PWA su Cloudflare Pages. Senza questo valore il
+      # browser blocca le chiamate dall'app al backend.
+      - key: CORS_ORIGINS
+        sync: false
+
+      - key: FRONTEND_URL
+        sync: false
+
+      - key: LOG_LEVEL
+        value: INFO
+
+      # Nessuna chiave AI qui: le porta ciascun utente dalla propria app.
+
+      # Facoltativi. Senza SMTP le email di verifica e recupero password
+      # vengono solo scritte nei log invece che inviate.
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SENTRY_DSN
+        sync: false

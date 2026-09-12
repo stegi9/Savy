@@ -10,19 +10,19 @@ class AppColors {
   static const Color primaryLight = Color(0xFF64B5F6); // Lighter blue
   static const Color primaryDark = Color(0xFF0066CC); // Darker blue
   static const Color primaryAccent = Color(0xFF5E5CE6); // iOS Purple accent
-  
+
   // ============================================================================
   // GRADIENT COLORS - For premium cards & backgrounds
   // ============================================================================
   static const Color gradientStart = Color(0xFF667EEA); // Purple
   static const Color gradientEnd = Color(0xFF764BA2); // Deep Purple
-  
+
   static const Color gradientBlueStart = Color(0xFF0A84FF);
   static const Color gradientBlueEnd = Color(0xFF5E5CE6);
-  
+
   static const Color gradientGreenStart = Color(0xFF34C759);
   static const Color gradientGreenEnd = Color(0xFF30D158);
-  
+
   // ============================================================================
   // BACKGROUNDS - Elegant & Clean
   // ============================================================================
@@ -30,7 +30,7 @@ class AppColors {
   static const Color surface = Color(0xFFFFFFFF); // Pure white
   static const Color surfaceVariant = Color(0xFFF2F2F7); // iOS light surface
   static const Color surfaceElevated = Color(0xFFFEFEFE); // Slightly elevated
-  
+
   // ============================================================================
   // TEXT COLORS - High contrast & readable
   // ============================================================================
@@ -38,10 +38,11 @@ class AppColors {
   // I grigi iOS puri (#8E8E93 / #C7C7CC) scendevano a 2.99:1 e 1.55:1,
   // sotto la soglia WCAG: sono stati scuriti di un gradino.
   static const Color textPrimary = Color(0xFF000000); // True black — 19.3:1
-  static const Color textSecondary = Color(0xFF6E6E73); // iOS gray scuro — 4.7:1
+  static const Color textSecondary =
+      Color(0xFF6E6E73); // iOS gray scuro — 4.7:1
   static const Color textTertiary = Color(0xFF86868B); // iOS gray medio — 3.3:1
   static const Color textInverse = Color(0xFFFFFFFF); // White
-  
+
   // ============================================================================
   // STATUS COLORS - iOS System Colors
   // ============================================================================
@@ -57,7 +58,7 @@ class AppColors {
   static const Color warningText = Color(0xFFA25F00); // 5.0:1 su surface
   static const Color errorText = Color(0xFFC4271B); // 5.8:1 su surface
   static const Color infoText = Color(0xFF0060DF); // 5.6:1 su surface
-  
+
   // ============================================================================
   // ACCENT COLORS - Vibrant & Modern
   // ============================================================================
@@ -66,7 +67,7 @@ class AppColors {
   static const Color accentPurple = Color(0xFF5E5CE6); // iOS Purple
   static const Color accentTeal = Color(0xFF5AC8FA); // iOS Teal
   static const Color accentIndigo = Color(0xFF5856D6); // iOS Indigo
-  
+
   // ============================================================================
   // CATEGORY COLORS - Distinct & Beautiful (iOS Inspired)
   // ============================================================================
@@ -97,14 +98,14 @@ class AppColors {
     Color(0xFFC719C8), // Magenta
     Color(0xFF8D0677), // Prugna
   ];
-  
+
   // ============================================================================
   // GLASSMORPHISM COLORS
   // ============================================================================
   static const Color glassWhite = Color(0xCCFFFFFF); // 80% white
   static const Color glassDark = Color(0x66000000); // 40% black
   static const Color glassBlur = Color(0x33FFFFFF); // 20% white
-  
+
   // ============================================================================
   // BORDERS & DIVIDERS
   // ============================================================================
@@ -117,16 +118,17 @@ class AppColors {
   static const Color shadowLight = Color(0x1A000000); // 10% black
   static const Color shadowMedium = Color(0x33000000); // 20% black
   static const Color shadowHeavy = Color(0x4D000000); // 30% black
-  
+
   // ============================================================================
   // DARK MODE PALETTE
   // ============================================================================
   static const Color backgroundDark = Color(0xFF000000); // Pure black (iOS)
   static const Color surfaceDark = Color(0xFF1C1C1E); // iOS dark surface
-  static const Color surfaceVariantDark = Color(0xFF2C2C2E); // iOS elevated dark
+  static const Color surfaceVariantDark =
+      Color(0xFF2C2C2E); // iOS elevated dark
   static const Color textPrimaryDark = Color(0xFFFFFFFF); // White
   static const Color textSecondaryDark = Color(0xFF8E8E93); // iOS gray (same)
-  
+
   // ============================================================================
   // SPECIAL EFFECTS
   // ============================================================================

@@ -48,12 +48,11 @@ void main() {
     test('i due temi non condividono lo sfondo', () {
       final light = AppTheme.lightTheme;
       final dark = AppTheme.darkTheme;
-      expect(light.scaffoldBackgroundColor,
-          isNot(dark.scaffoldBackgroundColor));
+      expect(
+          light.scaffoldBackgroundColor, isNot(dark.scaffoldBackgroundColor));
     });
 
-    test('entrambi definiscono un tema testuale completo',
-        () {
+    test('entrambi definiscono un tema testuale completo', () {
       for (final theme in [AppTheme.lightTheme, AppTheme.darkTheme]) {
         expect(theme.textTheme.bodyMedium, isNotNull);
         expect(theme.textTheme.titleLarge, isNotNull);

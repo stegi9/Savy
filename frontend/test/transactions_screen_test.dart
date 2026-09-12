@@ -32,11 +32,13 @@ void main() {
     }
   ];
 
-  testWidgets('TransactionsScreen displays list of transactions', skip: true, (WidgetTester tester) async {
+  testWidgets('TransactionsScreen displays list of transactions', skip: true,
+      (WidgetTester tester) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          transactionsProvider.overrideWith((ref) => Future.value(mockTransactions)),
+          transactionsProvider
+              .overrideWith((ref) => Future.value(mockTransactions)),
         ],
         child: const MaterialApp(
           home: TransactionsScreen(),
@@ -52,7 +54,8 @@ void main() {
     expect(find.text('+€1200.00'), findsOneWidget);
   });
 
-  testWidgets('TransactionsScreen shows empty state', skip: true, (WidgetTester tester) async {
+  testWidgets('TransactionsScreen shows empty state', skip: true,
+      (WidgetTester tester) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -66,14 +69,17 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Nessuna transazione'), findsOneWidget);
-    expect(find.text('Inizia ad aggiungere le tue transazioni'), findsOneWidget);
+    expect(
+        find.text('Inizia ad aggiungere le tue transazioni'), findsOneWidget);
   });
 
-  testWidgets('TransactionsScreen floating action button exists', skip: true, (WidgetTester tester) async {
+  testWidgets('TransactionsScreen floating action button exists', skip: true,
+      (WidgetTester tester) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          transactionsProvider.overrideWith((ref) => Future.value(mockTransactions)),
+          transactionsProvider
+              .overrideWith((ref) => Future.value(mockTransactions)),
         ],
         child: const MaterialApp(
           home: TransactionsScreen(),

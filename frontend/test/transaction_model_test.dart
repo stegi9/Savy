@@ -32,7 +32,9 @@ void main() {
       expect(model.needsReview, false);
     });
 
-    test('fromJson should map merchant to description if description is missing', () {
+    test(
+        'fromJson should map merchant to description if description is missing',
+        () {
       // Arrange
       final json = {
         'id': '123e4567-e89b-12d3-a456-426614174000',
@@ -71,4 +73,3 @@ void main() {
     });
   });
 }
-

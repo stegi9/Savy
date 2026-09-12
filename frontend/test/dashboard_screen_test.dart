@@ -24,19 +24,20 @@ void main() {
 
   // Loading test removed as it causes Timer pending exception with Riverpod AsyncValue loading state
 
-
-  testWidgets('DashboardScreen displays content when loaded', skip: true, (WidgetTester tester) async {
+  testWidgets('DashboardScreen displays content when loaded', skip: true,
+      (WidgetTester tester) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          dashboardDataProvider.overrideWith((ref) => Future.value(mockDashboardData)),
+          dashboardDataProvider
+              .overrideWith((ref) => Future.value(mockDashboardData)),
         ],
         child: const MaterialApp(
           home: DashboardScreen(),
         ),
       ),
     );
-    
+
     await tester.pumpAndSettle();
 
     expect(find.text('Dashboard'), findsOneWidget);
@@ -44,12 +45,14 @@ void main() {
     expect(find.text('€1200.50'), findsOneWidget); // Balance
     expect(find.text('Saldo Disponibile'), findsOneWidget);
   });
-  
-  testWidgets('DashboardScreen displays quick actions', skip: true, (WidgetTester tester) async {
+
+  testWidgets('DashboardScreen displays quick actions', skip: true,
+      (WidgetTester tester) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          dashboardDataProvider.overrideWith((ref) => Future.value(mockDashboardData)),
+          dashboardDataProvider
+              .overrideWith((ref) => Future.value(mockDashboardData)),
         ],
         child: const MaterialApp(
           home: DashboardScreen(),
@@ -63,11 +66,13 @@ void main() {
     expect(find.text('Bollette'), findsOneWidget);
   });
 
-  testWidgets('DashboardScreen shows empty state for bills', skip: true, (WidgetTester tester) async {
+  testWidgets('DashboardScreen shows empty state for bills', skip: true,
+      (WidgetTester tester) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          dashboardDataProvider.overrideWith((ref) => Future.value(mockDashboardData)),
+          dashboardDataProvider
+              .overrideWith((ref) => Future.value(mockDashboardData)),
         ],
         child: const MaterialApp(
           home: DashboardScreen(),

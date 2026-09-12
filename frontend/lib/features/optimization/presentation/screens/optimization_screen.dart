@@ -63,6 +63,3 @@ class OptimizationScreen extends ConsumerWidget {
     );
   }
 }
-
-
-

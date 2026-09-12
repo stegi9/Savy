@@ -29,7 +29,8 @@ void main() {
     }
   ];
 
-  testWidgets('BillsScreen displays list of bills', skip: true, (WidgetTester tester) async {
+  testWidgets('BillsScreen displays list of bills', skip: true,
+      (WidgetTester tester) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -49,7 +50,8 @@ void main() {
     expect(find.text('€800.00'), findsOneWidget);
   });
 
-  testWidgets('BillsScreen shows empty state', skip: true, (WidgetTester tester) async {
+  testWidgets('BillsScreen shows empty state', skip: true,
+      (WidgetTester tester) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [

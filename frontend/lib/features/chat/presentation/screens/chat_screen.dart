@@ -154,8 +154,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 children: [
                   const SizedBox(width: 16),
                   CircleAvatar(
-                    backgroundColor: theme.colorScheme.primary.withValues(alpha: 0.1),
-                    child: Icon(Icons.psychology, color: theme.colorScheme.primary),
+                    backgroundColor:
+                        theme.colorScheme.primary.withValues(alpha: 0.1),
+                    child: Icon(Icons.psychology,
+                        color: theme.colorScheme.primary),
                   ),
                   const SizedBox(width: 12),
                   Text(
@@ -200,7 +202,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       style: TextStyle(color: theme.colorScheme.onSurface),
                       decoration: InputDecoration(
                         hintText: AppStrings.get('coachInputHint'),
-                        hintStyle: TextStyle(color: theme.colorScheme.onSurface.withValues(alpha: 0.6)),
+                        hintStyle: TextStyle(
+                            color: theme.colorScheme.onSurface
+                                .withValues(alpha: 0.6)),
                         filled: true,
                         fillColor: theme.scaffoldBackgroundColor,
                         border: OutlineInputBorder(
@@ -221,7 +225,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   Container(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
-                        colors: [theme.colorScheme.primary, theme.colorScheme.primary.withValues(alpha: 0.8)],
+                        colors: [
+                          theme.colorScheme.primary,
+                          theme.colorScheme.primary.withValues(alpha: 0.8)
+                        ],
                       ),
                       shape: BoxShape.circle,
                     ),
@@ -283,7 +290,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
   }
 
-  // NOTE: Suggestions are not localized in key names for simplicity in this example, 
+  // NOTE: Suggestions are not localized in key names for simplicity in this example,
   // but they are fetched via AppStrings
   Widget _buildSuggestions(BuildContext context) {
     final theme = Theme.of(context);
@@ -316,10 +323,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 onTap: () {
                   // Only put the text content in the box, removing emoji if needed or keeping it
                   // Here we just use exact text from localization
-                  _messageController.text = suggestion; 
+                  _messageController.text = suggestion;
                 },
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                   decoration: BoxDecoration(
                     color: theme.cardColor,
                     borderRadius: BorderRadius.circular(20),
@@ -362,7 +370,8 @@ class _MessageBubble extends StatelessWidget {
           if (!message.isUser) ...[
             CircleAvatar(
               backgroundColor: theme.colorScheme.primary.withValues(alpha: 0.1),
-              child: Icon(Icons.psychology, color: theme.colorScheme.primary, size: 20),
+              child: Icon(Icons.psychology,
+                  color: theme.colorScheme.primary, size: 20),
             ),
             const SizedBox(width: 12),
           ],
@@ -380,7 +389,8 @@ class _MessageBubble extends StatelessWidget {
                         : theme.cardColor,
                     borderRadius: BorderRadius.circular(16).copyWith(
                       topLeft: message.isUser ? null : const Radius.circular(4),
-                      topRight: message.isUser ? const Radius.circular(4) : null,
+                      topRight:
+                          message.isUser ? const Radius.circular(4) : null,
                     ),
                   ),
                   child: Column(
@@ -417,8 +427,10 @@ class _MessageBubble extends StatelessWidget {
           if (message.isUser) ...[
             const SizedBox(width: 12),
             CircleAvatar(
-              backgroundColor: theme.colorScheme.secondary.withValues(alpha: 0.2),
-              child: Icon(Icons.person, color: theme.colorScheme.secondary, size: 20),
+              backgroundColor:
+                  theme.colorScheme.secondary.withValues(alpha: 0.2),
+              child: Icon(Icons.person,
+                  color: theme.colorScheme.secondary, size: 20),
             ),
           ],
         ],
@@ -431,7 +443,9 @@ class _MessageBubble extends StatelessWidget {
     final diff = now.difference(time);
 
     if (diff.inMinutes < 1) return AppStrings.get('timeNow');
-    if (diff.inHours < 1) return '${diff.inMinutes}m fa'; // Could be localized better but ok for now
+    if (diff.inHours < 1) {
+      return '${diff.inMinutes}m fa'; // Could be localized better but ok for now
+    }
     if (diff.inDays < 1) return '${diff.inHours}h fa';
     return '${time.day}/${time.month} ${time.hour}:${time.minute.toString().padLeft(2, '0')}';
   }
@@ -450,7 +464,8 @@ class _DecisionBadge extends StatelessWidget {
 
     switch (decision.toLowerCase()) {
       case 'affordable':
-        color = Colors.green; // Semantic colors usually hardcoded or from theme extension
+        color = Colors
+            .green; // Semantic colors usually hardcoded or from theme extension
         icon = Icons.check_circle;
         labelKey = 'decisionAffordable';
         break;
@@ -494,6 +509,3 @@ class _DecisionBadge extends StatelessWidget {
     );
   }
 }
-
-
-

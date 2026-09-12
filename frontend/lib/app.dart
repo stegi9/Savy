@@ -45,19 +45,26 @@ final routerProvider = Provider<GoRouter>((ref) {
   final authState = ref.watch(authStateProvider);
 
   return GoRouter(
-    initialLocation: '/onboarding',  // Start with onboarding check
+    initialLocation: '/onboarding', // Start with onboarding check
     redirect: (context, state) async {
       final isAuthenticated = ref.read(authStateProvider).isAuthenticated;
       final isLoading = ref.read(authStateProvider).isLoading;
       final currentPath = state.matchedLocation;
-      
+
       // Public routes that don't need auth check
-      final publicRoutes = ['/onboarding', '/login', '/reset-password', '/verify-email'];
-      final isPublicRoute = publicRoutes.any((route) => currentPath.startsWith(route));
+      final publicRoutes = [
+        '/onboarding',
+        '/login',
+        '/reset-password',
+        '/verify-email'
+      ];
+      final isPublicRoute =
+          publicRoutes.any((route) => currentPath.startsWith(route));
 
       // Check if onboarding is completed
       final storage = StorageHelper.instance;
-      final onboardingCompleted = await storage.read(key: 'onboarding_completed');
+      final onboardingCompleted =
+          await storage.read(key: 'onboarding_completed');
 
       // Show onboarding if not completed
       if (onboardingCompleted == null && currentPath != '/onboarding') {
@@ -77,7 +84,8 @@ final routerProvider = Provider<GoRouter>((ref) {
         }
 
         // Authenticated and on login/onboarding page - go to dashboard
-        if (isAuthenticated && (currentPath == '/login' || currentPath == '/onboarding')) {
+        if (isAuthenticated &&
+            (currentPath == '/login' || currentPath == '/onboarding')) {
           return '/dashboard';
         }
       }
@@ -171,4 +179,3 @@ class GoRouterRefreshStream extends ChangeNotifier {
     }
   }
 }
-

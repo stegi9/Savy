@@ -1,251 +1,159 @@
-name: CI/CD Pipeline
+name: Verifica e build
 
+# Ogni push viene analizzato e testato; solo su main viene anche compilata
+# la PWA e prodotto l'APK, che finiscono fra gli artefatti scaricabili.
 on:
   push:
-    branches: [ main, develop ]
+    branches: [main]
   pull_request:
-    branches: [ main, develop ]
+    branches: [main]
+  workflow_dispatch:
 
 env:
-  PYTHON_VERSION: '3.13'
-  FLUTTER_VERSION: '3.38.5'
-  NODE_VERSION: '20.x'
+  PYTHON_VERSION: "3.13"
+  FLUTTER_VERSION: "3.38.5"
 
 jobs:
-  # ============================================================================
-  # BACKEND TESTS
-  # ============================================================================
-  backend-test:
-    name: Backend Tests (Python)
+  backend:
+    name: Backend
     runs-on: ubuntu-latest
-    
-    services:
-      mysql:
-        image: mysql:8.0
-        env:
-          MYSQL_ROOT_PASSWORD: testpassword
-          MYSQL_DATABASE: savy_test_db
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd="mysqladmin ping"
-          --health-interval=10s
-          --health-timeout=5s
-          --health-retries=5
-      
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd="redis-cli ping"
-          --health-interval=10s
-          --health-timeout=5s
-          --health-retries=5
-    
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-      
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-          cache: 'pip'
-      
-      - name: Install dependencies
-        working-directory: ./backend
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Installa le dipendenze
+        working-directory: backend
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest-cov
-      
-      - name: Create test .env
-        working-directory: ./backend
+
+      - name: Test
+        working-directory: backend
+        # Nessun servizio da avviare: i test usano SQLite in memoria, che è
+        # anche il motivo per cui girano in pochi secondi.
+        env:
+          ENVIRONMENT: test
+          DATABASE_URL: "sqlite:///:memory:"
+          JWT_SECRET_KEY: chiave-di-prova-per-la-ci
+          RATE_LIMIT_ENABLED: "false"
+        run: pytest tests/ -q
+
+      - name: Le migrazioni si applicano su un database vuoto
+        working-directory: backend
+        # Verifica che lo schema sia costruibile da zero: è esattamente
+        # quello che farà il container al primo avvio in produzione.
+        env:
+          DATABASE_URL: "sqlite:///./verifica_migrazioni.db"
+          JWT_SECRET_KEY: chiave-di-prova-per-la-ci
         run: |
-          cat > .env << EOF
-          MYSQL_HOST=127.0.0.1
-          MYSQL_PORT=3306
-          MYSQL_USER=root
-          MYSQL_PASSWORD=testpassword
-          MYSQL_DATABASE=savy_test_db
-          REDIS_HOST=127.0.0.1
-          REDIS_PORT=6379
-          REDIS_PASSWORD=
-          JWT_SECRET_KEY=test_secret_key_for_ci_pipeline_only
-          GEMINI_API_KEY=test_key
-          SALTEDGE_APP_ID=test
-          SALTEDGE_SECRET=test
-          ENVIRONMENT=testing
-          SENTRY_DSN=
-          SMTP_USER=test@test.com
-          SMTP_PASSWORD=test
-          EOF
-      
-      - name: Run pytest with coverage
-        working-directory: ./backend
+          alembic upgrade head
+          alembic downgrade base
+
+      - name: Le migrazioni coprono tutti i modelli
+        working-directory: backend
+        # Se qualcuno modifica un modello senza generare la migrazione,
+        # autogenerate produce un file non vuoto e questo passo fallisce.
+        # Senza questo controllo la dimenticanza si scoprirebbe in
+        # produzione, con una colonna mancante.
+        env:
+          DATABASE_URL: "sqlite:///./verifica_deriva.db"
+          JWT_SECRET_KEY: chiave-di-prova-per-la-ci
         run: |
-          pytest tests/ -v --cov=. --cov-report=xml --cov-report=term
-      
-      - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v4
-        with:
-          file: ./backend/coverage.xml
-          flags: backend
-          name: backend-coverage
-  
-  # ============================================================================
-  # FRONTEND TESTS
-  # ============================================================================
-  frontend-test:
-    name: Frontend Tests (Flutter)
+          alembic upgrade head
+          alembic revision --autogenerate -m "verifica deriva"
+          NUOVA=$(ls -t alembic/versions/*verifica_deriva*.py | head -1)
+          if grep -qE "^\s+op\.(create_table|add_column|drop_column|alter_column|create_index)" "$NUOVA"; then
+            echo "I modelli sono cambiati senza una migrazione corrispondente:"
+            cat "$NUOVA"
+            exit 1
+          fi
+          rm -f "$NUOVA"
+
+  frontend:
+    name: Frontend
     runs-on: ubuntu-latest
-    
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-      
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: 'stable'
+          channel: stable
           cache: true
-      
-      - name: Flutter doctor
-        working-directory: ./frontend
-        run: flutter doctor -v
-      
-      - name: Get dependencies
-        working-directory: ./frontend
-        run: flutter pub get
-      
-      - name: Analyze code
-        working-directory: ./frontend
-        run: flutter analyze
-      
-      - name: Run tests
-        working-directory: ./frontend
-        run: flutter test --coverage
-      
-      - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v4
-        with:
-          file: ./frontend/coverage/lcov.info
-          flags: frontend
-          name: frontend-coverage
-  
-  # ============================================================================
-  # LINTING & CODE QUALITY
-  # ============================================================================
-  lint:
-    name: Code Quality Checks
-    runs-on: ubuntu-latest
-    
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-      
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-      
-      - name: Install linting tools
-        run: |
-          python -m pip install --upgrade pip
-          pip install black ruff mypy
-      
-      - name: Run Black (formatting check)
-        working-directory: ./backend
-        run: black . --check --diff
-      
-      - name: Run Ruff (linting)
-        working-directory: ./backend
-        run: ruff check .
-      
-      - name: Run MyPy (type checking)
-        working-directory: ./backend
-        run: mypy . --ignore-missing-imports || true
-  
-  # ============================================================================
-  # DOCKER BUILD
-  # ============================================================================
-  docker-build:
-    name: Docker Build Test
-    runs-on: ubuntu-latest
-    needs: [backend-test, frontend-test]
-    
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-      
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-      
-      - name: Build backend Docker image
-        uses: docker/build-push-action@v5
-        with:
-          context: ./backend
-          file: ./backend/Dockerfile
-          push: false
-          tags: savy-backend:test
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-  
-  # ============================================================================
-  # DEPLOY TO STAGING (only on develop branch)
-  # ============================================================================
-  deploy-staging:
-    name: Deploy to Staging
-    runs-on: ubuntu-latest
-    needs: [backend-test, frontend-test, lint, docker-build]
-    if: github.ref == 'refs/heads/develop' && github.event_name == 'push'
-    environment:
-      name: staging
-      url: https://staging.savy.app
-    
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-      
-      - name: Deploy to staging server
-        run: |
-          echo "🚀 Deploying to staging..."
-          # Add your deployment script here
-          # Example: SSH to server and run docker-compose up
-  
-  # ============================================================================
-  # DEPLOY TO PRODUCTION (only on main branch)
-  # ============================================================================
-  deploy-production:
-    name: Deploy to Production
-    runs-on: ubuntu-latest
-    needs: [backend-test, frontend-test, lint, docker-build]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    environment:
-      name: production
-      url: https://savy.app
-    
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-      
-      - name: Login to Docker Hub
-        uses: docker/login-action@v3
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
-      
-      - name: Build and push Docker images
-        run: |
-          echo "🐳 Building and pushing Docker images..."
-          docker-compose -f docker-compose.yml -f docker-compose.prod.yml build
-          docker-compose -f docker-compose.yml -f docker-compose.prod.yml push
-      
-      - name: Deploy to production server
-        run: |
-          echo "🚀 Deploying to production..."
-          # Add your deployment script here
-          # Example: SSH to server, pull images, and restart containers
 
+      - name: Dipendenze
+        working-directory: frontend
+        run: flutter pub get
+
+      - name: Analisi statica
+        working-directory: frontend
+        # --fatal-infos: la soglia è zero segnalazioni, non zero errori.
+        # Averla raggiunta una volta serve a poco se poi si lascia risalire.
+        run: flutter analyze --fatal-infos
+
+      - name: Formattazione
+        working-directory: frontend
+        run: dart format --output=none --set-exit-if-changed lib test
+
+      - name: Test
+        working-directory: frontend
+        run: flutter test
+
+  build:
+    name: Build distribuibili
+    needs: [backend, frontend]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Dipendenze
+        working-directory: frontend
+        run: flutter pub get
+
+      - name: PWA
+        working-directory: frontend
+        # L'indirizzo del backend è un segreto del repository, non perché sia
+        # riservato ma perché cambia fra un ambiente e l'altro e non deve
+        # stare nel codice.
+        run: |
+          flutter build web --release \
+            --no-web-resources-cdn \
+            --dart-define=API_BASE_URL="${{ secrets.API_BASE_URL }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pwa
+          path: frontend/build/web
+          retention-days: 30
+
+      - name: APK
+        working-directory: frontend
+        # Senza i segreti di firma la build usa la chiave di debug: l'APK
+        # prodotto qui serve a provare che compila, non a distribuirlo.
+        run: |
+          flutter build apk --release \
+            --split-per-abi \
+            --dart-define=API_BASE_URL="${{ secrets.API_BASE_URL }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: frontend/build/app/outputs/flutter-apk/*.apk
+          retention-days: 30

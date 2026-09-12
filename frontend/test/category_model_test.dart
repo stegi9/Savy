@@ -87,7 +87,7 @@ void main() {
       expect(json['color'], '#FF5733');
       expect(json['budget_monthly'], 500.0);
       // id and user_id are typically not in toJson for update/create payloads
-      expect(json.containsKey('id'), false); 
+      expect(json.containsKey('id'), false);
     });
   });
 }

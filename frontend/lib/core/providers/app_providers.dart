@@ -21,13 +21,13 @@ final dashboardDataProvider = FutureProvider<Map<String, dynamic>>((ref) async {
   if (!await _isAuthenticated()) {
     throw Exception('Not authenticated');
   }
-  
+
   final apiClient = ref.watch(apiClientProvider);
   final profile = await apiClient.getCurrentUser();
   final settings = await apiClient.getUserSettings();
   final bills = await apiClient.getBills(activeOnly: true);
   final reportData = await apiClient.getSpendingReport(period: 'monthly');
-  
+
   return {
     'profile': profile,
     'settings': settings,
@@ -73,7 +73,8 @@ final userSettingsProvider = FutureProvider<Map<String, dynamic>>((ref) async {
 });
 
 // Spending Report Provider
-final spendingReportProvider = FutureProvider<Map<String, dynamic>>((ref) async {
+final spendingReportProvider =
+    FutureProvider<Map<String, dynamic>>((ref) async {
   if (!await _isAuthenticated()) {
     return {};
   }
@@ -82,12 +83,11 @@ final spendingReportProvider = FutureProvider<Map<String, dynamic>>((ref) async 
 });
 
 // Deep Dive Analytics Provider (with period parameter)
-final deepDiveAnalyticsProvider = FutureProvider.family<Map<String, dynamic>, String>((ref, period) async {
+final deepDiveAnalyticsProvider =
+    FutureProvider.family<Map<String, dynamic>, String>((ref, period) async {
   if (!await _isAuthenticated()) {
     return {};
   }
   final apiClient = ref.watch(apiClientProvider);
   return await apiClient.getDeepDiveAnalytics(period: period);
 });
-
-

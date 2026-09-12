@@ -37,7 +37,7 @@ void main() {
     test('Initializes with default values from SharedPreferences', () async {
       SharedPreferences.setMockInitialValues({}); // Empty prefs
       final prefs = await SharedPreferences.getInstance();
-      
+
       final container = ProviderContainer(
         overrides: [
           sharedPreferencesProvider.overrideWithValue(prefs),
@@ -66,7 +66,7 @@ void main() {
       container.read(preferencesProvider.notifier); // forza il caricamento
       // Wait for async load if needed, but constructor runs synchronously with mock data usually?
       // Actually _loadPreferences is synchronous in my implementation.
-      
+
       final state = container.read(preferencesProvider);
       expect(state.themeMode, ThemeMode.dark);
       expect(state.locale.languageCode, 'en');
@@ -84,7 +84,7 @@ void main() {
       final notifier = container.read(preferencesProvider.notifier);
 
       await notifier.toggleTheme(true);
-      
+
       expect(container.read(preferencesProvider).themeMode, ThemeMode.dark);
       expect(prefs.getBool('is_dark_mode'), isTrue);
     });
