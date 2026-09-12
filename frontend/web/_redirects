@@ -1,0 +1,8 @@
+# Serve se un giorno il progetto verrà ricreato come Cloudflare Pages invece
+# che come Worker: è il modo con cui Pages viene informato che tutte le rotte
+# sconosciute devono restituire index.html, lasciando poi all'app il compito
+# di interpretare l'indirizzo.
+#
+# Con la configurazione in wrangler.jsonc questo file è inerte: non fa danno
+# e evita di doversene ricordare in caso di migrazione.
+/*    /index.html   200

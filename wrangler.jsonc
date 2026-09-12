@@ -1,0 +1,20 @@
+// Configurazione di Cloudflare per servire la PWA di Savy.
+//
+// Il progetto su Cloudflare è un Worker che pubblica file statici: questo
+// file gli dice quale cartella servire e come comportarsi con le rotte.
+{
+  "name": "savy",
+  "compatibility_date": "2026-09-01",
+
+  "assets": {
+    // La cartella prodotta da `flutter build web`.
+    "directory": "./frontend/build/web",
+
+    // Savy gestisce la navigazione dentro l'app: indirizzi come /dashboard o
+    // /settings/ai non corrispondono ad alcun file sul server. Senza questa
+    // riga, ricaricare la pagina mentre ci si trova su una di quelle rotte
+    // darebbe 404 — ed è esattamente ciò che fa chi apre l'app installata
+    // sulla schermata Home, che riparte sempre dall'ultimo indirizzo.
+    "not_found_handling": "single-page-application"
+  }
+}

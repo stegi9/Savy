@@ -65,31 +65,51 @@ Da fare una volta sola. Conta circa quaranta minuti, quasi tutti di attesa.
 
 1. Registrati su [pages.cloudflare.com](https://pages.cloudflare.com).
 2. **Create a project → Connect to Git**, scegli `Savy`.
-3. Impostazioni di build:
+3. **L'ambiente di build di Cloudflare non ha Flutter.** Va installato
+   dentro il comando stesso. In **Settings → Build**:
 
    | Campo | Valore |
    |---|---|
-   | Framework preset | None |
-   | Build command | vedi sotto |
+   | Root directory | `/` |
    | Build output directory | `frontend/build/web` |
 
-   Comando di build, con il tuo indirizzo di Render:
+   Build command, su una riga sola, con il tuo indirizzo di Render:
 
    ```bash
-   cd frontend && flutter build web --release --no-web-resources-cdn --dart-define=API_BASE_URL=https://savy-api.onrender.com
+   git clone --depth 1 -b 3.38.5 https://github.com/flutter/flutter.git "$HOME/flutter" && export PATH="$HOME/flutter/bin:$PATH" && cd frontend && flutter build web --release --no-web-resources-cdn --dart-define=API_BASE_URL=https://savy-api.onrender.com
    ```
 
-   Cloudflare non ha Flutter preinstallato. Se il comando fallisce, la via
-   più semplice è compilare sul tuo computer e caricare la cartella:
-
-   ```bash
-   cd frontend
-   ./build_release.sh https://savy-api.onrender.com
-   ```
-
-   poi su Cloudflare **Upload assets** e trascina `frontend/build/web`.
+   Conta 4-6 minuti a build, perché l'SDK viene riscaricato ogni volta. Il
+   limite del piano gratuito è 20 minuti, quindi c'è margine.
 
 4. Annota l'indirizzo, tipo `https://savy.pages.dev`.
+
+### Le rotte interne dell'app
+
+`wrangler.jsonc`, nella radice del repository, dice a Cloudflare di servire
+`frontend/build/web` e di restituire `index.html` per qualunque indirizzo
+sconosciuto.
+
+Quella seconda parte non è un dettaglio: Savy gestisce la navigazione dentro
+l'app, quindi `/dashboard` e `/settings/ai` non corrispondono ad alcun file
+sul server. Senza, ricaricare la pagina su una di quelle rotte darebbe 404 —
+ed è proprio ciò che fa l'app installata sulla schermata Home, che riparte
+sempre dall'ultimo indirizzo visitato.
+
+### Se preferisci non compilare su Cloudflare
+
+Compila sul tuo computer e carica la cartella a mano:
+
+```bash
+cd frontend
+./build_release.sh https://savy-api.onrender.com
+```
+
+poi su Cloudflare **Upload assets** e trascina `frontend/build/web`.
+
+Oppure lascia compilare a GitHub Actions, che Flutter ce l'ha già in cache, e
+fagli caricare il risultato: servono i segreti `CLOUDFLARE_API_TOKEN` e
+`CLOUDFLARE_ACCOUNT_ID` nel repository.
 
 ### Chiudere il cerchio
 
