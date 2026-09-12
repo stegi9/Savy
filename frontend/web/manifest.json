@@ -1,0 +1,54 @@
+{
+    "name": "Savy · Coach finanziario",
+    "short_name": "Savy",
+    "description": "Tieni traccia delle spese e ricevi consigli su misura dal tuo coach finanziario.",
+    "start_url": "/",
+    "scope": "/",
+    "display": "standalone",
+    "display_override": ["standalone", "minimal-ui"],
+    "orientation": "portrait",
+    "background_color": "#F5F5F7",
+    "theme_color": "#0A84FF",
+    "lang": "it",
+    "dir": "ltr",
+    "categories": ["finance", "productivity"],
+    "prefer_related_applications": false,
+    "icons": [
+        {
+            "src": "icons/Icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-maskable-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "icons/Icon-maskable-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+        }
+    ],
+    "shortcuts": [
+        {
+            "name": "Aggiungi una spesa",
+            "short_name": "Nuova spesa",
+            "url": "/transactions",
+            "icons": [{ "src": "icons/Icon-192.png", "sizes": "192x192" }]
+        },
+        {
+            "name": "Chiedi al coach",
+            "short_name": "Coach",
+            "url": "/chat",
+            "icons": [{ "src": "icons/Icon-192.png", "sizes": "192x192" }]
+        }
+    ]
+}

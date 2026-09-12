@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <!-- Sostituito da flutter build con il valore di --base-href. -->
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+
+  <!--
+    viewport-fit=cover estende la pagina sotto il notch e la barra inferiore
+    dell'iPhone: senza, l'app installata mostra due fasce bianche.
+    user-scalable=no evita lo zoom accidentale con due dita, che in una web
+    app installata sembra un difetto.
+  -->
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+
+  <meta name="description"
+        content="Tieni traccia delle spese e ricevi consigli su misura dal tuo coach finanziario.">
+
+  <!--
+    Installazione sulla schermata Home di iPhone. Safari ignora il manifest
+    per queste impostazioni e legge solo questi meta tag.
+    black-translucent fa passare l'app sotto la barra di stato, che è ciò che
+    la fa sembrare un'app vera e non una pagina web.
+  -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Savy">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <meta name="theme-color" content="#0A84FF" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+
+  <link rel="icon" type="image/png" href="favicon.png"/>
+  <title>Savy · Coach finanziario</title>
+  <link rel="manifest" href="manifest.json">
+
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      overflow: hidden;
+      background-color: #F5F5F7;
+      /* Evita il rimbalzo elastico di Safari quando si scorre oltre il
+         bordo: in un'app installata tradisce subito che è una pagina web. */
+      overscroll-behavior: none;
+      /* Il riquadro grigio al tocco è una convenzione del browser, non
+         di un'app. */
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      html, body { background-color: #000000; }
+    }
+
+    /* Schermata mostrata mentre Flutter si carica. Senza, l'utente vede
+       qualche secondo di pagina bianca e pensa che non funzioni. */
+    #avvio {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #6E6E73;
+      transition: opacity 250ms ease-out;
+    }
+
+    #avvio .marchio {
+      font-size: 34px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      color: #0A84FF;
+    }
+
+    #avvio .rotella {
+      width: 26px;
+      height: 26px;
+      border: 2.5px solid rgba(10, 132, 255, 0.25);
+      border-top-color: #0A84FF;
+      border-radius: 50%;
+      animation: gira 800ms linear infinite;
+    }
+
+    @keyframes gira { to { transform: rotate(360deg); } }
+
+    @media (prefers-reduced-motion: reduce) {
+      #avvio .rotella { animation-duration: 2.4s; }
+    }
+
+    @media (prefers-color-scheme: dark) {
+      #avvio { color: #8E8E93; }
+    }
+
+    #avvio.nascosto { opacity: 0; pointer-events: none; }
+
+    /* ---- Invito a installare ---------------------------------------- */
+    #installa {
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      /* Sopra la barra di Safari, e sopra la safe area del dispositivo. */
+      bottom: calc(14px + env(safe-area-inset-bottom));
+      z-index: 9999;
+      display: none;
+      gap: 12px;
+      align-items: flex-start;
+      padding: 14px 16px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.97);
+      color: #11181a;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
+      -webkit-backdrop-filter: saturate(180%) blur(10px);
+      backdrop-filter: saturate(180%) blur(10px);
+    }
+
+    #installa.visibile { display: flex; }
+
+    #installa .testo { flex: 1; }
+    #installa .testo b { display: block; margin-bottom: 2px; }
+    #installa .condividi {
+      display: inline-block;
+      vertical-align: -2px;
+      font-size: 15px;
+    }
+
+    #installa button {
+      flex: none;
+      border: 0;
+      background: transparent;
+      color: #0A84FF;
+      font: inherit;
+      font-weight: 600;
+      padding: 4px 6px;
+      cursor: pointer;
+      border-radius: 8px;
+    }
+    #installa button:focus-visible { outline: 2px solid #0A84FF; outline-offset: 2px; }
+
+    #installa .principale {
+      background: #0A84FF;
+      color: #fff;
+      padding: 8px 14px;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      #installa {
+        background: rgba(28, 28, 30, 0.97);
+        color: #e7edec;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="avvio">
+    <div class="marchio">SAVY</div>
+    <div class="rotella"></div>
+  </div>
+
+  <div id="installa" role="status" aria-live="polite">
+    <div class="testo" id="installa-testo"></div>
+    <button type="button" id="installa-azione" class="principale" hidden>Installa</button>
+    <button type="button" id="installa-chiudi" aria-label="Chiudi">Non ora</button>
+  </div>
+
+  <script>
+    // Flutter segnala di aver disegnato il primo fotogramma: solo allora la
+    // schermata di avvio se ne va, evitando un lampo bianco intermedio.
+    window.addEventListener('flutter-first-frame', function () {
+      var avvio = document.getElementById('avvio');
+      if (!avvio) return;
+      avvio.classList.add('nascosto');
+      setTimeout(function () { avvio.remove(); }, 300);
+    });
+  </script>
+
+
+  <script>
+    // Invito a installare l'app sulla schermata Home.
+    //
+    // Su iPhone non esiste alcuna API per installare una web app: l'unica
+    // strada è che l'utente usi il menu Condividi di Safari. Per questo qui
+    // gli si spiega il gesto, invece di offrire un pulsante che iOS non
+    // permetterebbe di far funzionare.
+    (function () {
+      var CHIAVE = 'savy-installa-nascosto';
+      var banner = document.getElementById('installa');
+      var testo = document.getElementById('installa-testo');
+      var azione = document.getElementById('installa-azione');
+      var chiudi = document.getElementById('installa-chiudi');
+      var promptRinviato = null;
+
+      function giaInstallata() {
+        return window.navigator.standalone === true ||
+          window.matchMedia('(display-mode: standalone)').matches ||
+          window.matchMedia('(display-mode: minimal-ui)').matches;
+      }
+
+      function rifiutatoDiRecente() {
+        try {
+          var quando = localStorage.getItem(CHIAVE);
+          if (!quando) return false;
+          // Si ripropone dopo due settimane: insistere ogni volta infastidisce.
+          return (Date.now() - Number(quando)) < 14 * 24 * 60 * 60 * 1000;
+        } catch (e) {
+          // Navigazione privata o archiviazione bloccata: si mostra comunque.
+          return false;
+        }
+      }
+
+      function isIOS() {
+        var ua = navigator.userAgent;
+        return /iPad|iPhone|iPod/.test(ua) ||
+          // Da iPadOS 13 l'iPad si presenta come un Mac: lo si riconosce
+          // dal fatto che ha uno schermo tattile.
+          (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      }
+
+      function isSafari() {
+        // Su iOS ogni browser usa WebKit, ma solo Safari può aggiungere
+        // alla schermata Home: agli altri non ha senso proporlo.
+        return !/CriOS|FxiOS|EdgiOS|OPiOS|Chrome/.test(navigator.userAgent);
+      }
+
+      function mostra(html, conPulsante) {
+        testo.innerHTML = html;
+        azione.hidden = !conPulsante;
+        banner.classList.add('visibile');
+      }
+
+      chiudi.addEventListener('click', function () {
+        banner.classList.remove('visibile');
+        try { localStorage.setItem(CHIAVE, String(Date.now())); } catch (e) {}
+      });
+
+      azione.addEventListener('click', function () {
+        if (!promptRinviato) return;
+        promptRinviato.prompt();
+        promptRinviato = null;
+        banner.classList.remove('visibile');
+      });
+
+      // Android e desktop: il browser avvisa quando l'installazione è
+      // possibile, e da lì si può aprirla con un pulsante vero.
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        promptRinviato = e;
+        if (giaInstallata() || rifiutatoDiRecente()) return;
+        mostra('<b>Installa Savy</b>Si apre a schermo intero e funziona anche offline.', true);
+      });
+
+      window.addEventListener('appinstalled', function () {
+        banner.classList.remove('visibile');
+        try { localStorage.removeItem(CHIAVE); } catch (e) {}
+      });
+
+      // iPhone e iPad: si spiega il gesto, con un po' di ritardo per non
+      // comparire sopra il caricamento.
+      if (isIOS() && isSafari() && !giaInstallata() && !rifiutatoDiRecente()) {
+        setTimeout(function () {
+          mostra(
+            '<b>Aggiungi Savy alla Home</b>' +
+            'Tocca <span class="condividi">&#x1F4E4;</span> in basso, poi ' +
+            '&laquo;Aggiungi alla schermata Home&raquo;.',
+            false
+          );
+        }, 2500);
+      }
+    })();
+  </script>
+
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

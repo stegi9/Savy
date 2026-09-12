@@ -249,3 +249,13 @@ credentials/
 # 4. Database dumps locali siano ignorati
 # 5. API keys hardcoded vengano rimosse prima del commit
 # ============================================================================
+
+# ---------------------------------------------------------------------------
+# Firma dell'app Android
+# ---------------------------------------------------------------------------
+# Il keystore e le sue password non devono entrare nel repository: chi li ha
+# può pubblicare aggiornamenti a nome tuo. Vanno conservati a parte, e
+# perderli significa non poter più aggiornare l'app installata.
+frontend/android/key.properties
+frontend/android/*.jks
+frontend/android/*.keystore

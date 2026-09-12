@@ -1,10 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../constants/env.dart';
 import '../services/api_client.dart';
 import '../services/storage_helper.dart';
 
 // API Client Provider
 final apiClientProvider = Provider<ApiClient>((ref) {
-  return ApiClient(baseUrl: 'http://10.0.2.2:8000/api/v1');
+  return ApiClient(baseUrl: Env.apiBaseUrl);
 });
 
 // Helper to check if user is authenticated before making API calls

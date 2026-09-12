@@ -1,6 +1,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!--
+      Necessario in release: senza, l'app non raggiunge il backend. Il
+      template di Flutter lo dichiara solo nei manifest di debug e profilo,
+      perché serve agli strumenti di sviluppo, ed è una svista facile da
+      scoprire soltanto dopo aver installato l'APK su un telefono.
+    -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+
     <application
-        android:label="savy_frontend"
+        android:label="Savy"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
@@ -23,13 +31,6 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
-            <!-- Deep Linking for Bank Callback -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="savy" />
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.

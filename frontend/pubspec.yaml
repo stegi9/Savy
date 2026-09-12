@@ -40,9 +40,10 @@ dependencies:
   hive_flutter: ^1.1.0
   path_provider: ^2.1.2
   
-  # Firebase (Push Notifications)
-  firebase_core: ^2.24.2
-  firebase_messaging: ^14.7.10
+  # Le notifiche push richiedono un progetto Firebase, un file di
+  # configurazione per piattaforma e, per iOS, un certificato Apple. Sono
+  # spente: i promemoria si possono dare dentro l'app. Le dipendenze sono
+  # state rimosse perché firebase_messaging_web bloccava la build della PWA.
 
   # UI
   flutter_svg: ^2.0.9

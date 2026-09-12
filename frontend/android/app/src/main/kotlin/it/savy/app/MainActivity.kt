@@ -1,4 +1,4 @@
-package com.example.savy_frontend
+package it.savy.app
 
 import io.flutter.embedding.android.FlutterActivity
 

@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../../core/services/api_client.dart';
 import '../../../../core/l10n/app_strings.dart';
-
-// Provider for ApiClient
-final apiClientProvider = Provider<ApiClient>((ref) {
-  return ApiClient(baseUrl: 'http://10.0.2.2:8000/api/v1');
-});
+// Il client viene dal provider globale: qui ne esisteva una seconda
+// definizione con lo stesso nome, che ombreggiava quella condivisa e
+// puntava a un indirizzo cablato.
+import '../../../../core/providers/app_providers.dart';
 
 // Provider for chat messages
 final chatMessagesProvider = StateProvider<List<ChatMessage>>((ref) => []);
