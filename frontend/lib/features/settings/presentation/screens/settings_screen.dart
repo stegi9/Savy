@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../../core/providers/ai_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/providers/app_providers.dart';
 import '../../../../core/providers/preferences_provider.dart';
@@ -126,23 +127,49 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
                 const SizedBox(height: 24),
                 _SettingsSection(
-                  title: AppStrings.get('banksSection'),
-                  icon: Icons.account_balance,
+                  title: 'Intelligenza artificiale',
+                  icon: Icons.auto_awesome_outlined,
                   children: [
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(AppStrings.get('addBankTitle'), style: TextStyle(fontWeight: FontWeight.w600, color: colorScheme.onSurface)),
-                      subtitle: Text(AppStrings.get('addBankSubtitle'), style: TextStyle(color: colorScheme.onSurface.withValues(alpha: 0.7))),
-                      leading: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: colorScheme.primary.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Icon(Icons.add_link, color: colorScheme.primary),
-                      ),
-                      trailing: Icon(Icons.chevron_right, color: colorScheme.onSurface),
-                      onTap: () => context.push('/bank-connect'),
+                    Consumer(
+                      builder: (context, ref, _) {
+                        final configured = ref.watch(aiConfiguredProvider);
+                        return ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            configured ? 'Chiave configurata' : 'Aggiungi la tua chiave',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: colorScheme.onSurface,
+                            ),
+                          ),
+                          subtitle: Text(
+                            configured
+                                ? 'Il coach e la categorizzazione automatica sono attivi.'
+                                : 'Senza chiave Savy funziona lo stesso, con le regole sui nomi dei negozi.',
+                            style: TextStyle(
+                              color: colorScheme.onSurface.withValues(alpha: 0.7),
+                            ),
+                          ),
+                          leading: Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: (configured
+                                      ? AppColors.successText
+                                      : colorScheme.primary)
+                                  .withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Icon(
+                              configured ? Icons.check_circle_outline : Icons.key_outlined,
+                              color: configured
+                                  ? AppColors.successText
+                                  : colorScheme.primary,
+                            ),
+                          ),
+                          trailing: Icon(Icons.chevron_right, color: colorScheme.onSurface),
+                          onTap: () => context.push('/settings/ai'),
+                        );
+                      },
                     ),
                   ],
                 ),

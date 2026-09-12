@@ -1,314 +1,323 @@
 """
-LLM service for AI-powered financial coaching using Google Gemini.
-"""
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_core.messages import HumanMessage, SystemMessage
-import structlog
-from typing import Dict, Any, List
-import json
-from config import settings
+Funzioni di coaching finanziario basate su AI.
 
+Ogni funzione riceve le credenziali dell'utente e, dove ha senso, ha un
+comportamento alternativo per quando l'utente non ha configurato una chiave:
+l'app deve restare utile anche senza intelligenza artificiale.
+"""
+from typing import Any, Dict, List, Optional
+
+import structlog
+
+from services.ai.client import AiError, chat_json
+from services.ai.credentials import AiCredentials
+from services.merchant_normalization_service import MerchantNormalizationService
 
 logger = structlog.get_logger()
 
+_normalizer = MerchantNormalizationService()
 
-def get_llm_client() -> ChatGoogleGenerativeAI:
+# Parole chiave per la categorizzazione senza AI. Non copre tutto, ma sistema
+# da sola la maggior parte delle spese ricorrenti italiane, e soprattutto
+# funziona per chi non ha una chiave e a costo zero per chi ce l'ha.
+KEYWORD_RULES: Dict[str, tuple[str, ...]] = {
+    "spesa": (
+        "esselunga", "carrefour", "conad", "lidl", "aldi", "coop", "eurospin",
+        "pam", "bennet", "iper", "md ", "penny", "crai", "tigros", "supermerc",
+        "alimentari", "macelleria", "panificio", "fruttivendolo",
+    ),
+    "trasporti": (
+        "trenitalia", "italo", "atm ", "atac", "gtt", "amt", "trenord",
+        "uber", "taxi", "free now", "bolt", "flixbus", "autostrad", "telepass",
+        "benzin", "eni ", "q8", "ip ", "tamoil", "esso", "carburant",
+        "parcheggi", "aeroport", "ryanair", "easyjet", "ita airways",
+    ),
+    "casa": (
+        "enel", "eni gas", "a2a", "hera", "iren", "acea", "sorgenia", "illumia",
+        "servizio elettrico", "acqua", "affitto", "condominio", "tari", "imu",
+    ),
+    "telefonia": (
+        "tim", "vodafone", "windtre", "iliad", "fastweb", "ho. mobile",
+        "very mobile", "sky", "telecom",
+    ),
+    "abbonamenti": (
+        "netflix", "spotify", "disney", "amazon prime", "dazn", "now tv",
+        "apple.com/bill", "google storage", "youtube premium", "audible",
+        "playstation", "xbox", "nintendo", "adobe", "microsoft 365", "dropbox",
+        "icloud",
+    ),
+    "ristoranti": (
+        "ristorante", "pizzeria", "trattoria", "osteria", "bar ", "caffè",
+        "mcdonald", "burger king", "kfc", "just eat", "deliveroo", "glovo",
+        "ubereats", "uber eats", "starbucks", "gelateria", "pasticceria",
+    ),
+    "salute": (
+        "farmacia", "parafarmacia", "dentista", "medico", "analisi", "ottica",
+        "poliambulator", "ospedale", "fisioterap",
+    ),
+    "shopping": (
+        "amazon", "amzn", "zalando", "zara", "h&m", "decathlon", "ikea",
+        "mediaworld", "unieuro", "euronics", "shein", "temu", "ebay",
+        "leroy merlin", "obi ", "action",
+    ),
+    "svago": (
+        "cinema", "teatro", "palestra", "piscina", "ticketone", "vivaticket",
+        "steam", "libreria", "feltrinelli", "mondadori",
+    ),
+}
+
+
+def categorize_by_rules(
+    merchant: str, user_categories: List[Dict[str, Any]]
+) -> Optional[Dict[str, Any]]:
     """
-    Returns a configured LangChain LLM client using Google Gemini.
-    
-    Returns:
-        ChatGoogleGenerativeAI instance
+    Assegna una categoria confrontando il nome del negozio con parole chiave.
+
+    Restituisce None se nessuna regola corrisponde o se l'utente non ha una
+    categoria affine: in quel caso decide chi chiama, che può rivolgersi
+    all'AI oppure lasciare la transazione da rivedere.
+
+    Questa è la strada normale, non un ripiego: è istantanea, gratuita, non
+    manda i nomi dei negozi dell'utente a un servizio esterno, e per le spese
+    ricorrenti è anche più affidabile di un modello linguistico.
     """
-    return ChatGoogleGenerativeAI(
-        model="gemini-2.0-flash-exp",  # O usa "gemini-1.5-pro" per più potenza
-        temperature=0.7,
-        google_api_key=settings.gemini_api_key,
-        convert_system_message_to_human=True  # Gemini non supporta system messages nativamente
-    )
+    if not merchant or not user_categories:
+        return None
+
+    haystack = f"{merchant} {_normalizer.normalize(merchant)}".lower()
+
+    for family, keywords in KEYWORD_RULES.items():
+        if not any(keyword in haystack for keyword in keywords):
+            continue
+        # Trovata la famiglia di spesa: si cerca una categoria dell'utente che
+        # le somigli, per nome. Se l'utente ha chiamato le sue categorie in
+        # altro modo, non si inventa nulla.
+        for category in user_categories:
+            name = str(category.get("name", "")).lower()
+            if family in name or name in family:
+                return {
+                    "category_id": category["id"],
+                    "category_name": category["name"],
+                    "confidence": 0.9,
+                    "needs_review": False,
+                    "reasoning": f"Riconosciuto dal nome dell'esercente: {merchant}",
+                    "source": "rules",
+                }
+    return None
 
 
 async def get_financial_advice(
     user_query: str,
     analysis_result: Dict[str, Any],
-) -> Dict[str, str]:
+    credentials: Optional[AiCredentials] = None,
+) -> Dict[str, Any]:
     """
-    Gets financial advice from LLM based on user query and analysis.
+    Risponde a una domanda sulla sostenibilità di una spesa.
+
+    Senza credenziali restituisce comunque un verdetto, calcolato sui numeri
+    invece che dedotto da un modello: meno discorsivo, ma corretto.
     """
-    logger.info("llm_request_started", query=user_query)
-    
-    try:
-        llm = get_llm_client()
-        
-        # Build system prompt - Enhanced AI Coach
-        system_prompt = """Sei Savy, il tuo coach finanziario personale AI. Sei esperto, empatico e PROATTIVO nel trovare modi per risparmiare.
+    if credentials is None:
+        return _advice_without_ai(analysis_result)
 
-PERSONALITÀ:
-- Parli in modo amichevole ma professionale, come un consulente finanziario di fiducia
-- Sei onesto ma incoraggiante - non solo "no", ma "ecco cosa potresti fare"
-- Quando l'utente vuole comprare qualcosa, lo aiuti a capire SE può permetterselo e COME risparmiare
+    system_prompt = """Sei Savy, un coach finanziario personale.
 
-ANALISI FINANZIARIA:
-1. Estrai l'importo dalla domanda (anche se implicito: "iPhone" ≈ €800-1200)
-2. Confronta con: Saldo disponibile DOPO bollette
-3. Calcola quanto rimarrebbe dopo l'acquisto
+PERSONALITÀ
+- Amichevole ma concreto, come un consulente di fiducia.
+- Onesto: se una spesa non è sostenibile lo dici, ma proponi un'alternativa.
 
-DECISIONI:
-- "affordable": Può permetterselo senza problemi (rimangono >€500)
-- "caution": Fattibile ma richiede attenzione (rimangono €100-500)
-- "not_affordable": Non consigliato (rimarrebbe <€100 o in negativo)
+ANALISI
+1. Ricava l'importo dalla domanda, anche quando è implicito (un iPhone costa
+   circa 800-1200 euro).
+2. Confrontalo con il saldo disponibile DOPO le bollette in arrivo.
+3. Calcola quanto resterebbe dopo l'acquisto.
 
-STILE RISPOSTA:
-- Breve ma completo (max 3-4 frasi)
-- Usa emoji con moderazione per rendere il testo più leggibile
-- Mostra i calcoli chiave
+DECISIONE
+- "affordable": resterebbero più di 500 euro.
+- "caution": resterebbero fra 100 e 500 euro.
+- "not_affordable": resterebbero meno di 100 euro, o si andrebbe in negativo.
 
-Rispondi SOLO con JSON valido (no markdown):
-{"decision": "...", "reasoning": "...", "suggestion": "..."}
-"""
-        
-        # Build human prompt with context
-        human_prompt = f"""Domanda utente: "{user_query}"
+STILE
+- Da tre a quattro frasi, non di più.
+- Mostra il calcolo chiave.
+- Usa le emoji con parsimonia.
 
-💰 SITUAZIONE FINANZIARIA:
+Rispondi esclusivamente con un oggetto JSON, senza testo attorno:
+{"decision": "...", "reasoning": "...", "suggestion": "..."}"""
+
+    at_risk = analysis_result.get("at_risk")
+    user_prompt = f"""Domanda: "{user_query}"
+
+Situazione finanziaria:
 - Saldo attuale: €{analysis_result.get('current_balance', 0):.2f}
 - Bollette in arrivo: €{analysis_result.get('total_bills', 0):.2f}
-- Disponibile dopo bollette: €{analysis_result.get('projected_balance', 0):.2f}
-- Budget giornaliero: €{analysis_result.get('daily_spending_capacity', 0):.2f}/giorno
-- Status: {"⚠️ ATTENZIONE - Fondi limitati" if analysis_result.get('at_risk') else "✅ Situazione gestibile"}
+- Disponibile dopo le bollette: €{analysis_result.get('projected_balance', 0):.2f}
+- Budget giornaliero: €{analysis_result.get('daily_spending_capacity', 0):.2f}
+- Stato: {"fondi limitati" if at_risk else "situazione gestibile"}"""
 
-Analizza la richiesta e rispondi con un JSON contenente decision, reasoning e suggestion."""
-        
-        messages = [
-            SystemMessage(content=system_prompt),
-            HumanMessage(content=human_prompt)
-        ]
-        
-        response = llm.invoke(messages)
-        
-        # Parse JSON response
-        try:
-            # Try to extract JSON from response
-            content = response.content.strip()
-            
-            # Remove markdown code blocks if present
-            if content.startswith("```json"):
-                content = content.replace("```json", "").replace("```", "").strip()
-            elif content.startswith("```"):
-                content = content.replace("```", "").strip()
-            
-            result = json.loads(content)
-            logger.info("llm_request_completed", decision=result.get("decision"))
-            return result
-        except json.JSONDecodeError as je:
-            logger.warning("llm_response_invalid_json", content=response.content, error=str(je))
-            
-            # Simple extraction if JSON parsing fails
-            if "not_affordable" in content.lower() or "non puoi" in content.lower() or "impossibile" in content.lower():
-                decision = "not_affordable"
-            elif "caution" in content.lower() or "attenzione" in content.lower() or "cautela" in content.lower():
-                decision = "caution"
-            else:
-                decision = "affordable"
-            
-            return {
-                "decision": decision,
-                "reasoning": content,
-                "suggestion": None
-            }
-        
-    except Exception as e:
-        logger.error("llm_request_failed", error=str(e))
-        return {
-            "decision": "error",
-            "reasoning": "Mi dispiace, ho avuto un problema nell'analizzare la tua richiesta. Riprova più tardi.",
-            "suggestion": None
-        }
+    try:
+        result = await chat_json(credentials, system_prompt, user_prompt)
+    except AiError as exc:
+        logger.warning("financial_advice_failed", provider=credentials.provider.id)
+        # Si risponde comunque, con il calcolo: meglio un consiglio essenziale
+        # che un messaggio di errore davanti a una domanda legittima.
+        fallback = _advice_without_ai(analysis_result)
+        fallback["reasoning"] = f"{exc.message}\n\n{fallback['reasoning']}"
+        fallback["ai_error"] = exc.message
+        fallback["retryable"] = exc.retryable
+        return fallback
+
+    decision = str(result.get("decision", "")).lower()
+    if decision not in {"affordable", "caution", "not_affordable"}:
+        # Il modello ha inventato una categoria: si ricalcola dai numeri
+        # invece di riportare all'utente un verdetto non previsto.
+        decision = _decide_from_numbers(analysis_result)
+
+    return {
+        "decision": decision,
+        "reasoning": result.get("reasoning") or "",
+        "suggestion": result.get("suggestion"),
+        "source": "ai",
+    }
+
+
+def _decide_from_numbers(analysis_result: Dict[str, Any]) -> str:
+    """Applica le stesse soglie chieste al modello, ma in modo deterministico."""
+    remaining = float(analysis_result.get("projected_balance", 0) or 0)
+    if remaining < 100:
+        return "not_affordable"
+    if remaining < 500:
+        return "caution"
+    return "affordable"
+
+
+def _advice_without_ai(analysis_result: Dict[str, Any]) -> Dict[str, Any]:
+    """Verdetto basato solo sui numeri, per chi non ha configurato l'AI."""
+    decision = _decide_from_numbers(analysis_result)
+    projected = float(analysis_result.get("projected_balance", 0) or 0)
+    bills = float(analysis_result.get("total_bills", 0) or 0)
+    daily = float(analysis_result.get("daily_spending_capacity", 0) or 0)
+
+    messages = {
+        "affordable": (
+            f"Dopo le bollette in arrivo (€{bills:.2f}) ti restano €{projected:.2f}, "
+            f"cioè circa €{daily:.2f} al giorno fino a fine mese. C'è margine."
+        ),
+        "caution": (
+            f"Dopo le bollette in arrivo (€{bills:.2f}) ti restano €{projected:.2f}: "
+            f"circa €{daily:.2f} al giorno. Si può fare, ma con attenzione."
+        ),
+        "not_affordable": (
+            f"Dopo le bollette in arrivo (€{bills:.2f}) resterebbero €{projected:.2f}. "
+            f"È troppo poco per affrontare imprevisti."
+        ),
+    }
+
+    return {
+        "decision": decision,
+        "reasoning": messages[decision],
+        "suggestion": (
+            "Per ricevere consigli su misura, aggiungi una chiave AI in "
+            "Impostazioni → Intelligenza artificiale. È gratuita con Google Gemini."
+        ),
+        "source": "rules",
+    }
 
 
 async def categorize_with_ai(
     merchant: str,
     amount: float,
-    user_categories: list[dict],
+    user_categories: List[Dict[str, Any]],
     description: str = "",
-    date: str = ""
+    date: str = "",
+    credentials: Optional[AiCredentials] = None,
 ) -> Dict[str, Any]:
     """
-    Categorizes a transaction using AI - CHOOSES from user's OWN categories.
-    
-    Args:
-        merchant: Merchant/store name
-        amount: Transaction amount
-        user_categories: List of user's categories with id and name
-        description: Optional transaction description
-        date: Transaction date
-        
-    Returns:
-        Dict with category_id, category_name, confidence, needs_review, reasoning
+    Assegna una categoria a una transazione.
+
+    Prova prima le regole, che sono immediate e gratuite; ricorre all'AI solo
+    per ciò che le regole non riconoscono. Senza categorie dell'utente non si
+    decide nulla: le categorie sono sue e non vanno inventate.
     """
-    logger.info("ai_categorization_started", merchant=merchant, amount=amount, 
-                user_categories_count=len(user_categories))
-    
-    # If no user categories, can't categorize
     if not user_categories:
-        logger.info("no_user_categories_available", merchant=merchant)
         return {
             "category_id": None,
             "category_name": None,
             "confidence": 0.0,
             "needs_review": True,
-            "reasoning": "L'utente non ha ancora configurato categorie"
+            "reasoning": "Nessuna categoria configurata",
+            "source": "none",
         }
-    
+
+    by_rules = categorize_by_rules(merchant, user_categories)
+    if by_rules is not None:
+        return by_rules
+
+    if credentials is None:
+        return {
+            "category_id": None,
+            "category_name": None,
+            "confidence": 0.0,
+            "needs_review": True,
+            "reasoning": "Da categorizzare a mano",
+            "source": "none",
+        }
+
+    catalogo = "\n".join(f"- {c['id']} | {c['name']}" for c in user_categories)
+    system_prompt = f"""Assegni una categoria a una transazione bancaria.
+
+Categorie disponibili (devi sceglierne una fra queste, nessuna esclusa e
+nessuna inventata):
+{catalogo}
+
+Rispondi esclusivamente con un oggetto JSON:
+{{"category_id": "id esatto dall'elenco", "confidence": 0.0-1.0, "reasoning": "una riga"}}"""
+
+    user_prompt = f"""Esercente: {merchant}
+Importo: €{amount:.2f}
+Descrizione: {description or "non disponibile"}
+Data: {date or "non disponibile"}"""
+
     try:
-        llm = get_llm_client()
-        
-        # Build category list for prompt
-        categories_text = "\\n".join([
-            f"- ID: {cat['id']} | Nome: {cat['name']}" 
-            for cat in user_categories
-        ])
-        category_names = [cat['name'] for cat in user_categories]
-        
-        system_prompt = f"""
-Sei Savy, un assistente AI esperto nella categorizzazione di transazioni finanziarie.
-
-L'utente ha definito QUESTE categorie di spesa:
-{categories_text}
-
-Il tuo compito è scegliere la categoria PIÙ APPROPRIATA dalla lista sopra.
-
-REGOLE:
-1. DEVI scegliere SOLO tra le categorie dell'utente elencate sopra
-2. Se la transazione sembra "Spesa" o "Alimentari" → scegli la categoria con nome simile
-3. Se "Amazon" o "Shopping" → cerca una categoria simile a Shopping/Acquisti
-4. Se non trovi una categoria adatta → scegli la più generica (tipo "Altro" se esiste)
-5. Restituisci l'ID esatto della categoria scelta
-
-Rispondi SOLO con JSON:
-{{
-    "category_id": "ID_ESATTO_DALLA_LISTA",
-    "category_name": "NOME_ESATTO_DALLA_LISTA",
-    "confidence": 0.95,
-    "needs_review": false,
-    "reasoning": "Breve spiegazione"
-}}
-"""
-        
-        human_prompt = f"""
-Categorizza questa transazione scegliendo tra le categorie dell'utente:
-
-- Merchant: {merchant}
-- Importo: €{amount:.2f}
-- Descrizione: {description or "Non disponibile"}
-
-Categorie disponibili: {', '.join(category_names)}
-
-Rispondi con il JSON contenente l'ID e nome della categoria scelta.
-"""
-        
-        messages = [
-            SystemMessage(content=system_prompt),
-            HumanMessage(content=human_prompt)
-        ]
-        
-        response = llm.invoke(messages)
-        
-        # Parse JSON response
-        try:
-            content = response.content.strip()
-            
-            # Remove markdown code blocks
-            if content.startswith("```json"):
-                content = content.replace("```json", "").replace("```", "").strip()
-            elif content.startswith("```"):
-                content = content.replace("```", "").strip()
-            
-            result = json.loads(content)
-            
-            # Validate that the returned category_id exists in user's categories
-            returned_id = result.get("category_id")
-            returned_name = result.get("category_name")
-            
-            # Verify the ID is valid
-            valid_ids = {cat['id'] for cat in user_categories}
-            if returned_id not in valid_ids:
-                # Try to match by name instead
-                for cat in user_categories:
-                    if cat['name'].lower() == str(returned_name).lower():
-                        returned_id = cat['id']
-                        returned_name = cat['name']
-                        break
-                else:
-                    # Still no match - use first category as fallback
-                    logger.warning("ai_returned_invalid_category", 
-                                   returned_id=returned_id, 
-                                   valid_ids=list(valid_ids))
-                    returned_id = user_categories[0]['id']
-                    returned_name = user_categories[0]['name']
-                    result["confidence"] = 0.5
-                    result["needs_review"] = True
-            
-            result["category_id"] = returned_id
-            result["category_name"] = returned_name
-            result.setdefault("confidence", 0.8)
-            result.setdefault("needs_review", result.get("confidence", 0.8) < 0.7)
-            result.setdefault("reasoning", "Categorizzazione AI")
-            
-            logger.info(
-                "ai_categorization_completed",
-                merchant=merchant,
-                category_id=returned_id,
-                category_name=returned_name,
-                confidence=result["confidence"]
-            )
-            
-            return result
-            
-        except (json.JSONDecodeError, ValueError) as e:
-            logger.warning("ai_categorization_parse_error", error=str(e), content=response.content)
-            
-            # Fallback: try to match merchant to common patterns
-            merchant_lower = merchant.lower()
-            
-            # Try to find a matching category by common patterns
-            for cat in user_categories:
-                cat_lower = cat['name'].lower()
-                # Common grocery store names
-                if any(store in merchant_lower for store in ["esselunga", "carrefour", "conad", "lidl", "aldi", "coop", "eurospin"]):
-                    if any(word in cat_lower for word in ["spesa", "alimentari", "groceries", "cibo"]):
-                        return {
-                            "category_id": cat['id'],
-                            "category_name": cat['name'],
-                            "confidence": 0.85,
-                            "needs_review": False,
-                            "reasoning": f"Riconosciuto supermercato: {merchant}"
-                        }
-                # Transport
-                if any(word in merchant_lower for word in ["atm", "trenord", "uber", "taxi", "metro", "autostrada"]):
-                    if any(word in cat_lower for word in ["trasport", "transport", "auto", "viaggio"]):
-                        return {
-                            "category_id": cat['id'],
-                            "category_name": cat['name'],
-                            "confidence": 0.85,
-                            "needs_review": False,
-                            "reasoning": f"Riconosciuto trasporto: {merchant}"
-                        }
-            
-            # No pattern match - return first category with low confidence for review
-            return {
-                "category_id": user_categories[0]['id'],
-                "category_name": user_categories[0]['name'],
-                "confidence": 0.4,
-                "needs_review": True,
-                "reasoning": f"Categoria non determinata per {merchant}, da rivedere"
-            }
-    
-    except Exception as e:
-        logger.error("ai_categorization_failed", error=str(e))
+        result = await chat_json(
+            credentials, system_prompt, user_prompt, max_tokens=256, temperature=0.0
+        )
+    except AiError as exc:
+        logger.warning("categorization_failed", provider=credentials.provider.id)
         return {
             "category_id": None,
             "category_name": None,
             "confidence": 0.0,
             "needs_review": True,
-            "reasoning": f"Errore AI: {str(e)}"
+            "reasoning": exc.message,
+            "source": "none",
         }
+
+    valid = {c["id"]: c["name"] for c in user_categories}
+    category_id = result.get("category_id")
+    if category_id not in valid:
+        # Il modello ha restituito un identificativo che non esiste: si lascia
+        # la transazione da rivedere invece di assegnarla a caso.
+        logger.info("categorization_invalid_id", provider=credentials.provider.id)
+        return {
+            "category_id": None,
+            "category_name": None,
+            "confidence": 0.0,
+            "needs_review": True,
+            "reasoning": "Categoria non riconosciuta, da rivedere",
+            "source": "none",
+        }
+
+    try:
+        confidence = float(result.get("confidence", 0.8))
+    except (TypeError, ValueError):
+        confidence = 0.8
+
+    return {
+        "category_id": category_id,
+        "category_name": valid[category_id],
+        "confidence": confidence,
+        "needs_review": confidence < 0.7,
+        "reasoning": result.get("reasoning") or "Categorizzazione AI",
+        "source": "ai",
+    }

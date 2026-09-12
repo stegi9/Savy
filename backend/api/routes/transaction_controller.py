@@ -14,6 +14,7 @@ from repositories.user_repository import UserRepository
 from repositories.category_repository import CategoryRepository
 from repositories.merchant_rule_repository import MerchantRuleRepository
 from services.llm_service import categorize_with_ai
+from services.ai.credentials import AiCredentials, ai_credentials
 from schemas import StandardResponse
 from api.dependencies.auth import get_current_user
 from models.user import User
@@ -52,7 +53,8 @@ class TransactionResponse(BaseModel):
 async def create_transaction(
     request: TransactionCreateRequest = Body(...),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    credentials: AiCredentials | None = Depends(ai_credentials),
 ):
     """
     Create a new transaction with optional AI categorization.
@@ -151,11 +153,16 @@ async def create_transaction(
                         for cat in filtered_categories
                     ]
                     
+                    # Prima le regole sui nomi degli esercenti, poi il
+                    # modello dell'utente se ne ha configurato uno. Senza
+                    # chiave la transazione resta da categorizzare a mano,
+                    # senza che nulla fallisca.
                     ai_result = await categorize_with_ai(
                         merchant=request.merchant,
                         amount=request.amount,
                         user_categories=user_categories_for_ai,
-                        description=request.description or ""
+                        description=request.description or "",
+                        credentials=credentials,
                     )
                     
                     # AI now returns category_id and category_name directly

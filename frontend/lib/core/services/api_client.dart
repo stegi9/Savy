@@ -2,12 +2,19 @@ import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:logger/logger.dart';
 
+import 'package:savy_frontend/core/services/ai_settings_service.dart';
 import 'package:savy_frontend/core/services/storage_helper.dart';
 
 /// Centralized API client for all backend communication
 class ApiClient {
+  /// Percorsi le cui richieste possono usare l'intelligenza artificiale.
+  /// Solo a questi viene allegata la chiave dell'utente: non ha senso, e non
+  /// sarebbe prudente, spedirla anche alle chiamate che non la useranno.
+  static const _aiPaths = {'/chat', '/transactions/', '/transactions'};
+
   final Dio _dio;
   final FlutterSecureStorage _storage;
+  final AiSettingsService _aiSettings;
   final Logger _logger = Logger(
     printer: PrettyPrinter(
       methodCount: 0,
@@ -21,7 +28,9 @@ class ApiClient {
   ApiClient({
     required String baseUrl,
     FlutterSecureStorage? storage,
+    AiSettingsService? aiSettings,
   })  : _storage = storage ?? StorageHelper.instance,
+        _aiSettings = aiSettings ?? AiSettingsService(),
         _dio = Dio(BaseOptions(
           baseUrl: baseUrl,
           connectTimeout: const Duration(seconds: 10),
@@ -57,11 +66,20 @@ class ApiClient {
           _logger.w('No auth token found in storage');
         }
         
-        _logger.d('Request: ${options.method} ${options.uri}');
+        // La chiave AI viaggia solo verso gli endpoint che la useranno.
+        if (_aiPaths.contains(options.path)) {
+          final settings = await _aiSettings.load();
+          options.headers.addAll(AiSettingsService.headers(settings));
+        }
+
+        // Si registra il percorso, mai le intestazioni: conterrebbero sia il
+        // token di sessione sia la chiave AI dell'utente.
+        _logger.d('Request: ${options.method} ${options.path}');
         return handler.next(options);
       },
       onResponse: (response, handler) {
-        _logger.d('Response: ${response.statusCode} from ${response.requestOptions.uri}');
+        _logger.d(
+            'Response: ${response.statusCode} from ${response.requestOptions.path}');
         return handler.next(response);
       },
       onError: (error, handler) async {
@@ -309,5 +327,33 @@ class ApiClient {
     }
     throw Exception('Failed to sync bank data: ${response.data['message']}');
   }
-}
 
+  // ============================================================================
+  // INTELLIGENZA ARTIFICIALE
+  // ============================================================================
+
+  /// Elenco dei fornitori supportati dal backend.
+  Future<List<AiProvider>> getAiProviders() async {
+    final response = await _dio.get('/ai/providers');
+    return AiSettingsService.parseProviders(response.data);
+  }
+
+  /// Collauda una chiave prima che l'utente la salvi.
+  ///
+  /// La chiave viaggia nel corpo e non nell'URL: i parametri di query
+  /// finiscono nei log dei server e dei proxy intermedi.
+  Future<Map<String, dynamic>> validateAiKey({
+    required String provider,
+    String? apiKey,
+    String? model,
+    String? baseUrl,
+  }) async {
+    final response = await _dio.post('/ai/validate', data: {
+      'provider': provider,
+      if (apiKey != null && apiKey.isNotEmpty) 'api_key': apiKey,
+      if (model != null && model.isNotEmpty) 'model': model,
+      if (baseUrl != null && baseUrl.isNotEmpty) 'base_url': baseUrl,
+    });
+    return response.data as Map<String, dynamic>;
+  }
+}

@@ -2,7 +2,7 @@
 LangGraph StateGraph definition for the AI Financial Coach.
 This is the core orchestration logic for the agent.
 """
-from typing import TypedDict, List, Dict, Any
+from typing import Any, Dict, List, Optional, TypedDict
 from langgraph.graph import StateGraph, END
 import structlog
 
@@ -27,6 +27,10 @@ class AgentState(TypedDict):
     reasoning: str
     optimization_leads: List[Dict[str, Any]]
     messages: List[Dict[str, str]]
+    # Credenziali AI dell'utente, valide per questa sola esecuzione. Viaggiano
+    # nello stato perché è il nodo di ragionamento a usarle, non il chiamante.
+    # Nessun nodo deve scriverle altrove.
+    ai_credentials: Optional[Any]
 
 
 # ============================================================================
@@ -74,7 +78,9 @@ def create_graph() -> StateGraph:
 # HELPER FUNCTIONS
 # ============================================================================
 
-async def invoke_agent(user_id: str, user_query: str) -> AgentState:
+async def invoke_agent(
+    user_id: str, user_query: str, ai_credentials: Optional[Any] = None
+) -> AgentState:
     """
     High-level function to invoke the agent graph.
     
@@ -96,7 +102,8 @@ async def invoke_agent(user_id: str, user_query: str) -> AgentState:
         "decision": "",
         "reasoning": "",
         "optimization_leads": [],
-        "messages": []
+        "messages": [],
+        "ai_credentials": ai_credentials,
     }
     
     logger.info("agent_invocation_started", user_id=user_id, query=user_query)

@@ -8,6 +8,7 @@ from services.chat_service import ChatService
 from schemas import ChatRequest, ChatResponse
 from api.dependencies.auth import get_current_user
 from models.user import User
+from services.ai.credentials import AiCredentials, ai_credentials
 from utils.exceptions import LLMServiceException, DatabaseException, ValidationException
 from utils.validators import validate_user_query
 import structlog
@@ -21,7 +22,8 @@ router = APIRouter(prefix="/chat", tags=["Chat"])
 async def chat_endpoint(
     request: ChatRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    credentials: AiCredentials | None = Depends(ai_credentials),
 ):
     """
     Chat endpoint for "Cocktail Check" AI coach.
@@ -42,7 +44,9 @@ async def chat_endpoint(
     
     try:
         service = ChatService(db)
-        result = await service.process_chat_message(current_user.id, request.message)
+        result = await service.process_chat_message(
+            current_user.id, request.message, credentials
+        )
         
         logger.info(
             "chat_request_completed",
@@ -53,6 +57,8 @@ async def chat_endpoint(
         return ChatResponse(
             decision=result["decision"],
             reasoning=result["reasoning"],
+            suggestion=result.get("suggestion"),
+            ai_source=result.get("ai_source", "rules"),
         )
         
     except LLMServiceException as e:

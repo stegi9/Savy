@@ -32,15 +32,18 @@ async def coach_reasoning(state: Dict[str, Any]) -> Dict[str, Any]:
     logger.info("coach_reasoning_started", query=user_query)
     
     try:
-        # Use LLM for intelligent reasoning
         from services.llm_service import get_financial_advice
-        
-        user_id = state.get("user_id")
-        
-        result = await get_financial_advice(user_query, analysis)
+
+        # Le credenziali arrivano dallo stato: se l'utente non ha configurato
+        # l'AI valgono None e il servizio risponde comunque, calcolando.
+        result = await get_financial_advice(
+            user_query, analysis, state.get("ai_credentials")
+        )
         
         state["decision"] = result.get("decision", "caution")
         state["reasoning"] = result.get("reasoning", "Non riesco ad analizzare la tua situazione.")
+        state["suggestion"] = result.get("suggestion")
+        state["ai_source"] = result.get("source", "rules")
         
         logger.info("coach_reasoning_completed", decision=state["decision"])
         

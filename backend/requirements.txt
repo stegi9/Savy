@@ -15,10 +15,8 @@ pymysql>=1.1.0           # MySQL: solo per le installazioni locali preesistenti
 # SQLite è incluso in Python e non richiede driver
 
 # AI: l'orchestrazione resta, la chiave arriva dall'utente a ogni richiesta
-langchain>=0.3.0
 langchain-core>=0.3.0
 langgraph>=0.2.0
-langchain-google-genai>=2.0.0
 
 # Autenticazione
 python-jose[cryptography]==3.3.0

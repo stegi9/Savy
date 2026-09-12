@@ -1,0 +1,342 @@
+"""
+Client unificato verso i fornitori di AI.
+
+Tre dialetti coprono tutti i servizi supportati: quello di OpenAI, adottato
+anche da OpenRouter, Groq, Mistral e Ollama; quello di Google Gemini; quello
+di Anthropic. Il resto del backend non sa quale sia in uso: chiama `chat()`
+e riceve testo.
+"""
+import json
+from typing import Any, Dict, List, Optional
+
+import httpx
+import structlog
+
+from services.ai.credentials import AiCredentials
+
+logger = structlog.get_logger()
+
+# Le richieste AI possono essere lente, ma non devono tenere occupato un
+# worker all'infinito: oltre questa soglia è più utile un errore chiaro.
+TIMEOUT = httpx.Timeout(connect=10.0, read=60.0, write=10.0, pool=10.0)
+
+
+class AiError(Exception):
+    """
+    Errore di una chiamata AI, con un messaggio già leggibile dall'utente.
+
+    `retryable` distingue un problema momentaneo (limite di frequenza, servizio
+    non raggiungibile) da uno che richiede un intervento dell'utente (chiave
+    sbagliata, credito esaurito): l'interfaccia può proporre "riprova" solo
+    nel primo caso.
+    """
+
+    def __init__(self, message: str, *, retryable: bool = False):
+        super().__init__(message)
+        self.message = message
+        self.retryable = retryable
+
+
+def _headers(creds: AiCredentials) -> Dict[str, str]:
+    """Intestazioni di autenticazione, diverse per ciascun dialetto."""
+    dialect = creds.provider.dialect
+    if dialect == "gemini":
+        return {"x-goog-api-key": creds.api_key or "", "Content-Type": "application/json"}
+    if dialect == "anthropic":
+        return {
+            "x-api-key": creds.api_key or "",
+            "anthropic-version": "2023-06-01",
+            "Content-Type": "application/json",
+        }
+    headers = {"Content-Type": "application/json"}
+    if creds.api_key:
+        headers["Authorization"] = f"Bearer {creds.api_key}"
+    return headers
+
+
+def _build_request(
+    creds: AiCredentials,
+    system: str,
+    user: str,
+    max_tokens: int,
+    temperature: float,
+) -> tuple[str, Dict[str, Any]]:
+    """Traduce la coppia (istruzioni, domanda) nel formato del fornitore."""
+    dialect = creds.provider.dialect
+
+    if dialect == "gemini":
+        # Gemini tiene le istruzioni di sistema in un campo separato invece
+        # che fra i messaggi.
+        url = f"{creds.base_url}/models/{creds.model}:generateContent"
+        payload = {
+            "system_instruction": {"parts": [{"text": system}]},
+            "contents": [{"role": "user", "parts": [{"text": user}]}],
+            "generationConfig": {
+                "temperature": temperature,
+                "maxOutputTokens": max_tokens,
+                "responseMimeType": "application/json",
+            },
+        }
+        return url, payload
+
+    if dialect == "anthropic":
+        url = f"{creds.base_url}/messages"
+        payload = {
+            "model": creds.model,
+            "system": system,
+            "messages": [{"role": "user", "content": user}],
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+        }
+        return url, payload
+
+    # Dialetto OpenAI
+    url = f"{creds.base_url}/chat/completions"
+    payload = {
+        "model": creds.model,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+        "max_tokens": max_tokens,
+        "temperature": temperature,
+    }
+    return url, payload
+
+
+def _extract_text(creds: AiCredentials, data: Dict[str, Any]) -> str:
+    """Estrae il testo dalla risposta, qualunque sia la forma del fornitore."""
+    dialect = creds.provider.dialect
+    try:
+        if dialect == "gemini":
+            parts = data["candidates"][0]["content"]["parts"]
+            return "".join(part.get("text", "") for part in parts)
+        if dialect == "anthropic":
+            blocks = data["content"]
+            return "".join(b.get("text", "") for b in blocks if b.get("type") == "text")
+        return data["choices"][0]["message"]["content"] or ""
+    except (KeyError, IndexError, TypeError) as exc:
+        # Non registriamo il corpo della risposta: alcuni fornitori vi
+        # riportano parte della richiesta, e non vogliamo rischiare di
+        # scrivere nei log qualcosa che riguarda l'utente.
+        logger.warning(
+            "ai_response_unexpected_shape",
+            provider=creds.provider.id,
+            missing=str(exc),
+        )
+        raise AiError(
+            "Il servizio AI ha risposto in un formato inatteso. "
+            "Se il problema persiste, prova a scegliere un altro modello."
+        )
+
+
+def _explain_http_error(creds: AiCredentials, response: httpx.Response) -> AiError:
+    """
+    Traduce un codice di errore in una frase che dice cosa fare.
+
+    È la parte che più incide sull'esperienza: davanti a un 401 l'utente deve
+    capire che la chiave è sbagliata, non leggere "errore 401".
+    """
+    label = creds.provider.label
+    status = response.status_code
+
+    if status in (401, 403):
+        return AiError(
+            f"La chiave {label} non è stata accettata. Controlla di averla "
+            f"copiata per intero e che non sia stata revocata."
+        )
+    if status == 404:
+        return AiError(
+            f"Il modello «{creds.model}» non esiste su {label}, o la tua chiave "
+            f"non vi ha accesso. Scegline un altro nelle impostazioni."
+        )
+    if status == 429:
+        return AiError(
+            f"Hai raggiunto il limite di richieste di {label}. "
+            f"Attendi qualche minuto e riprova.",
+            retryable=True,
+        )
+    if status == 402:
+        return AiError(
+            f"Il credito del tuo account {label} è esaurito. "
+            f"Ricaricalo oppure passa a un fornitore con piano gratuito."
+        )
+    if status >= 500:
+        return AiError(
+            f"{label} non sta rispondendo in questo momento. Riprova fra poco.",
+            retryable=True,
+        )
+    # Per gli altri casi si prova a riportare il messaggio del fornitore, che
+    # di solito è già in una forma comprensibile.
+    detail = ""
+    try:
+        body = response.json()
+        detail = (
+            body.get("error", {}).get("message")
+            if isinstance(body.get("error"), dict)
+            else body.get("error") or body.get("message") or ""
+        )
+    except Exception:
+        detail = ""
+    return AiError(f"{label} ha rifiutato la richiesta{': ' + detail if detail else '.'}")
+
+
+async def chat(
+    creds: AiCredentials,
+    system: str,
+    user: str,
+    *,
+    max_tokens: int = 1024,
+    temperature: float = 0.7,
+) -> str:
+    """
+    Invia una richiesta al fornitore scelto dall'utente e restituisce il testo.
+
+    Solleva AiError con un messaggio già presentabile in caso di problema.
+    """
+    url, payload = _build_request(creds, system, user, max_tokens, temperature)
+
+    # Si registra il fornitore e il modello, mai la chiave né il contenuto.
+    logger.info("ai_request", provider=creds.provider.id, model=creds.model)
+
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT) as http:
+            response = await http.post(url, headers=_headers(creds), json=payload)
+    except httpx.ConnectError:
+        if creds.provider.id == "ollama":
+            raise AiError(
+                "Non riesco a raggiungere Ollama. Verifica che sia in esecuzione "
+                "e che l'indirizzo nelle impostazioni sia corretto."
+            )
+        raise AiError(
+            f"Non riesco a raggiungere {creds.provider.label}. Controlla la "
+            f"connessione e riprova.",
+            retryable=True,
+        )
+    except httpx.TimeoutException:
+        raise AiError(
+            f"{creds.provider.label} ha impiegato troppo tempo a rispondere. "
+            f"Riprova, oppure scegli un modello più veloce.",
+            retryable=True,
+        )
+
+    if response.status_code >= 400:
+        logger.warning(
+            "ai_request_failed",
+            provider=creds.provider.id,
+            model=creds.model,
+            status=response.status_code,
+        )
+        raise _explain_http_error(creds, response)
+
+    return _extract_text(creds, response.json())
+
+
+async def chat_json(
+    creds: AiCredentials,
+    system: str,
+    user: str,
+    *,
+    max_tokens: int = 1024,
+    temperature: float = 0.7,
+) -> Dict[str, Any]:
+    """
+    Come `chat`, ma si aspetta un oggetto JSON e lo restituisce già decodificato.
+
+    I modelli tendono a racchiudere il JSON in un blocco di codice markdown
+    nonostante le istruzioni contrarie: la ripulitura è fatta qui, una volta
+    sola, invece che in ogni punto di chiamata.
+    """
+    raw = await chat(
+        creds, system, user, max_tokens=max_tokens, temperature=temperature
+    )
+    text = raw.strip()
+
+    if text.startswith("```"):
+        # Toglie la prima riga (``` o ```json) e l'eventuale chiusura finale.
+        text = text.split("\n", 1)[-1] if "\n" in text else ""
+        if text.rstrip().endswith("```"):
+            text = text.rstrip()[:-3]
+        text = text.strip()
+
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        # Ultimo tentativo: isolare il primo oggetto JSON nel testo, nel caso
+        # il modello abbia aggiunto una frase di accompagnamento.
+        start, end = text.find("{"), text.rfind("}")
+        if start != -1 and end > start:
+            try:
+                parsed = json.loads(text[start : end + 1])
+            except json.JSONDecodeError:
+                raise AiError(
+                    "Il modello non ha risposto nel formato richiesto. "
+                    "Riprova, oppure scegli un modello più capace."
+                )
+        else:
+            raise AiError(
+                "Il modello non ha risposto nel formato richiesto. "
+                "Riprova, oppure scegli un modello più capace."
+            )
+
+    if not isinstance(parsed, dict):
+        raise AiError("Il modello ha risposto con un formato non previsto.")
+    return parsed
+
+
+async def list_models(creds: AiCredentials) -> List[str]:
+    """
+    Elenca i modelli disponibili per quella chiave.
+
+    Serve alla schermata impostazioni per proporre una scelta reale invece di
+    un elenco fisso che può non corrispondere al piano dell'utente. Se il
+    fornitore non espone l'elenco, si ripiega sui modelli suggeriti.
+    """
+    provider = creds.provider
+    if provider.dialect == "anthropic":
+        # Anthropic non espone un elenco pubblico consultabile con la chiave.
+        return provider.suggested_models
+
+    url = (
+        f"{creds.base_url}/models"
+        if provider.dialect == "openai"
+        else f"{creds.base_url}/models"
+    )
+
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT) as http:
+            response = await http.get(url, headers=_headers(creds))
+        if response.status_code >= 400:
+            return provider.suggested_models
+        data = response.json()
+    except (httpx.HTTPError, ValueError):
+        return provider.suggested_models
+
+    if provider.dialect == "gemini":
+        names = [
+            m.get("name", "").removeprefix("models/")
+            for m in data.get("models", [])
+            if "generateContent" in m.get("supportedGenerationMethods", [])
+        ]
+    else:
+        names = [m.get("id", "") for m in data.get("data", [])]
+
+    names = sorted({n for n in names if n})
+    return names or provider.suggested_models
+
+
+async def verify(creds: AiCredentials) -> None:
+    """
+    Verifica che la chiave funzioni davvero, con una chiamata minima.
+
+    Elencare i modelli non basta come prova: alcune chiavi leggono l'elenco
+    ma non hanno credito per generare. Qui si chiede una risposta vera, la
+    più corta possibile.
+    """
+    await chat(
+        creds,
+        system="Rispondi con la sola parola: ok",
+        user="Test di connessione.",
+        max_tokens=16,
+        temperature=0.0,
+    )

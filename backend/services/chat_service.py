@@ -17,7 +17,9 @@ class ChatService:
     def __init__(self, db: Session):
         self.user_repo = UserRepository(db)
     
-    async def process_chat_message(self, user_id: str, message: str) -> dict:
+    async def process_chat_message(
+        self, user_id: str, message: str, ai_credentials=None
+    ) -> dict:
         """Process a chat message through the AI agent."""
         logger.info("processing_chat_message", user_id=user_id)
         
@@ -25,7 +27,8 @@ class ChatService:
             # Invoke the LangGraph agent
             result = await invoke_agent(
                 user_id=user_id,
-                user_query=message
+                user_query=message,
+                ai_credentials=ai_credentials,
             )
             
             # Parse reasoning if it's in JSON format
@@ -50,6 +53,10 @@ class ChatService:
                 "reasoning": reasoning_text,
                 "balance": result.get("balance", 0.0),
                 "upcoming_bills": result.get("upcoming_bills", []),
+                "suggestion": result.get("suggestion"),
+                # Dice all'app se la risposta viene dal modello dell'utente o
+                # dal calcolo, così può invitare a configurare l'AI.
+                "ai_source": result.get("ai_source", "rules"),
             }
             
         except Exception as e:

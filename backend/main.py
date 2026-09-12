@@ -21,6 +21,7 @@ from api.routes import (
     bill_router,
     deep_dive_router,
 )
+from api.routes import ai_controller
 from api.routes import gdpr_controller
 from schemas import HealthResponse
 from utils.rate_limit import RateLimitMiddleware
@@ -246,20 +247,14 @@ async def detailed_health_check(db: Session = Depends(get_db)):
             "error": str(e)
         }
     
-    # Check LLM service (optional, don't fail health check if unavailable)
-    try:
-        from services.llm_service import get_llm_client
-        llm = get_llm_client()
-        health_status["components"]["llm"] = {
-            "status": "configured",
-            "model": "gemini-2.0-flash-exp",
-            "message": "LLM client initialized"
-        }
-    except Exception as e:
-        health_status["components"]["llm"] = {
-            "status": "warning",
-            "error": str(e)
-        }
+    # Non esiste un servizio AI lato server da controllare: le chiavi sono
+    # degli utenti e arrivano a ogni richiesta. Si riporta solo quali
+    # fornitori il backend sa contattare.
+    from services.ai.providers import PROVIDERS
+    health_status["components"]["ai"] = {
+        "status": "bring-your-own-key",
+        "providers": sorted(PROVIDERS),
+    }
     
     return health_status
 
@@ -278,6 +273,7 @@ app.include_router(user_router, prefix=settings.api_v1_prefix)
 app.include_router(bill_router, prefix=settings.api_v1_prefix)
 app.include_router(deep_dive_router, prefix=settings.api_v1_prefix)
 app.include_router(gdpr_controller.router, prefix=settings.api_v1_prefix)
+app.include_router(ai_controller.router, prefix=settings.api_v1_prefix)
 
 
 # ============================================================================

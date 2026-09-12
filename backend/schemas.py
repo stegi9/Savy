@@ -339,6 +339,9 @@ class ChatResponse(BaseModel):
     suggestion: Optional[str] = None
     optimization_leads: List[OptimizationLeadResponse] = []
     metadata: Optional[Dict[str, Any]] = None
+    # "ai" se la risposta viene dal modello dell'utente, "rules" se dal
+    # calcolo: permette all'app di invitare a configurare una chiave.
+    ai_source: str = "rules"
 
 
 class ChatMessageResponse(BaseModel):
