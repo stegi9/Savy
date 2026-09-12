@@ -15,6 +15,11 @@
     // riga, ricaricare la pagina mentre ci si trova su una di quelle rotte
     // darebbe 404 — ed è esattamente ciò che fa chi apre l'app installata
     // sulla schermata Home, che riparte sempre dall'ultimo indirizzo.
+    // Non aggiungere anche un file _redirects con "/* /index.html 200":
+    // quella è la forma che usa Cloudflare Pages, mentre qui il progetto è
+    // un Worker. Workers considera quella regola un ciclo infinito, perché
+    // gestisce già da sé la rimozione di .html e /index, e rifiuta l'intera
+    // pubblicazione. Il comportamento voluto lo ottiene questa riga.
     "not_found_handling": "single-page-application"
   }
 }

@@ -90,6 +90,12 @@ Da fare una volta sola. Conta circa quaranta minuti, quasi tutti di attesa.
 `frontend/build/web` e di restituire `index.html` per qualunque indirizzo
 sconosciuto.
 
+Non va aggiunto anche un file `_redirects` con `/* /index.html 200`: quella
+è la forma che usa Cloudflare **Pages**, mentre questo progetto è un
+**Worker**. Workers legge quella regola come un ciclo infinito, perché
+gestisce già da sé la rimozione di `.html` e `/index`, e rifiuta l'intera
+pubblicazione.
+
 Quella seconda parte non è un dettaglio: Savy gestisce la navigazione dentro
 l'app, quindi `/dashboard` e `/settings/ai` non corrispondono ad alcun file
 sul server. Senza, ricaricare la pagina su una di quelle rotte darebbe 404 —
