@@ -545,6 +545,10 @@ class SpendingReportResponse(BaseModel):
 class DeepDiveRequest(BaseModel):
     """Request for deep dive analytics."""
     period: str = Field("monthly", description="Period: 'monthly', '3months', 'yearly'")
+    # Assente significa "tutti i conti insieme", che è la vista predefinita.
+    account_id: Optional[str] = Field(
+        None, description="Limita l'analisi a un singolo conto"
+    )
 
 
 class CategoryTrend(BaseModel):

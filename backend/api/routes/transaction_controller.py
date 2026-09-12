@@ -15,6 +15,8 @@ from repositories.category_repository import CategoryRepository
 from repositories.merchant_rule_repository import MerchantRuleRepository
 from services.llm_service import categorize_with_ai
 from services.ai.credentials import AiCredentials, ai_credentials
+from services.account_service import AccountService
+from utils.exceptions import SavyException
 from schemas import StandardResponse
 from api.dependencies.auth import get_current_user
 from models.user import User
@@ -28,10 +30,21 @@ class TransactionCreateRequest(BaseModel):
     """Request to create a transaction."""
     merchant: str = Field(..., description="Merchant/store name")
     amount: float = Field(..., description="Transaction amount")
-    transaction_type: str = Field("expense", description="Transaction type: 'expense' or 'income'")
+    transaction_type: str = Field(
+        "expense", description="'expense', 'income' oppure 'transfer'"
+    )
     description: Optional[str] = Field(None, description="Transaction description")
     date: DateType = Field(..., description="Transaction date (YYYY-MM-DD)")
     auto_categorize: bool = Field(True, description="Auto-categorize with AI")
+
+    # Conto su cui registrare. Se assente si usa il primo conto dell'utente,
+    # così le app non aggiornate continuano a funzionare.
+    account_id: Optional[str] = Field(None, description="Conto di addebito o accredito")
+
+    # Solo per i trasferimenti: dove arrivano i soldi.
+    transfer_account_id: Optional[str] = Field(
+        None, description="Conto di destinazione, richiesto per i trasferimenti"
+    )
 
 
 class TransactionResponse(BaseModel):
@@ -72,11 +85,43 @@ async def create_transaction(
         )
         
         transaction_repo = TransactionRepository(db)
-        
-        # Validate transaction type FIRST
+        account_service = AccountService(db)
+
         tx_type = request.transaction_type.lower()
-        if tx_type not in ["expense", "income"]:
+        if tx_type not in ["expense", "income", "transfer"]:
             tx_type = "expense"
+
+        # ============================================================
+        # Conto di addebito
+        # ============================================================
+        if request.account_id:
+            account = account_service.repo.get(request.account_id, current_user.id)
+            if not account:
+                raise SavyException(
+                    status_code=403,
+                    detail="Questo conto non esiste o non ti appartiene",
+                )
+            account_id = account.id
+        else:
+            # Nessun conto indicato: si usa il primo dell'utente, creandone
+            # uno se è la prima volta. Così le app non ancora aggiornate
+            # continuano a registrare spese invece di ricevere un errore.
+            account_id = account_service.ensure_default(
+                current_user.id, currency=current_user.currency or "EUR"
+            ).id
+
+        # ============================================================
+        # Trasferimenti
+        # ============================================================
+        transfer_account_id = None
+        if tx_type == "transfer":
+            account_service.validate_transfer(
+                current_user.id, account_id, request.transfer_account_id
+            )
+            transfer_account_id = request.transfer_account_id
+            # Spostare soldi fra conti propri non è una spesa: non ha
+            # categoria, e i report lo escludono per non gonfiare i totali.
+            request.auto_categorize = False
         
         # Initialize categorization variables
         category_id = None
@@ -203,24 +248,20 @@ async def create_transaction(
             description=request.description,
             date=request.date,
             ai_confidence=ai_confidence,
-            needs_review=needs_review
+            needs_review=needs_review,
+            account_id=account_id,
+            transfer_account_id=transfer_account_id,
         )
         
-        # Update user balance based on transaction type
-        user_repo = UserRepository(db)
-        current_balance = float(current_user.current_balance or 0)
-        if tx_type == "income":
-            new_balance = current_balance + request.amount  # Income adds to balance
-        else:
-            new_balance = current_balance - request.amount  # Expense subtracts
-        user_repo.update_balance(current_user.id, new_balance)
-        
+        # Il saldo non viene più aggiornato qui: si ricava dai movimenti a
+        # ogni lettura. Un contatore mantenuto a mano si disallinea al primo
+        # errore e da lì resta sbagliato senza che nessuno se ne accorga.
         logger.info(
             "transaction_created",
             transaction_id=transaction.id,
             user_id=current_user.id,
-            balance_updated=True,
-            new_balance=new_balance
+            account_id=transaction.account_id,
+            transaction_type=tx_type,
         )
         
         return {
@@ -242,6 +283,10 @@ async def create_transaction(
             "message": "Transazione creata con successo"
         }
         
+    except SavyException:
+        # Ha già il proprio codice di stato e un messaggio pensato per
+        # l'utente: intercettarla qui la trasformerebbe in un 500 muto.
+        raise
     except Exception as e:
         logger.error(
             "create_transaction_failed",
@@ -260,6 +305,7 @@ async def get_user_transactions(
     needs_review: Optional[bool] = None,
     start_date: Optional[DateType] = None,
     end_date: Optional[DateType] = None,
+    account_id: Optional[str] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -285,7 +331,8 @@ async def get_user_transactions(
             limit=limit,
             needs_review=needs_review,
             start_date=start_date,
-            end_date=end_date
+            end_date=end_date,
+            account_id=account_id,
         )
         
         result = []
@@ -450,16 +497,10 @@ async def delete_transaction(
         
         # Restore balance based on transaction type
         user_repo = UserRepository(db)
-        current_balance = float(current_user.current_balance or 0)
-        
-        if transaction.transaction_type == 'income':
-            # Deleting income: SUBTRACT from balance (remove the income)
-            new_balance = current_balance - float(transaction.amount)
-        else:
-            # Deleting expense: ADD back to balance (restore the spent money)
-            new_balance = current_balance + float(transaction.amount)
-        
-        user_repo.update_balance(current_user.id, new_balance)
+        # Nessun saldo da correggere: si ricava dai movimenti, e togliendo il
+        # movimento il saldo cambia da sé. La creazione aveva già smesso di
+        # aggiornarlo; lasciare la correzione solo qui avrebbe scalato due
+        # volte ogni transazione cancellata.
         
         # Delete transaction
         transaction_repo.delete(transaction_id)
@@ -468,7 +509,6 @@ async def delete_transaction(
             "transaction_deleted",
             transaction_id=transaction_id,
             user_id=current_user.id,
-            balance_restored=new_balance
         )
         
         return {

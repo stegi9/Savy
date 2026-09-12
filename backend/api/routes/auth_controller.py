@@ -104,6 +104,12 @@ async def register(
         
         logger.info("registration_successful", user_id=user.id, email=request.email)
         
+        # Ogni utente nasce con un conto: senza, la prima spesa non avrebbe
+        # dove andare. Creandolo qui l'invariante "esiste sempre almeno un
+        # conto" vale da subito, invece che dalla prima apertura dell'elenco.
+        from services.account_service import AccountService
+        AccountService(db).ensure_default(user.id, currency=user.currency or "EUR")
+
         # Send verification email in background
         background_tasks.add_task(send_verification_email, request.email, verification_token)
         

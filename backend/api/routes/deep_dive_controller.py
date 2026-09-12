@@ -48,7 +48,8 @@ async def get_deep_dive_analytics(
         # Generate analytics
         analytics = service.generate_deep_dive(
             user_id=current_user.id,
-            period=request.period
+            period=request.period,
+            account_id=request.account_id,
         )
         
         logger.info(

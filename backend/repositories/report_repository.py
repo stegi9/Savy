@@ -4,7 +4,7 @@ Repository for spending reports.
 from sqlalchemy.orm import Session
 from sqlalchemy import func, or_
 from datetime import datetime, date as date_type
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 import structlog
 
 from models.transaction import Transaction
@@ -23,7 +23,8 @@ class ReportRepository:
         self,
         user_id: str,
         start_date: datetime,
-        end_date: datetime
+        end_date: datetime,
+        account_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """
         Get spending grouped by category for a date range.
@@ -57,6 +58,7 @@ class ReportRepository:
                 .outerjoin(UserCategory, Transaction.category_id == UserCategory.id)
                 .filter(
                     Transaction.user_id == user_id,
+                    *([Transaction.account_id == account_id] if account_id else []),
                     Transaction.transaction_date >= start,
                     Transaction.transaction_date <= end,
                     # Only include EXPENSES, not income
@@ -106,7 +108,8 @@ class ReportRepository:
         self,
         user_id: str,
         start_date: datetime,
-        end_date: datetime
+        end_date: datetime,
+        account_id: Optional[str] = None,
     ) -> float:
         """
         Get total spending for a date range.
@@ -129,6 +132,7 @@ class ReportRepository:
                 self.db.query(func.sum(Transaction.amount))
                 .filter(
                     Transaction.user_id == user_id,
+                    *([Transaction.account_id == account_id] if account_id else []),
                     Transaction.transaction_date >= start,
                     Transaction.transaction_date <= end,
                     # Only include EXPENSES
@@ -160,7 +164,8 @@ class ReportRepository:
         self,
         user_id: str,
         start_date: datetime,
-        end_date: datetime
+        end_date: datetime,
+        account_id: Optional[str] = None,
     ) -> float:
         """
         Get total income for a date range.
@@ -182,6 +187,7 @@ class ReportRepository:
                 self.db.query(func.sum(Transaction.amount))
                 .filter(
                     Transaction.user_id == user_id,
+                    *([Transaction.account_id == account_id] if account_id else []),
                     Transaction.transaction_date >= start,
                     Transaction.transaction_date <= end,
                     Transaction.transaction_type == 'income'
@@ -211,7 +217,8 @@ class ReportRepository:
         category_id: str,
         start_date: datetime,
         end_date: datetime,
-        granularity: str = "daily"
+        granularity: str = "daily",
+        account_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """
         Get spending trend for a category over time.
@@ -238,6 +245,7 @@ class ReportRepository:
                 )
                 .filter(
                     Transaction.user_id == user_id,
+                    *([Transaction.account_id == account_id] if account_id else []),
                     Transaction.category_id == category_id,
                     Transaction.transaction_date >= start,
                     Transaction.transaction_date <= end,
@@ -264,7 +272,8 @@ class ReportRepository:
         self,
         user_id: str,
         start_date: datetime,
-        end_date: datetime
+        end_date: datetime,
+        account_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """
         Get cumulative spending by day for the period.
@@ -289,6 +298,7 @@ class ReportRepository:
                 )
                 .filter(
                     Transaction.user_id == user_id,
+                    *([Transaction.account_id == account_id] if account_id else []),
                     Transaction.transaction_date >= start,
                     Transaction.transaction_date <= end,
                     Transaction.transaction_type == 'expense'

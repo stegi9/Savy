@@ -2,7 +2,7 @@
 Service for deep dive analytics and AI insights.
 """
 from datetime import datetime, timedelta
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 import structlog
 from dateutil.relativedelta import relativedelta
 
@@ -22,7 +22,8 @@ class DeepDiveService:
     def generate_deep_dive(
         self,
         user_id: str,
-        period: str = "monthly"
+        period: str = "monthly",
+        account_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Generate deep dive analytics with AI insights.
@@ -53,6 +54,7 @@ class DeepDiveService:
             
             # Get current period spending by category
             current_categories = self.report_repo.get_spending_by_category(
+                account_id=account_id,
                 user_id=user_id,
                 start_date=start_date,
                 end_date=end_date
@@ -60,6 +62,7 @@ class DeepDiveService:
             
             # Get previous period spending by category
             previous_categories = self.report_repo.get_spending_by_category(
+                account_id=account_id,
                 user_id=user_id,
                 start_date=previous_start,
                 end_date=previous_end
@@ -77,6 +80,7 @@ class DeepDiveService:
             
             # Get income
             total_income = self.report_repo.get_total_income(
+                account_id=account_id,
                 user_id=user_id,
                 start_date=start_date,
                 end_date=end_date
@@ -126,6 +130,7 @@ class DeepDiveService:
                 # Get trend data (last 30 days for monthly, or proportional)
                 trend_start = max(start_date, end_date - timedelta(days=30))
                 trend_data = self.report_repo.get_category_trend(
+                account_id=account_id,
                     user_id=user_id,
                     category_id=cat_id,
                     start_date=trend_start,
@@ -146,6 +151,7 @@ class DeepDiveService:
             
             # Get cumulative spending data for current period
             current_cumulative = self.report_repo.get_daily_cumulative_spending(
+                account_id=account_id,
                 user_id=user_id,
                 start_date=start_date,
                 end_date=end_date
@@ -153,6 +159,7 @@ class DeepDiveService:
             
             # Get cumulative spending data for previous period (for comparison)
             previous_cumulative = self.report_repo.get_daily_cumulative_spending(
+                account_id=account_id,
                 user_id=user_id,
                 start_date=previous_start,
                 end_date=previous_end

@@ -2,6 +2,7 @@
 Modelli SQLAlchemy.
 """
 from .user import User
+from .account import Account
 from .category import UserCategory
 from .transaction import Transaction
 from .recurring_bill import RecurringBill
@@ -10,6 +11,7 @@ from .refresh_token import RefreshToken
 
 __all__ = [
     "User",
+    "Account",
     "UserCategory",
     "Transaction",
     "RecurringBill",

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from config import settings
 from db.database import init_db, get_db
 from api.routes import (
+    account_router,
     auth_router,
     category_router,
     chat_router,
@@ -263,6 +264,7 @@ async def detailed_health_check(db: Session = Depends(get_db)):
 # REGISTER ROUTERS
 # ============================================================================
 
+app.include_router(account_router, prefix=settings.api_v1_prefix)
 app.include_router(auth_router, prefix=settings.api_v1_prefix)
 app.include_router(category_router, prefix=settings.api_v1_prefix)
 app.include_router(chat_router, prefix=settings.api_v1_prefix)

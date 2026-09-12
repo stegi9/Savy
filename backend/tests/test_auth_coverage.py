@@ -69,12 +69,16 @@ def test_nessun_endpoint_accetta_l_identificativo_utente_dal_chiamante():
     """
     sospetti = []
 
+    # account_id non è in questo elenco: è un filtro legittimo, perché viene
+    # sempre incrociato con l'utente del token. Che quell'incrocio ci sia
+    # davvero lo verifica il test successivo, provandolo sul campo invece di
+    # dedurlo dal nome del parametro.
     for percorso, endpoint in _rotte_applicative():
         if percorso in PUBBLICHE:
             continue
         firma = inspect.signature(endpoint)
         for nome, parametro in firma.parameters.items():
-            if nome in {"user_id", "userId", "owner_id", "account_id"}:
+            if nome in {"user_id", "userId", "owner_id"}:
                 sospetti.append(f"{percorso} ({endpoint.__name__}) → parametro '{nome}'")
 
     assert not sospetti, (
@@ -140,3 +144,64 @@ def test_un_utente_non_vede_i_dati_di_un_altro(test_client):
     assert sue.status_code == 200
     testo = sue.text
     assert "Anna" not in testo, "un utente vede le transazioni di un altro"
+
+
+def test_il_filtro_per_conto_non_espone_i_conti_altrui(test_client):
+    """
+    Passare l'identificativo del conto di un altro non deve mostrare nulla.
+
+    Il filtro per conto è comodo e necessario, ma sarebbe una falla se
+    bastasse indovinare un identificativo per leggere i movimenti di
+    qualcun altro. Qui si prova con due account veri.
+    """
+    def registra(email):
+        r = test_client.post(
+            "/api/v1/auth/register",
+            json={"email": email, "password": "TestPass123!", "full_name": "Prova"},
+        )
+        assert r.status_code == 201, r.text
+        return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+    anna = registra("anna.conti@example.com")
+    marco = registra("marco.conti@example.com")
+
+    conto_di_anna = test_client.get("/api/v1/accounts", headers=anna).json()["accounts"][0]
+
+    test_client.post(
+        "/api/v1/transactions/",
+        json={
+            "merchant": "Spesa privata di Anna",
+            "amount": 99.0,
+            "transaction_type": "expense",
+            "date": "2026-01-20",
+            "auto_categorize": False,
+            "account_id": conto_di_anna["id"],
+        },
+        headers=anna,
+    )
+
+    # Marco conosce l'identificativo del conto di Anna e prova a usarlo.
+    risposta = test_client.get(
+        f"/api/v1/transactions/?account_id={conto_di_anna['id']}", headers=marco
+    )
+    assert risposta.status_code == 200
+    assert "Anna" not in risposta.text, (
+        "il filtro per conto permette di leggere i movimenti di un altro utente"
+    )
+
+    # E non deve nemmeno poterci registrare sopra una spesa.
+    tentativo = test_client.post(
+        "/api/v1/transactions/",
+        json={
+            "merchant": "Intrusione",
+            "amount": 5.0,
+            "transaction_type": "expense",
+            "date": "2026-01-20",
+            "auto_categorize": False,
+            "account_id": conto_di_anna["id"],
+        },
+        headers=marco,
+    )
+    assert tentativo.status_code in (400, 403, 404), (
+        f"si può scrivere sul conto di un altro utente (risposta {tentativo.status_code})"
+    )

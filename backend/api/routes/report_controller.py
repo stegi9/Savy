@@ -26,6 +26,10 @@ class SpendingReportRequest(BaseModel):
     period: str = Field("monthly", description="Report period: weekly, monthly, yearly, or custom")
     start_date: Optional[date] = Field(None, description="Start date for custom period")
     end_date: Optional[date] = Field(None, description="End date for custom period")
+    # Assente significa "tutti i conti insieme", che è la vista predefinita.
+    account_id: Optional[str] = Field(
+        None, description="Limita il report a un singolo conto"
+    )
 
 
 @router.post("/spending", response_model=SpendingReportResponse)
@@ -68,7 +72,8 @@ async def get_spending_report(
             user_id=current_user.id,
             period=request.period,
             start_date=start_date,
-            end_date=end_date
+            end_date=end_date,
+            account_id=getattr(request, "account_id", None),
         )
         
         logger.info(

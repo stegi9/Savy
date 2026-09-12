@@ -21,12 +21,22 @@ class TransactionRepository(BaseRepository[Transaction]):
         limit: int = 50, 
         needs_review: Optional[bool] = None,
         start_date: Optional[date] = None,
-        end_date: Optional[date] = None
+        end_date: Optional[date] = None,
+        account_id: Optional[str] = None,
     ) -> List[Transaction]:
         """Get user transactions ordered by date (most recent first)."""
         query = self.db.query(Transaction)\
             .filter(Transaction.user_id == user_id)
-        
+
+        if account_id is not None:
+            # Un trasferimento compare su entrambi i conti coinvolti: chi
+            # guarda il conto di destinazione deve vedere i soldi arrivare,
+            # non soltanto chi guarda quello di partenza.
+            query = query.filter(
+                (Transaction.account_id == account_id)
+                | (Transaction.transfer_account_id == account_id)
+            )
+
         if needs_review is not None:
             query = query.filter(Transaction.needs_review == needs_review)
             
@@ -83,7 +93,9 @@ class TransactionRepository(BaseRepository[Transaction]):
         category: Optional[str] = None,
         description: Optional[str] = None,
         ai_confidence: Optional[float] = None,
-        needs_review: bool = False
+        needs_review: bool = False,
+        account_id: Optional[str] = None,
+        transfer_account_id: Optional[str] = None,
     ) -> Transaction:
         """Create a new transaction with AI categorization support."""
         transaction = Transaction(
@@ -96,7 +108,9 @@ class TransactionRepository(BaseRepository[Transaction]):
             category=category,
             description=description,
             ai_confidence=ai_confidence,
-            needs_review=needs_review
+            needs_review=needs_review,
+            account_id=account_id,
+            transfer_account_id=transfer_account_id,
         )
         
         self.db.add(transaction)

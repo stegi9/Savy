@@ -1,6 +1,7 @@
 """
 API Routes (FastAPI routers).
 """
+from .account_controller import router as account_router
 from .auth_controller import router as auth_router
 from .category_controller import router as category_router
 from .chat_controller import router as chat_router
@@ -12,6 +13,7 @@ from .bill_controller import router as bill_router
 from .deep_dive_controller import router as deep_dive_router
 
 __all__ = [
+    "account_router",
     "auth_router",
     "category_router",
     "chat_router",

@@ -14,6 +14,10 @@ class User(Base):
     email = Column(String(255), unique=True, nullable=False, index=True)  # For authentication
     hashed_password = Column(String(255), nullable=False)  # Bcrypt hash
     full_name = Column(String(255), nullable=False)
+    # Residuo del periodo in cui esisteva un solo conto. Il saldo vero si
+    # ricava ora dai conti; questo campo resta perché le installazioni
+    # esistenti lo contengono e la migrazione lo usa per calcolare il saldo
+    # iniziale del conto predefinito.
     current_balance = Column(Numeric(10, 2), default=0.00)
     monthly_budget = Column(Numeric(10, 2), default=2000.00)  # Global monthly budget
     currency = Column(String(3), default="EUR")
@@ -42,6 +46,10 @@ class User(Base):
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
     
     # Relationships
+    accounts = relationship(
+        "Account", back_populates="user", cascade="all, delete-orphan",
+        order_by="Account.position",
+    )
     categories = relationship("UserCategory", back_populates="user", cascade="all, delete-orphan")
     transactions = relationship("Transaction", back_populates="user", cascade="all, delete-orphan")
     recurring_bills = relationship("RecurringBill", back_populates="user", cascade="all, delete-orphan")

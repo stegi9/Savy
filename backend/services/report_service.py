@@ -2,7 +2,7 @@
 Service layer for spending reports.
 """
 from datetime import datetime, timedelta
-from typing import Dict, Any
+from typing import Dict, Any, Optional
 import structlog
 
 from repositories.report_repository import ReportRepository
@@ -23,7 +23,8 @@ class ReportService:
         user_id: str,
         period: str = "monthly",
         start_date: datetime = None,
-        end_date: datetime = None
+        end_date: datetime = None,
+        account_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Generate a spending report for the user.
@@ -54,6 +55,7 @@ class ReportService:
             
             # Get spending by category (only expenses)
             categories = self.report_repository.get_spending_by_category(
+                account_id=account_id,
                 user_id=user_id,
                 start_date=start_date,
                 end_date=end_date
@@ -61,6 +63,7 @@ class ReportService:
             
             # Get total income for the period
             total_income = self.report_repository.get_total_income(
+                account_id=account_id,
                 user_id=user_id,
                 start_date=start_date,
                 end_date=end_date

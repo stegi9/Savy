@@ -3,6 +3,20 @@ Test suite for transaction endpoints.
 """
 from datetime import date, timedelta
 
+
+
+def saldo_totale(test_client, auth_headers) -> float:
+    """
+    Saldo complessivo dei conti dell'utente.
+
+    Il saldo non sta più su profiles.current_balance: ogni conto conserva
+    quello di partenza e il corrente si ricava dai movimenti, così non può
+    disallinearsi. Questi test lo leggono quindi da dove ora vive davvero.
+    """
+    risposta = test_client.get("/api/v1/accounts", headers=auth_headers)
+    assert risposta.status_code == 200, risposta.text
+    return float(risposta.json()["total_balance"])
+
 def test_create_transaction_expense(test_client, auth_headers):
     """Test creating an expense transaction."""
     response = test_client.post(
@@ -44,9 +58,7 @@ def test_create_transaction_income(test_client, auth_headers):
 
 def test_create_transaction_updates_balance(test_client, auth_headers):
     """Test that creating a transaction updates user balance."""
-    # Get initial balance
-    user_res = test_client.get("/api/v1/auth/me", headers=auth_headers)
-    initial_balance = float(user_res.json()["current_balance"] or 0)
+    saldo_iniziale = saldo_totale(test_client, auth_headers)
     
     # Create expense
     test_client.post(
@@ -60,10 +72,7 @@ def test_create_transaction_updates_balance(test_client, auth_headers):
         headers=auth_headers
     )
     
-    # Check new balance
-    user_res = test_client.get("/api/v1/auth/me", headers=auth_headers)
-    new_balance = float(user_res.json()["current_balance"])
-    assert new_balance == initial_balance - 100.0
+    assert saldo_totale(test_client, auth_headers) == saldo_iniziale - 100.0
 
 
 def test_create_transaction_invalid_date(test_client, auth_headers):
@@ -212,8 +221,7 @@ def test_delete_transaction(test_client, auth_headers):
 def test_delete_transaction_restores_balance(test_client, auth_headers):
     """Test that deleting an expense restores balance."""
     # Get initial
-    user_res = test_client.get("/api/v1/auth/me", headers=auth_headers)
-    initial_balance = float(user_res.json()["current_balance"] or 0)
+    initial_balance = saldo_totale(test_client, auth_headers)
     
     # Create expense (balance - 50)
     create_res = test_client.post(
@@ -229,24 +237,21 @@ def test_delete_transaction_restores_balance(test_client, auth_headers):
     tx_id = create_res.json()["data"]["id"]
     
     # Verify deduction
-    user_res = test_client.get("/api/v1/auth/me", headers=auth_headers)
-    mid_balance = float(user_res.json()["current_balance"])
+    mid_balance = saldo_totale(test_client, auth_headers)
     assert mid_balance == initial_balance - 50.0
     
     # Delete (balance + 50)
     test_client.delete(f"/api/v1/transactions/{tx_id}", headers=auth_headers)
     
     # Verify restoration
-    user_res = test_client.get("/api/v1/auth/me", headers=auth_headers)
-    final_balance = float(user_res.json()["current_balance"])
+    final_balance = saldo_totale(test_client, auth_headers)
     assert final_balance == initial_balance
 
 
 def test_delete_income_subtacts_balance(test_client, auth_headers):
     """Test that deleting an income reduces balance."""
     # Get initial
-    user_res = test_client.get("/api/v1/auth/me", headers=auth_headers)
-    initial_balance = float(user_res.json()["current_balance"] or 0)
+    initial_balance = saldo_totale(test_client, auth_headers)
     
     # Create income (balance + 100)
     create_res = test_client.post(
@@ -261,15 +266,13 @@ def test_delete_income_subtacts_balance(test_client, auth_headers):
     )
     tx_id = create_res.json()["data"]["id"]
     
-    user_res = test_client.get("/api/v1/auth/me", headers=auth_headers)
-    assert float(user_res.json()["current_balance"]) == initial_balance + 100
+    assert saldo_totale(test_client, auth_headers) == initial_balance + 100
     
     # Delete
     test_client.delete(f"/api/v1/transactions/{tx_id}", headers=auth_headers)
     
     # Verify return
-    user_res = test_client.get("/api/v1/auth/me", headers=auth_headers)
-    assert float(user_res.json()["current_balance"]) == initial_balance
+    assert saldo_totale(test_client, auth_headers) == initial_balance
 
 
 def test_delete_transaction_not_found(test_client, auth_headers):
