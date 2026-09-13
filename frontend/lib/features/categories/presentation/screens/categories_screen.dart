@@ -8,6 +8,7 @@ import '../../../../core/theme/savy_palette.dart';
 import '../../../../core/utils/category_icons.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/savy_widgets.dart';
+import '../widgets/edit_category_sheet.dart';
 
 /// Categorie di spesa e di entrata, con budget e quanto resta.
 class CategoriesScreen extends ConsumerStatefulWidget {
@@ -181,24 +182,49 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
   }
 
   Future<void> _azioni(Map<String, dynamic> categoria) async {
-    final elimina = await showSavySheet<bool>(
+    final scelta = await showSavySheet<String>(
       context,
       builder: (sheetContext) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SavySheetHeader(title: categoria['name']?.toString() ?? 'Categoria'),
           SavySheetAction(
+            icon: Icons.edit_outlined,
+            label: 'Modifica',
+            onTap: () => Navigator.pop(sheetContext, 'modifica'),
+          ),
+          SavySheetAction(
             icon: Icons.delete_outline_rounded,
             label: 'Elimina categoria',
             color: AppColors.negative,
-            onTap: () => Navigator.pop(sheetContext, true),
+            onTap: () => Navigator.pop(sheetContext, 'elimina'),
           ),
         ],
       ),
     );
-    if (elimina == true && mounted) {
-      await _elimina(categoria['id'].toString());
+    if (!mounted) return;
+    switch (scelta) {
+      case 'modifica':
+        await _modifica(categoria);
+      case 'elimina':
+        await _elimina(categoria['id'].toString());
     }
+  }
+
+  Future<void> _modifica(Map<String, dynamic> categoria) async {
+    final tutte =
+        (ref.read(categoriesProvider).valueOrNull ?? const []).whereType<Map>();
+    final usati = {
+      for (final c in tutte)
+        if (c['id'] != categoria['id'] && c['color'] is String)
+          (c['color'] as String).toUpperCase(),
+    };
+    final salvata = await showSavySheet<bool>(
+      context,
+      builder: (_) =>
+          EditCategorySheet(categoria: categoria, coloriUsati: usati),
+    );
+    if (salvata == true && mounted) savySnack(context, 'Categoria aggiornata');
   }
 
   Future<void> _elimina(String id) async {

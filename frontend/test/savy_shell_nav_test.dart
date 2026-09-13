@@ -1,0 +1,65 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:savy_frontend/core/theme/app_colors.dart';
+import 'package:savy_frontend/core/theme/app_theme.dart';
+import 'package:savy_frontend/core/widgets/savy_shell.dart';
+
+/// La barra in basso deve evidenziare la sezione in cui ci si trova,
+/// anche passando da una scheda all'altra con la barra stessa.
+void main() {
+  Page<void> scheda(GoRouterState s, Widget w) =>
+      NoTransitionPage<void>(key: s.pageKey, child: w);
+
+  testWidgets('la voce evidenziata segue la navigazione', (tester) async {
+    final router = GoRouter(
+      initialLocation: '/dashboard',
+      routes: [
+        ShellRoute(
+          builder: (context, state, child) =>
+              SavyShell(location: state.uri.path, child: child),
+          routes: [
+            GoRoute(
+                path: '/dashboard',
+                pageBuilder: (c, s) => scheda(s, const Text('home'))),
+            GoRoute(
+                path: '/transactions',
+                pageBuilder: (c, s) => scheda(s, const Text('movimenti'))),
+            GoRoute(
+                path: '/reports',
+                pageBuilder: (c, s) => scheda(s, const Text('report'))),
+            GoRoute(
+                path: '/chat',
+                pageBuilder: (c, s) => scheda(s, const Text('coach'))),
+            GoRoute(
+                path: '/settings',
+                pageBuilder: (c, s) => scheda(s, const Text('impostazioni'))),
+          ],
+        ),
+      ],
+    );
+    await tester.pumpWidget(ProviderScope(
+      child:
+          MaterialApp.router(theme: AppTheme.lightTheme, routerConfig: router),
+    ));
+    await tester.pumpAndSettle();
+
+    Color? colore(String voce) =>
+        tester.widget<Text>(find.text(voce)).style?.color;
+
+    expect(colore('Home'), AppColors.primary);
+    expect(colore('Movimenti'), isNot(AppColors.primary));
+
+    await tester.tap(find.text('Movimenti'));
+    await tester.pumpAndSettle();
+    expect(find.text('movimenti'), findsOneWidget);
+    expect(colore('Movimenti'), AppColors.primary);
+    expect(colore('Home'), isNot(AppColors.primary));
+
+    await tester.tap(find.text('Impostazioni'));
+    await tester.pumpAndSettle();
+    expect(find.text('impostazioni'), findsOneWidget);
+    expect(colore('Impostazioni'), AppColors.primary);
+  });
+}

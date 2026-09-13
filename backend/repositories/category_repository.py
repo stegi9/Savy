@@ -87,15 +87,14 @@ class CategoryRepository(BaseRepository[UserCategory]):
         })
     
     def delete_user_category(self, category_id: str, user_id: str) -> bool:
-        """Delete a user category (only if not system)."""
+        """
+        Elimina una categoria dell'utente, anche una di quelle create alla
+        registrazione: sono un punto di partenza, non un vincolo. I movimenti
+        collegati restano e tornano da categorizzare (category_id va a NULL).
+        """
         category = self.get_by_id_and_user(category_id, user_id)
-        
         if not category:
             return False
-        
-        if category.is_system:
-            raise ValueError("Cannot delete system categories")
-        
         return self.delete(category_id)
     
     def initialize_system_categories(self, user_id: str) -> List[UserCategory]:

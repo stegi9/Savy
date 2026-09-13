@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../../../core/l10n/app_strings.dart';
 import '../../../../core/providers/ai_provider.dart';
@@ -286,10 +287,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 child: const Text("Esci dall'account"),
               ),
             ),
-            Text(
-              'Savy 1.0.0',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 11.5, color: p.ink3),
+            FutureBuilder<PackageInfo>(
+              future: PackageInfo.fromPlatform(),
+              builder: (context, snap) => Text(
+                snap.hasData
+                    ? 'Savy ${snap.data!.version} · build ${snap.data!.buildNumber}'
+                    : 'Savy',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11.5, color: p.ink3),
+              ),
             ),
           ],
         ),

@@ -76,6 +76,7 @@ class SavyBottomNav extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.savy;
     final scuro = Theme.of(context).brightness == Brightness.dark;
+    final indice = _voci.indexWhere((v) => v.tab == current);
 
     return SafeArea(
       top: false,
@@ -105,16 +106,42 @@ class SavyBottomNav extends StatelessWidget {
                 border: Border.all(color: p.stroke),
                 child: Padding(
                   padding:
-                      const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-                  child: Row(
+                      const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
+                  child: Stack(
                     children: [
-                      for (final v in _voci)
-                        Expanded(
-                          child: _VoceBarra(
-                            voce: v,
-                            attiva: v.tab == current,
+                      // La pillola scivola sotto la voce scelta: è il
+                      // movimento che fa capire che la barra ha risposto.
+                      AnimatedAlign(
+                        duration: const Duration(milliseconds: 260),
+                        curve: Curves.easeOutCubic,
+                        alignment: Alignment(
+                          _voci.length == 1
+                              ? 0
+                              : -1 + 2 * indice / (_voci.length - 1),
+                          0,
+                        ),
+                        child: FractionallySizedBox(
+                          widthFactor: 1 / _voci.length,
+                          child: Container(
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: AppColors.primary.withValues(alpha: 0.13),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
                           ),
                         ),
+                      ),
+                      Row(
+                        children: [
+                          for (final v in _voci)
+                            Expanded(
+                              child: _VoceBarra(
+                                voce: v,
+                                attiva: v.tab == current,
+                              ),
+                            ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -144,12 +171,17 @@ class _VoceBarra extends StatelessWidget {
       child: InkResponse(
         onTap: attiva ? null : () => context.go(voce.route),
         radius: 32,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
+        child: SizedBox(
+          height: 48,
           child: Column(
-            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(voce.icon, size: 23, color: colore),
+              AnimatedScale(
+                scale: attiva ? 1.12 : 1,
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutBack,
+                child: Icon(voce.icon, size: 23, color: colore),
+              ),
               const SizedBox(height: 3),
               Text(
                 voce.label,

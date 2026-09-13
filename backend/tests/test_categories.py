@@ -82,17 +82,17 @@ def test_delete_category(test_client, auth_headers):
     ids = [c["id"] for c in get_res.json()]
     assert cat_id not in ids
 
-def test_delete_system_category_fails(test_client, auth_headers):
-    """Test that system categories cannot be deleted."""
-    # Find a system category
-    all_res = test_client.get("/api/v1/categories/", headers=auth_headers)
+def test_delete_system_category(test_client, auth_headers):
+    """Anche le categorie create alla registrazione si possono eliminare."""
+    all_res = test_client.get("/api/v1/categories", headers=auth_headers)
     sys_cat = next((c for c in all_res.json() if c["is_system"]), None)
-    
-    if sys_cat:
-        response = test_client.delete(f"/api/v1/categories/{sys_cat['id']}", headers=auth_headers)
-        # Should be 403 Forbidden or 400 Bad Request depending on implementation
-        # Asserting 403 as "Forbidden" is usual for protected resources
-        assert response.status_code in [400, 403]
+    assert sys_cat is not None
+
+    r = test_client.delete(f"/api/v1/categories/{sys_cat['id']}", headers=auth_headers)
+    assert r.status_code == 200
+
+    ids = [c["id"] for c in test_client.get("/api/v1/categories", headers=auth_headers).json()]
+    assert sys_cat["id"] not in ids
 
 def test_get_categories_income_type(test_client, auth_headers):
     """Test filtering categories by type."""
