@@ -11,6 +11,7 @@ import '../../../../core/theme/savy_palette.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/savy_widgets.dart';
 import '../../../accounts/presentation/providers/accounts_provider.dart';
+import '../widgets/my_data_sheet.dart';
 
 /// Impostazioni: ogni sezione mostra già il suo stato attuale.
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -161,6 +162,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               onTap: () => context.push('/bills'),
             ),
             _Sezione(
+              icona: Icons.rule_rounded,
+              colore: const Color(0xFF8D0677),
+              titolo: 'Regole di categorizzazione',
+              dettaglio: 'Assegna la categoria dal nome dell\'esercente',
+              onTap: () => context.push('/settings/rules'),
+            ),
+            _Sezione(
               icona: Icons.language_rounded,
               colore: const Color(0xFF08B7C3),
               titolo: AppStrings.get('languageSection'),
@@ -168,6 +176,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ? 'Italiano · valuta euro (€)'
                   : 'English · euro (€)',
               onTap: _scegliLingua,
+            ),
+            _Sezione(
+              icona: Icons.folder_shared_outlined,
+              colore: const Color(0xFF8E9F0F),
+              titolo: 'I tuoi dati',
+              dettaglio: 'Esporta tutto, o elimina l\'account',
+              onTap: () => showSavySheet<void>(
+                context,
+                builder: (_) => const MyDataSheet(),
+              ),
             ),
             const SizedBox(height: 8),
             SavyCard(

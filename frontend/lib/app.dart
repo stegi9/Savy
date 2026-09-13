@@ -14,9 +14,9 @@ import 'features/bills/presentation/screens/bills_screen.dart';
 import 'features/settings/presentation/screens/settings_screen.dart';
 import 'features/accounts/presentation/screens/accounts_screen.dart';
 import 'features/settings/presentation/screens/ai_settings_screen.dart';
+import 'features/settings/presentation/screens/rules_screen.dart';
 import 'features/reports/presentation/screens/spending_report_screen.dart';
 import 'features/chat/presentation/screens/chat_screen.dart';
-import 'features/optimization/presentation/screens/optimization_screen.dart';
 import 'features/analytics/presentation/screens/deep_dive_screen.dart';
 import 'features/onboarding/presentation/screens/onboarding_screen.dart';
 
@@ -178,12 +178,12 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const AiSettingsScreen(),
           ),
           GoRoute(
-            path: '/analytics/deep-dive',
-            builder: (context, state) => const DeepDiveScreen(),
+            path: '/settings/rules',
+            builder: (context, state) => const RulesScreen(),
           ),
           GoRoute(
-            path: '/optimization',
-            builder: (context, state) => const OptimizationScreen(),
+            path: '/analytics/deep-dive',
+            builder: (context, state) => const DeepDiveScreen(),
           ),
         ],
       ),

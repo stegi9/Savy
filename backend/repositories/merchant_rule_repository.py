@@ -15,23 +15,47 @@ class MerchantRuleRepository(BaseRepository[MerchantRule]):
     
     def find_rule(self, user_id: str, merchant: str) -> Optional[MerchantRule]:
         """
-        Find a merchant rule for a user.
-        Searches for exact match (case-insensitive).
+        Trova la regola che si applica a un esercente.
+
+        Prima la corrispondenza esatta (le regole imparate dalle correzioni
+        dell'utente sono salvate così), poi quelle scritte a mano, che valgono
+        per contenimento: «esselunga» copre «Esselunga Via Roma» e
+        «ESSELUNGA S.P.A.». Fra più regole che contengono vince la più lunga,
+        cioè la più specifica.
         """
         merchant_lower = merchant.lower().strip()
+        if not merchant_lower:
+            return None
+
+        esatta = self.find_exact(user_id, merchant_lower)
+        if esatta:
+            return esatta
+
+        candidate = [
+            r for r in self.get_user_rules(user_id)
+            if r.merchant_pattern and r.merchant_pattern in merchant_lower
+        ]
+        if not candidate:
+            return None
+        return max(candidate, key=lambda r: len(r.merchant_pattern))
+    
+    def find_exact(self, user_id: str, merchant: str) -> Optional[MerchantRule]:
+        """La regola con esattamente questo testo, se c'è."""
         return self.db.query(MerchantRule).filter(
             MerchantRule.user_id == user_id,
-            MerchantRule.merchant_pattern == merchant_lower
+            MerchantRule.merchant_pattern == merchant.lower().strip()
         ).first()
-    
+
     def save_rule(self, user_id: str, merchant: str, category_id: str) -> MerchantRule:
         """
         Save or update a merchant rule.
         If rule exists, update the category. Otherwise create new.
         """
         merchant_lower = merchant.lower().strip()
-        
-        existing = self.find_rule(user_id, merchant)
+
+        # Solo la corrispondenza esatta: con quella per contenimento, salvare
+        # «coop casa» modificherebbe la regola «coop» invece di crearne una.
+        existing = self.find_exact(user_id, merchant_lower)
         
         if existing:
             existing.category_id = category_id
@@ -49,5 +73,12 @@ class MerchantRuleRepository(BaseRepository[MerchantRule]):
         """Get all rules for a user."""
         return self.db.query(MerchantRule).filter(
             MerchantRule.user_id == user_id
-        ).all()
+        ).order_by(MerchantRule.merchant_pattern).all()
+
+    def get_user_rule(self, user_id: str, rule_id: str) -> Optional[MerchantRule]:
+        """Una regola, solo se appartiene all'utente."""
+        return self.db.query(MerchantRule).filter(
+            MerchantRule.user_id == user_id,
+            MerchantRule.id == rule_id
+        ).first()
 

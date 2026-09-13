@@ -24,6 +24,7 @@ from api.routes import (
 )
 from api.routes import ai_controller
 from api.routes import gdpr_controller
+from api.routes import rules_controller
 from schemas import HealthResponse
 from utils.rate_limit import RateLimitMiddleware
 from utils.exceptions import SavyException
@@ -275,6 +276,7 @@ app.include_router(user_router, prefix=settings.api_v1_prefix)
 app.include_router(bill_router, prefix=settings.api_v1_prefix)
 app.include_router(deep_dive_router, prefix=settings.api_v1_prefix)
 app.include_router(gdpr_controller.router, prefix=settings.api_v1_prefix)
+app.include_router(rules_controller.router, prefix=settings.api_v1_prefix)
 app.include_router(ai_controller.router, prefix=settings.api_v1_prefix)
 
 

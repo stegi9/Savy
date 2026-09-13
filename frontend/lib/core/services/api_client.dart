@@ -523,4 +523,46 @@ class ApiClient {
   Future<void> deleteAccount(String accountId) async {
     await _dio.delete('/accounts/$accountId');
   }
+
+  // ============================================================================
+  // REGOLE DI CATEGORIZZAZIONE
+  // ============================================================================
+
+  Future<List<Map<String, dynamic>>> getRules() async {
+    final response = await _dio.get('/rules');
+    return (response.data as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> createRule({
+    required String merchantPattern,
+    required String categoryId,
+  }) async {
+    final response = await _dio.post('/rules', data: {
+      'merchant_pattern': merchantPattern,
+      'category_id': categoryId,
+    });
+    return response.data as Map<String, dynamic>;
+  }
+
+  Future<void> deleteRule(String ruleId) async {
+    await _dio.delete('/rules/$ruleId');
+  }
+
+  // ============================================================================
+  // I TUOI DATI
+  // ============================================================================
+
+  /// Tutti i dati dell'utente in un JSON, così come li tiene il server.
+  Future<List<int>> exportMyData() async {
+    final response = await _dio.get<List<int>>(
+      '/gdpr/export-data',
+      options: Options(responseType: ResponseType.bytes),
+    );
+    return response.data ?? const [];
+  }
+
+  /// Cancella profilo, conti, movimenti, categorie e bollette. Irreversibile.
+  Future<void> deleteMyAccount() async {
+    await _dio.delete('/gdpr/delete-account');
+  }
 }
