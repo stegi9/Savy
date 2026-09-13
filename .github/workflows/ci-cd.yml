@@ -142,13 +142,20 @@ jobs:
             echo "Manca il segreto ANDROID_KEYSTORE_BASE64: vedi DEPLOY.md" >&2
             exit 1
           fi
-          echo "$KEYSTORE_BASE64" | base64 -d > savy-release.jks
+          # Un valore incollato a mano può contenere a capo o spazi: si
+          # tengono solo i caratteri validi prima di decodificare.
+          printf '%s' "$KEYSTORE_BASE64" | tr -cd 'A-Za-z0-9+/=' | base64 -d > savy-release.jks
           cat > key.properties <<EOF
           storePassword=$KEYSTORE_PASSWORD
           keyPassword=$KEYSTORE_PASSWORD
           keyAlias=savy
           storeFile=savy-release.jks
           EOF
+          # Meglio scoprirlo qui che dopo dieci minuti di compilazione.
+          if ! keytool -list -keystore savy-release.jks -storepass "$KEYSTORE_PASSWORD" -alias savy >/dev/null 2>&1; then
+            echo "Il keystore non si apre: ANDROID_KEYSTORE_BASE64 o ANDROID_KEYSTORE_PASSWORD non corrispondono a frontend/android/savy-release.jks e key.properties" >&2
+            exit 1
+          fi
 
       - name: PWA
         working-directory: frontend
