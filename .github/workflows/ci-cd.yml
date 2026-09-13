@@ -158,7 +158,7 @@ jobs:
         run: |
           flutter build web --release \
             --no-web-resources-cdn \
-            --dart-define=API_BASE_URL="${{ secrets.API_BASE_URL }}"
+            --dart-define=API_BASE_URL="${{ secrets.API_BASE_URL || 'https://savy-api.onrender.com' }}"
 
       - name: APK
         working-directory: frontend
@@ -170,7 +170,7 @@ jobs:
             --split-per-abi \
             --build-name="1.0.${{ github.run_number }}" \
             --build-number="${{ github.run_number }}" \
-            --dart-define=API_BASE_URL="${{ secrets.API_BASE_URL }}"
+            --dart-define=API_BASE_URL="${{ secrets.API_BASE_URL || 'https://savy-api.onrender.com' }}"
 
       - name: Manifesto dell'aggiornamento
         working-directory: frontend
