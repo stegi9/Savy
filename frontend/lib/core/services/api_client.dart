@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:logger/logger.dart';
 
@@ -181,10 +182,28 @@ class ApiClient {
   // AUTHENTICATION
   // ============================================================================
 
+  /// Come questa sessione compare nell'elenco dei dispositivi collegati.
+  static String get deviceName {
+    if (kIsWeb) return 'Web';
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.android:
+        return 'Android';
+      case TargetPlatform.iOS:
+        return 'iPhone';
+      case TargetPlatform.macOS:
+        return 'Mac';
+      case TargetPlatform.windows:
+        return 'Windows';
+      default:
+        return 'Dispositivo';
+    }
+  }
+
   Future<Map<String, dynamic>> login(String email, String password) async {
     final response = await _dio.post('/auth/login', data: {
       'email': email,
       'password': password,
+      'device_name': deviceName,
     });
     return response.data;
   }
@@ -195,8 +214,50 @@ class ApiClient {
       'email': email,
       'password': password,
       'full_name': fullName,
+      'device_name': deviceName,
     });
     return response.data;
+  }
+
+  /// Chiude la sessione di questo dispositivo sul server.
+  ///
+  /// Se la rete manca si va avanti lo stesso: la sessione locale viene
+  /// comunque cancellata, e quella remota scade da sola.
+  Future<void> logout() async {
+    final refresh = await _storage.read(key: 'refresh_token');
+    if (refresh == null || refresh.isEmpty) return;
+    try {
+      await _dio.post('/auth/logout', data: {'refresh_token': refresh});
+    } catch (_) {}
+  }
+
+  // ============================================================================
+  // SESSIONI
+  // ============================================================================
+
+  Future<List<Map<String, dynamic>>> getSessions() async {
+    final refresh = await _storage.read(key: 'refresh_token');
+    final response = await _dio.get(
+      '/auth/sessions',
+      options: Options(headers: {
+        if (refresh != null && refresh.isNotEmpty) 'X-Refresh-Token': refresh,
+      }),
+    );
+    return (response.data as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<void> revokeSession(String sessionId) async {
+    await _dio.delete('/auth/sessions/$sessionId');
+  }
+
+  Future<void> revokeOtherSessions() async {
+    final refresh = await _storage.read(key: 'refresh_token');
+    await _dio.delete(
+      '/auth/sessions',
+      options: Options(headers: {
+        if (refresh != null && refresh.isNotEmpty) 'X-Refresh-Token': refresh,
+      }),
+    );
   }
 
   Future<Map<String, dynamic>> getCurrentUser() async {

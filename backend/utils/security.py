@@ -1,6 +1,7 @@
 """
 Security utilities for JWT authentication, password reset, and email verification.
 """
+import uuid
 from datetime import datetime, timedelta
 from typing import Optional, Tuple
 import jwt
@@ -67,7 +68,10 @@ def create_refresh_token(data: dict) -> Tuple[str, datetime]:
     # Long-lived refresh token (30 days)
     expire = datetime.utcnow() + timedelta(days=30)
     
-    to_encode.update({"exp": expire, "type": "refresh"})
+    # Il jti rende unico ogni token: due accessi dello stesso utente nello
+    # stesso secondo produrrebbero altrimenti la stessa stringa, e le due
+    # sessioni sarebbero indistinguibili.
+    to_encode.update({"exp": expire, "type": "refresh", "jti": uuid.uuid4().hex})
     
     encoded_jwt = jwt.encode(
         to_encode,

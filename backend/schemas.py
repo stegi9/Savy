@@ -27,6 +27,8 @@ class LoginRequest(BaseModel):
     """Login request payload."""
     email: str = Field(..., description="User email")
     password: str = Field(..., description="User password", min_length=6)
+    # Etichetta della sessione nell'elenco dei dispositivi: «Android», «Web».
+    device_name: Optional[str] = Field(None, max_length=100)
     
     @field_validator('email')
     @classmethod
@@ -43,6 +45,7 @@ class RegisterRequest(BaseModel):
     email: str
     password: str = Field(..., min_length=8)
     full_name: str = Field(..., min_length=2, max_length=100)
+    device_name: Optional[str] = Field(None, max_length=100)
     
     @field_validator('email')
     @classmethod
@@ -86,6 +89,15 @@ class TokenResponse(BaseModel):
 class RefreshTokenRequest(BaseModel):
     """Refresh token request."""
     refresh_token: str = Field(..., description="Refresh token from login")
+
+
+class SessionResponse(BaseModel):
+    """Una sessione aperta, cioè un refresh token valido."""
+    id: str
+    device_name: Optional[str] = None
+    created_at: datetime
+    expires_at: datetime
+    current: bool = False
 
 
 class PasswordResetRequest(BaseModel):

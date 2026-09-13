@@ -59,6 +59,18 @@ def test_client():
 
 
 @pytest.fixture(scope="function")
+def db_session(test_client):
+    """Sessione sul database di prova, per preparare o ispezionare righe
+    che l'API non espone. Dipende da test_client perché è lui a creare le
+    tabelle."""
+    db = TestingSessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+@pytest.fixture(scope="function")
 def auth_headers(test_client):
     """Registra un utente e restituisce l'intestazione di autenticazione."""
     email = "test_user@example.com"

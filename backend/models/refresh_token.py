@@ -20,6 +20,8 @@ class RefreshToken(Base):
     is_revoked = Column(Boolean, default=False, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     revoked_at = Column(DateTime, nullable=True)
+    # Come l'utente riconosce la sessione nell'elenco: «Android», «Web»…
+    device_name = Column(String(100), nullable=True)
     
     # Relationship
     user = relationship("User", back_populates="refresh_tokens")

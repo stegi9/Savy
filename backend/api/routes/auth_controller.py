@@ -2,12 +2,15 @@
 Authentication controller.
 Handles user registration, login, token refresh, password reset, and email verification.
 """
-from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, Header, HTTPException, status, BackgroundTasks
 from sqlalchemy.orm import Session
 from datetime import datetime
 
 from db.database import get_db
 from repositories.user_repository import UserRepository
+from services.session_service import SessionService
 from utils.security import (
     hash_password, 
     verify_password, 
@@ -25,6 +28,7 @@ from schemas import (
     TokenResponse,
     ProfileResponse,
     RefreshTokenRequest,
+    SessionResponse,
     PasswordResetRequest,
     PasswordResetConfirm,
     EmailVerificationRequest,
@@ -115,13 +119,7 @@ async def register(
         
         # Create tokens
         access_token = create_access_token(data={"sub": user.id})
-        refresh_token, refresh_expires = create_refresh_token(data={"sub": user.id})
-        
-        # Store refresh token
-        user_repo.update(user.id, {
-            "refresh_token": refresh_token,
-            "refresh_token_expires": refresh_expires
-        })
+        refresh_token = SessionService(db).issue(user, request.device_name)
         
         return TokenResponse(
             access_token=access_token,
@@ -172,15 +170,11 @@ async def login(
     
     logger.info("login_successful", user_id=user.id, email=request.email)
     
-    # Create tokens
+    # Una sessione per dispositivo: accedere dal web non disconnette il
+    # telefono.
     access_token = create_access_token(data={"sub": user.id})
-    refresh_token, refresh_expires = create_refresh_token(data={"sub": user.id})
+    refresh_token = SessionService(db).issue(user, request.device_name)
     
-    # Store refresh token in database
-    user_repo.update(user.id, {
-        "refresh_token": refresh_token,
-        "refresh_token_expires": refresh_expires
-    })
     
     return TokenResponse(
         access_token=access_token,
@@ -233,31 +227,18 @@ async def refresh_access_token(
     Raises:
         HTTPException 401: If refresh token is invalid or expired
     """
-    user_id = decode_refresh_token(request.refresh_token)
-    
-    if not user_id:
+    sessione = SessionService(db).validate(request.refresh_token)
+    if sessione is None:
         logger.warning("refresh_failed_invalid_token")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid refresh token"
+            detail="Sessione scaduta. Accedi di nuovo."
         )
-    
-    user_repo = UserRepository(db)
-    user = user_repo.get_by_id(user_id)
-    
-    if not user or user.refresh_token != request.refresh_token:
-        logger.warning("refresh_failed_token_mismatch", user_id=user_id)
+    user = UserRepository(db).get_by_id(sessione.user_id)
+    if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid refresh token"
-        )
-    
-    # Check if refresh token is expired
-    if user.refresh_token_expires and user.refresh_token_expires < datetime.utcnow():
-        logger.warning("refresh_failed_token_expired", user_id=user_id)
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Refresh token expired. Please login again."
+            detail="Sessione scaduta. Accedi di nuovo."
         )
     
     # Create new access token
@@ -269,8 +250,65 @@ async def refresh_access_token(
         access_token=access_token,
         refresh_token=request.refresh_token,  # Return same refresh token
         token_type="bearer",
-        expires_in=15 * 60  # 15 minutes
+        expires_in=15 * 60,  # 15 minutes
+        user_id=user.id,
     )
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(
+    request: RefreshTokenRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Chiude la sessione di questo dispositivo: il refresh token non vale più."""
+    SessionService(db).revoke_token(current_user.id, request.refresh_token)
+    logger.info("logout", user_id=current_user.id)
+
+
+@router.get("/sessions", response_model=List[SessionResponse])
+async def list_sessions(
+    x_refresh_token: Optional[str] = Header(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Le sessioni aperte dell'utente. Con l'intestazione X-Refresh-Token
+    quella del chiamante viene marcata come corrente.
+    """
+    return [
+        SessionResponse(
+            id=s.id,
+            device_name=s.device_name,
+            created_at=s.created_at,
+            expires_at=s.expires_at,
+            current=(x_refresh_token is not None and s.token == x_refresh_token),
+        )
+        for s in SessionService(db).list_active(current_user.id)
+    ]
+
+
+@router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def revoke_session(
+    session_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Chiude una sessione sola, per esempio un telefono perso."""
+    if not SessionService(db).revoke_by_id(current_user.id, session_id):
+        raise HTTPException(status_code=404, detail="Sessione non trovata")
+    logger.info("session_revoked", user_id=current_user.id, session_id=session_id)
+
+
+@router.delete("/sessions", status_code=status.HTTP_204_NO_CONTENT)
+async def revoke_other_sessions(
+    x_refresh_token: Optional[str] = Header(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Chiude tutte le altre sessioni, tenendo quella del chiamante."""
+    n = SessionService(db).revoke_others(current_user.id, x_refresh_token)
+    logger.info("other_sessions_revoked", user_id=current_user.id, count=n)
 
 
 @router.post("/password-reset/request", status_code=status.HTTP_200_OK)

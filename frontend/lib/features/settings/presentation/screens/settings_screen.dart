@@ -14,6 +14,7 @@ import '../../../accounts/presentation/providers/accounts_provider.dart';
 import '../../../../core/providers/app_lock_provider.dart';
 import '../../../../core/services/biometric_auth_service.dart';
 import '../widgets/my_data_sheet.dart';
+import '../widgets/sessions_sheet.dart';
 import '../widgets/set_pin_sheet.dart';
 
 /// Impostazioni: ogni sezione mostra già il suo stato attuale.
@@ -366,6 +367,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
     if (!conferma) return;
 
+    // Prima si chiude la sessione sul server, finché il token c'è ancora.
+    await ref.read(apiClientProvider).logout();
     await ref.read(authStateProvider.notifier).logout();
 
     // I dati in memoria appartengono all'utente che sta uscendo: senza
@@ -566,6 +569,40 @@ class _SezioneSicurezzaState extends ConsumerState<_SezioneSicurezza> {
               ),
             ),
           ],
+          Divider(height: 1, color: p.stroke),
+          InkWell(
+            onTap: () => showSavySheet<void>(
+              context,
+              builder: (_) => const SessionsSheet(),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Dispositivi collegati',
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                            color: p.ink,
+                          ),
+                        ),
+                        Text(
+                          'Vedi dove sei connesso e scollega un telefono perso',
+                          style: TextStyle(fontSize: 12, color: p.ink3),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: p.ink3),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
