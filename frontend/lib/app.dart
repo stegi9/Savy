@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/theme/app_theme.dart';
+import 'core/widgets/lock_gate.dart';
 import 'core/widgets/savy_shell.dart';
 import 'features/auth/presentation/screens/login_screen.dart';
 import 'features/auth/presentation/screens/password_reset_screen.dart';
@@ -38,6 +39,8 @@ class SavyApp extends ConsumerWidget {
       darkTheme: AppTheme.darkTheme,
       themeMode: preferencesState.themeMode,
       locale: preferencesState.locale,
+      // Il blocco con PIN sta sopra a tutte le pagine.
+      builder: (context, child) => LockGate(child: child ?? const SizedBox()),
       routerConfig: router,
     );
   }

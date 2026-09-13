@@ -11,7 +11,10 @@ import '../../../../core/theme/savy_palette.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/savy_widgets.dart';
 import '../../../accounts/presentation/providers/accounts_provider.dart';
+import '../../../../core/providers/app_lock_provider.dart';
+import '../../../../core/services/biometric_auth_service.dart';
 import '../widgets/my_data_sheet.dart';
+import '../widgets/set_pin_sheet.dart';
 
 /// Impostazioni: ogni sezione mostra già il suo stato attuale.
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -270,6 +273,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ],
               ),
             ),
+            const SizedBox(height: 18),
+            const _SezioneSicurezza(),
             const SizedBox(height: 22),
             // Volutamente discreto: è un'azione che si cerca di rado e che
             // non si vuole premere per sbaglio.
@@ -436,6 +441,132 @@ class _Sezione extends StatelessWidget {
             Icon(Icons.chevron_right_rounded, color: p.ink3),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Blocco dell'app: PIN, e impronta o volto dove il telefono li offre.
+class _SezioneSicurezza extends ConsumerStatefulWidget {
+  const _SezioneSicurezza();
+
+  @override
+  ConsumerState<_SezioneSicurezza> createState() => _SezioneSicurezzaState();
+}
+
+class _SezioneSicurezzaState extends ConsumerState<_SezioneSicurezza> {
+  late final Future<bool> _biometriaDisponibile =
+      BiometricAuthService().isAvailable();
+
+  Future<void> _attiva() async {
+    final pin = await showSavySheet<String>(
+      context,
+      scrollable: false,
+      builder: (_) => const SetPinSheet(),
+    );
+    if (pin == null || !mounted) return;
+    await ref.read(appLockProvider.notifier).enable(pin);
+    if (mounted) savySnack(context, 'Blocco attivato');
+  }
+
+  Future<void> _disattiva() async {
+    final conferma = await savyConfirm(
+      context,
+      title: 'Togliere il blocco?',
+      message: 'Chiunque apra il telefono potrà vedere i tuoi saldi.',
+      confirmLabel: 'Togli',
+    );
+    if (conferma) await ref.read(appLockProvider.notifier).disable();
+  }
+
+  Future<void> _biometria(bool valore) async {
+    if (valore) {
+      // Si verifica subito che funzioni: attivarla alla cieca e scoprire
+      // alla prossima apertura che il sensore non risponde sarebbe peggio.
+      final ok = await BiometricAuthService()
+          .authenticate(reason: 'Conferma per usare impronta o volto');
+      if (!ok) return;
+    }
+    await ref.read(appLockProvider.notifier).setBiometric(valore);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    final lock = ref.watch(appLockProvider);
+
+    return SavyCard(
+      padding: EdgeInsets.zero,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 4),
+            child: Row(
+              children: [
+                const SavyIconTile(
+                  icon: Icons.lock_outline_rounded,
+                  color: Color(0xFF176DA7),
+                  size: 40,
+                  radius: 13,
+                  iconSize: 20,
+                ),
+                const SizedBox(width: 13),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Sicurezza',
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w600,
+                          color: p.ink,
+                        ),
+                      ),
+                      Text(
+                        lock.enabled
+                            ? 'PIN richiesto all\'apertura'
+                            : 'L\'app si apre senza chiedere niente',
+                        style: TextStyle(fontSize: 12.5, color: p.ink3),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          _Interruttore(
+            titolo: 'Blocca l\'app con un PIN',
+            dettaglio: 'All\'apertura e dopo 30 secondi in secondo piano',
+            valore: lock.enabled,
+            onChanged: (v) => v ? _attiva() : _disattiva(),
+          ),
+          if (lock.enabled) ...[
+            Divider(height: 1, color: p.stroke),
+            FutureBuilder<bool>(
+              future: _biometriaDisponibile,
+              builder: (context, snap) {
+                final disponibile = snap.data ?? false;
+                return _Interruttore(
+                  titolo: 'Impronta o volto',
+                  dettaglio: disponibile
+                      ? 'Sblocca senza digitare il PIN'
+                      : 'Non disponibile su questo dispositivo',
+                  valore: lock.biometric,
+                  onChanged: disponibile ? _biometria : (_) {},
+                );
+              },
+            ),
+            Divider(height: 1, color: p.stroke),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: SavyLink(label: 'Cambia PIN', onTap: _attiva),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

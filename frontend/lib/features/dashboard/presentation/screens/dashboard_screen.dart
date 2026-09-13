@@ -47,6 +47,7 @@ class _Contenuto extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final profilo = (dati['profile'] as Map?) ?? const {};
+    final settings = (dati['settings'] as Map?) ?? const {};
     final nome = (profilo['full_name'] as String?)?.trim() ?? '';
     final report = ((dati['report'] as Map?)?['data'] as Map?) ?? const {};
     final speso = _num(report['total_spent']);
@@ -94,6 +95,14 @@ class _Contenuto extends ConsumerWidget {
             saldoMese: entrate - speso,
             mese: mese,
           )),
+          // Gli avvisi di budget si possono spegnere dalle impostazioni.
+          if ((settings['budget_notifications'] as bool? ?? true) &&
+              conti.isEmpty == false)
+            g(_AvvisoBudget(
+              categorie: categorie,
+              speso: speso,
+              budgetMensile: _num(settings['monthly_budget']),
+            )),
           const SizedBox(height: 26),
           g(SavySectionHeader(
             title: 'I tuoi conti',
@@ -342,6 +351,100 @@ class _SchedaPatrimonio extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Avviso quando una categoria, o il budget del mese, è oltre l'80%.
+///
+/// Compare solo se c'è qualcosa da dire: una scheda «tutto ok» a ogni
+/// apertura diventerebbe rumore, e l'avviso vero passerebbe inosservato.
+class _AvvisoBudget extends StatelessWidget {
+  final List<Map<String, dynamic>> categorie;
+  final double speso;
+  final double budgetMensile;
+
+  const _AvvisoBudget({
+    required this.categorie,
+    required this.speso,
+    required this.budgetMensile,
+  });
+
+  static const double soglia = 0.8;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    final voci = <(String, double)>[];
+    if (budgetMensile > 0 && speso / budgetMensile >= soglia) {
+      voci.add(('Budget del mese', speso / budgetMensile));
+    }
+    for (final c in categorie) {
+      final budget = _num(c['budget_monthly']);
+      final quota = budget > 0 ? _num(c['total_spent']) / budget : 0.0;
+      if (quota >= soglia) {
+        voci.add((c['category_name']?.toString() ?? 'Categoria', quota));
+      }
+    }
+    if (voci.isEmpty) return const SizedBox.shrink();
+    voci.sort((a, b) => b.$2.compareTo(a.$2));
+
+    final sforate = voci.where((v) => v.$2 >= 1).length;
+    final colore = sforate > 0 ? p.negative : p.warn;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: SavyCard(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        border: Border.all(color: colore.withValues(alpha: 0.35)),
+        color: colore.withValues(alpha: 0.08),
+        shadow: const [],
+        onTap: () => context.push('/categories'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  sforate > 0
+                      ? Icons.error_outline_rounded
+                      : Icons.warning_amber_rounded,
+                  size: 18,
+                  color: colore,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    sforate > 0
+                        ? (sforate == 1
+                            ? 'Un budget sforato'
+                            : '$sforate budget sforati')
+                        : 'Budget quasi esaurito',
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                      color: colore,
+                    ),
+                  ),
+                ),
+                Icon(Icons.chevron_right_rounded, size: 18, color: p.ink3),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final (nome, quota) in voci.take(4))
+                  SavyBadge(
+                    text: '$nome ${(quota * 100).round()}%',
+                    color: quota >= 1 ? p.negative : p.warn,
+                  ),
+              ],
             ),
           ],
         ),
