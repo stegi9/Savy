@@ -54,7 +54,13 @@ void main() {
           ),
         ),
       );
-      for (final voce in ['Home', 'Movimenti', 'Report', 'Coach', 'Impostazioni']) {
+      for (final voce in [
+        'Home',
+        'Movimenti',
+        'Report',
+        'Coach',
+        'Impostazioni'
+      ]) {
         expect(find.text(voce), findsOneWidget);
       }
       final attiva = tester.widget<Text>(find.text('Report'));
@@ -72,7 +78,10 @@ void main() {
           home: Scaffold(
             body: SavySegmented<String>(
               value: 'a',
-              segments: const [SavySegment('a', 'Uno'), SavySegment('b', 'Due')],
+              segments: const [
+                SavySegment('a', 'Uno'),
+                SavySegment('b', 'Due')
+              ],
               onChanged: (v) => scelto = v,
             ),
           ),

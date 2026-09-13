@@ -41,8 +41,8 @@ void main() {
       expect(Fmt.dayHeader(DateTime(2026, 9, 12), now: oggi),
           'Ieri · 12 settembre');
       expect(Fmt.dayHeader(DateTime(2026, 9, 9), now: oggi), '9 settembre');
-      expect(Fmt.dayHeader(DateTime(2025, 12, 24), now: oggi),
-          '24 dicembre 2025');
+      expect(
+          Fmt.dayHeader(DateTime(2025, 12, 24), now: oggi), '24 dicembre 2025');
     });
 
     test('data lunga con giorno della settimana', () {
@@ -88,8 +88,8 @@ void main() {
     });
 
     test('il 31 si accorcia nei mesi più brevi', () {
-      final b = BillDue.of({'due_day': 31, 'amount': 10},
-          now: DateTime(2026, 9, 1));
+      final b =
+          BillDue.of({'due_day': 31, 'amount': 10}, now: DateTime(2026, 9, 1));
       expect(b.date, DateTime.utc(2026, 9, 30));
     });
 

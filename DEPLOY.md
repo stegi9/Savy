@@ -133,18 +133,49 @@ e l'app sembra rotta senza dire perché. Render riavvia da solo.
 
 ## 4. APK per gli amici con Android
 
+L'APK lo compila GitHub Actions a ogni push su `main`, lo firma con la tua
+chiave e lo pubblica su Cloudflare accanto alla PWA, in `/app/savy.apk`,
+insieme a un manifesto `/app/latest.json`. **L'app installata lo legge
+all'avvio e, se online c'è una build più nuova, propone di aggiornarsi**:
+scarica l'APK e lo passa all'installer di Android. Chi ha Savy sul
+telefono non deve più scaricare niente a mano.
+
+Perché funzioni servono quattro segreti nel repository, in
+**Settings → Secrets and variables → Actions**:
+
+| Segreto | Cosa contiene |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | `frontend/android/savy-release.jks` codificato: `base64 -w0 savy-release.jks` |
+| `ANDROID_KEYSTORE_PASSWORD` | la password che sta in `frontend/android/key.properties` |
+| `CLOUDFLARE_API_TOKEN` | token con permesso *Workers Scripts: Edit*, da **My Profile → API Tokens → Create Token → Edit Cloudflare Workers** |
+| `CLOUDFLARE_ACCOUNT_ID` | lo trovi nella barra laterale della dashboard Cloudflare, sotto *Workers & Pages* |
+
+`API_BASE_URL` c'era già.
+
+Poi, su Cloudflare, **spegni le build automatiche del progetto** (Settings
+→ Builds → *Disable automatic deployments*): da adesso pubblica GitHub
+Actions, e la build di Cloudflare — che non ha l'APK — sovrascriverebbe la
+cartella cancellandolo.
+
+> **La chiave di firma è l'unica cosa irreversibile.** Android accetta un
+> aggiornamento solo se è firmato con la stessa chiave dell'app installata.
+> Se perdi `savy-release.jks` o la sua password, chi ha Savy dovrà
+> disinstallarla e reinstallarla da zero. Conserva i due file fuori dal
+> repository, in un posto da cui puoi recuperarli.
+
+Il primo APK va installato a mano: scaricalo dagli artefatti del workflow
+(**Actions → l'ultima esecuzione → apk**) oppure da
+`https://savy.pages.dev/app/savy.apk`. Da lì in poi si aggiorna da solo.
+
+Per compilare in locale, con la stessa chiave:
+
 ```bash
 cd frontend
 ./build_release.sh https://savy-api.onrender.com
 ```
 
-Trovi i file in `frontend/build/app/outputs/flutter-apk/`. Manda
-`app-arm64-v8a-release.apk`: va bene per tutti i telefoni degli ultimi
-otto anni circa.
-
-Pubblicalo come **Release** su GitHub invece di mandarlo su WhatsApp, che
-ricomprime i file: chi lo installa deve autorizzare una volta le "origini
-sconosciute".
+Trovi i file in `frontend/build/app/outputs/flutter-apk/`; un APK locale ha
+numero di build 1, quindi vedrà subito l'aggiornamento a quello pubblicato.
 
 ---
 
@@ -165,11 +196,13 @@ chiami `https://savy-api.onrender.com/health`.
 
 ## Aggiornare
 
-- **Backend**: `git push` su `main`, Render ricostruisce da solo.
-- **App**: ricompila e ricarica su Cloudflare, oppure lascia fare a
-  Cloudflare se hai collegato il repository. Chi ha la PWA installata
-  riceve la versione nuova alla successiva apertura.
-- **Android**: ricompila l'APK e ripubblica la release.
+Basta un `git push` su `main`:
+
+- **Backend**: Render ricostruisce da solo.
+- **PWA**: GitHub Actions la compila e la carica su Cloudflare. Chi la ha
+  installata riceve la versione nuova alla successiva apertura.
+- **Android**: lo stesso workflow pubblica l'APK; l'app installata lo
+  scopre all'avvio e propone di aggiornarsi.
 
 ---
 

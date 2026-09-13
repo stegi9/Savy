@@ -6,6 +6,12 @@
       scoprire soltanto dopo aver installato l'APK su un telefono.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!--
+      L'app si aggiorna da sola scaricando l'APK nuovo e passandolo
+      all'installer di sistema: senza questo permesso Android rifiuta di
+      aprirlo. La prima volta chiede all'utente di autorizzare Savy.
+    -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
 
     <application
         android:label="Savy"

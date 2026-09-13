@@ -272,8 +272,7 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
         _Tastierino(onTasto: _tasto),
         const SizedBox(height: 18),
         if (conti.length > 1) ...[
-          SavyFieldLabel(
-              _tipo == 'transfer' ? 'Conto di partenza' : 'Conto'),
+          SavyFieldLabel(_tipo == 'transfer' ? 'Conto di partenza' : 'Conto'),
           _SceltaConto(
             selezionato: _conto,
             onScelta: (id) => setState(() {
@@ -330,7 +329,9 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
               label: 'Data',
               onTap: _scegliData,
               child: Text(
-                _isOggi(_data) ? 'Oggi' : '${Fmt.dayMonth(_data)} ${_data.year}',
+                _isOggi(_data)
+                    ? 'Oggi'
+                    : '${Fmt.dayMonth(_data)} ${_data.year}',
                 textAlign: TextAlign.right,
                 style: TextStyle(fontSize: 15, color: p.ink),
               ),

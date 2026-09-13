@@ -17,7 +17,8 @@ class CategoryIconOption {
 /// movimenti, nei report e nella scelta della categoria.
 class CategoryIcons {
   static const List<CategoryIconOption> selectable = [
-    CategoryIconOption('shopping_cart', 'Spesa', Icons.shopping_basket_outlined),
+    CategoryIconOption(
+        'shopping_cart', 'Spesa', Icons.shopping_basket_outlined),
     CategoryIconOption('home', 'Casa', Icons.home_outlined),
     CategoryIconOption(
         'directions_car', 'Trasporti', Icons.directions_car_outlined),

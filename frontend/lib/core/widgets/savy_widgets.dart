@@ -39,7 +39,9 @@ String savyErrorMessage(Object errore,
     [String ripiego = 'Operazione non riuscita. Riprova.']) {
   if (errore is DioException) {
     final dati = errore.response?.data;
-    if (dati is Map && dati['detail'] is String) return dati['detail'] as String;
+    if (dati is Map && dati['detail'] is String) {
+      return dati['detail'] as String;
+    }
   }
   final match =
       RegExp(r'"detail"\s*:\s*"([^"]+)"').firstMatch(errore.toString());
@@ -170,7 +172,8 @@ class SavyGlass extends StatelessWidget {
             color: p.glass,
             // Un bordo su un lato solo non si può arrotondare: senza raggio
             // la decorazione accetta anche il filo inferiore delle testate.
-            borderRadius: borderRadius == BorderRadius.zero ? null : borderRadius,
+            borderRadius:
+                borderRadius == BorderRadius.zero ? null : borderRadius,
             border: border,
           ),
           child: child,
@@ -749,8 +752,7 @@ class SavyFilterPill extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding:
-              EdgeInsets.fromLTRB(haQuadratino ? 9 : 14, 8, 14, 8),
+          padding: EdgeInsets.fromLTRB(haQuadratino ? 9 : 14, 8, 14, 8),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -803,7 +805,8 @@ class SavyChoiceChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.savy;
     return Material(
-      color: selected ? AppColors.primary.withValues(alpha: 0.12) : p.background,
+      color:
+          selected ? AppColors.primary.withValues(alpha: 0.12) : p.background,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: BorderSide(
@@ -815,8 +818,8 @@ class SavyChoiceChip extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: EdgeInsets.symmetric(
-              horizontal: 13, vertical: expand ? 12 : 9),
+          padding:
+              EdgeInsets.symmetric(horizontal: 13, vertical: expand ? 12 : 9),
           child: Row(
             mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
             mainAxisAlignment:
@@ -1255,7 +1258,8 @@ class SavySheetFrame extends StatelessWidget {
   final Widget child;
   final bool scrollable;
 
-  const SavySheetFrame({super.key, required this.child, this.scrollable = true});
+  const SavySheetFrame(
+      {super.key, required this.child, this.scrollable = true});
 
   @override
   Widget build(BuildContext context) {

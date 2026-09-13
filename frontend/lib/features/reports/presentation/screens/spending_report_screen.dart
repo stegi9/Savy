@@ -63,14 +63,14 @@ class SpendingReportScreen extends ConsumerWidget {
                 ],
                 data: (dati) {
                   final report = (dati['data'] as Map?) ?? const {};
-                  final categorie =
-                      ((report['categories'] as List?) ?? const [])
-                          .whereType<Map>()
-                          .map((c) => c.cast<String, dynamic>())
-                          .where((c) => _num(c['total_spent']) > 0)
-                          .toList()
-                        ..sort((a, b) => _num(b['total_spent'])
-                            .compareTo(_num(a['total_spent'])));
+                  final categorie = ((report['categories'] as List?) ??
+                          const [])
+                      .whereType<Map>()
+                      .map((c) => c.cast<String, dynamic>())
+                      .where((c) => _num(c['total_spent']) > 0)
+                      .toList()
+                    ..sort((a, b) => _num(b['total_spent'])
+                        .compareTo(_num(a['total_spent'])));
 
                   if (categorie.isEmpty) {
                     return [
@@ -123,7 +123,8 @@ class _Ciambella extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.savy;
-    final somma = categorie.fold<double>(0, (s, c) => s + _num(c['total_spent']));
+    final somma =
+        categorie.fold<double>(0, (s, c) => s + _num(c['total_spent']));
 
     return SavyCard(
       radius: 26,
@@ -346,8 +347,9 @@ class _ConfrontoMese extends ConsumerWidget {
     final precedente = _num(d['previous_total_spent']);
     final proiezione = _num(d['projected_end_of_month']);
     final massimo = math.max(1.0, math.max(attuale, precedente));
-    final variazione =
-        precedente > 0 ? ((attuale - precedente) / precedente * 100).round() : null;
+    final variazione = precedente > 0
+        ? ((attuale - precedente) / precedente * 100).round()
+        : null;
 
     Widget barra(String etichetta, double valore, Color colore) => Padding(
           padding: const EdgeInsets.only(top: 10),
@@ -473,7 +475,8 @@ class _NotaCoach extends StatelessWidget {
     }
 
     final prima = categorie.first;
-    final quota = totale > 0 ? (_num(prima['total_spent']) / totale * 100).round() : 0;
+    final quota =
+        totale > 0 ? (_num(prima['total_spent']) / totale * 100).round() : 0;
     final conBudget = categorie.any((c) => _num(c['budget_monthly']) > 0);
     return 'La voce più pesante di $mese è ${prima['category_name']}, con il '
         '$quota% delle spese. '

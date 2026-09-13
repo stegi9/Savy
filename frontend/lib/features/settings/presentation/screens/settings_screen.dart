@@ -25,12 +25,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   /// confermi: l'interruttore risponde subito invece di aspettare la rete.
   final Map<String, bool> _notifiche = {};
 
-  double _num(dynamic v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
+  double _num(dynamic v) =>
+      v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
 
   @override
   Widget build(BuildContext context) {
     final p = context.savy;
-    final impostazioni = ref.watch(userSettingsProvider).valueOrNull ?? const {};
+    final impostazioni =
+        ref.watch(userSettingsProvider).valueOrNull ?? const {};
     final profilo =
         (ref.watch(dashboardDataProvider).valueOrNull?['profile'] as Map?) ??
             const {};

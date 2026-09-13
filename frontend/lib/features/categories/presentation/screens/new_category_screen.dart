@@ -22,8 +22,7 @@ class NewCategoryScreen extends ConsumerStatefulWidget {
 class _NewCategoryScreenState extends ConsumerState<NewCategoryScreen> {
   final _nome = TextEditingController();
   final _budget = TextEditingController();
-  late String _tipo =
-      widget.initialType == 'income' ? 'income' : 'expense';
+  late String _tipo = widget.initialType == 'income' ? 'income' : 'expense';
   String _icona = CategoryIcons.selectable.first.key;
   String? _colore;
   bool _salvataggio = false;
@@ -256,8 +255,7 @@ class _NewCategoryScreenState extends ConsumerState<NewCategoryScreen> {
                                 o.icon,
                                 size: 23,
                                 semanticLabel: o.label,
-                                color:
-                                    o.key == _icona ? Colors.white : p.ink2,
+                                color: o.key == _icona ? Colors.white : p.ink2,
                               ),
                             ),
                           ),
@@ -312,8 +310,8 @@ class _NewCategoryScreenState extends ConsumerState<NewCategoryScreen> {
                     Expanded(
                       child: TextField(
                         controller: _budget,
-                        keyboardType:
-                            const TextInputType.numberWithOptions(decimal: true),
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
                         onChanged: (_) => setState(() {}),
                         style: TextStyle(fontSize: 17, color: p.ink),
                         decoration:
@@ -360,8 +358,7 @@ class _NewCategoryScreenState extends ConsumerState<NewCategoryScreen> {
             ],
             if (_errore != null) ...[
               const SizedBox(height: 14),
-              Text(_errore!,
-                  style: TextStyle(fontSize: 13, color: p.negative)),
+              Text(_errore!, style: TextStyle(fontSize: 13, color: p.negative)),
             ],
             const SizedBox(height: 24),
             SavyPrimaryButton(

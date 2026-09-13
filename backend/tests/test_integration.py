@@ -192,26 +192,36 @@ def test_transaction_creation_and_categorization(client):
     categories = response.json()
     category_id = categories[0]["id"]
     
-    # Create transaction
+    # Create transaction. Il campo si chiama "merchant" e la data "date";
+    # la categoria si assegna in un secondo passaggio, come fa l'app.
     transaction_data = {
+        "merchant": "Test Grocery Shopping",
         "amount": 50.00,
-        "description": "Test Grocery Shopping",
-        "category_id": category_id,
-        "transaction_date": "2026-01-31",
-        "type": "expense"
+        "transaction_type": "expense",
+        "date": "2026-01-31",
+        "auto_categorize": False,
     }
-    
-    response = client.post("/api/v1/transactions", json=transaction_data, headers=headers)
-    assert response.status_code == 201
-    transaction = response.json()
-    assert transaction["amount"] == 50.00
-    assert transaction["description"] == "Test Grocery Shopping"
-    
-    # List transactions
-    response = client.get("/api/v1/transactions", headers=headers)
+
+    response = client.post("/api/v1/transactions/", json=transaction_data, headers=headers)
     assert response.status_code == 200
-    transactions = response.json()
-    assert len(transactions) > 0
+    transaction = response.json()["data"]
+    assert transaction["amount"] == 50.00
+    assert transaction["merchant"] == "Test Grocery Shopping"
+
+    response = client.patch(
+        f"/api/v1/transactions/{transaction['id']}/category",
+        json={"category_id": category_id},
+        headers=headers,
+    )
+    assert response.status_code == 200
+    assert response.json()["data"]["category_id"] == category_id
+
+    # List transactions
+    response = client.get("/api/v1/transactions/", headers=headers)
+    assert response.status_code == 200
+    transactions = response.json()["data"]["transactions"]
+    assert len(transactions) == 1
+    assert transactions[0]["category_id"] == category_id
 
 
 # ============================================================================
@@ -240,9 +250,11 @@ def test_chat_with_ai_coach(client):
     
     response = client.post("/api/v1/chat", json=chat_data, headers=headers)
     assert response.status_code == 200
+    # Senza una chiave AI risponde il motore a regole: la forma è la stessa.
     chat_response = response.json()
-    assert "response" in chat_response
-    assert len(chat_response["response"]) > 0
+    assert chat_response["decision"] in {"affordable", "caution", "not_affordable"}
+    assert len(chat_response["reasoning"]) > 0
+    assert chat_response["ai_source"] == "rules"
 
 
 # ============================================================================
@@ -265,11 +277,12 @@ def test_recurring_bill_management(client):
     headers = {"Authorization": f"Bearer {access_token}"}
     
     # Create recurring bill
+    # Le bollette sono mensili per definizione: si indica il giorno del mese.
     bill_data = {
         "name": "Test Electric Bill",
         "amount": 80.00,
-        "frequency": "monthly",
-        "next_due_date": "2026-02-15",
+        "due_day": 15,
+        "category": "energy",
         "provider": "Test Energy"
     }
     
@@ -277,7 +290,8 @@ def test_recurring_bill_management(client):
     assert response.status_code == 201
     bill = response.json()
     assert bill["name"] == "Test Electric Bill"
-    assert bill["amount"] == 80.00
+    # Gli importi sono Decimal e viaggiano come stringa.
+    assert float(bill["amount"]) == 80.00
     
     # List bills
     response = client.get("/api/v1/bills", headers=headers)
@@ -306,9 +320,11 @@ def test_spending_report_generation(client):
     headers = {"Authorization": f"Bearer {access_token}"}
     
     # Get spending report
-    response = client.get("/api/v1/reports/spending?period=month", headers=headers)
+    response = client.post(
+        "/api/v1/reports/spending", json={"period": "monthly"}, headers=headers
+    )
     assert response.status_code == 200
-    report = response.json()
-    assert "total_spending" in report
-    assert "by_category" in report
+    report = response.json()["data"]
+    assert report["total_spent"] == 0.0
+    assert report["categories"] == []
 

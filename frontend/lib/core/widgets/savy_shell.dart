@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../theme/app_colors.dart';
 import '../theme/savy_palette.dart';
+import 'app_update_gate.dart';
 import 'savy_widgets.dart';
 
 enum SavyTab { home, movimenti, report, coach, impostazioni }
@@ -40,7 +41,7 @@ class SavyShell extends StatelessWidget {
     return Scaffold(
       extendBody: true,
       backgroundColor: context.savy.background,
-      body: child,
+      body: AppUpdateGate(child: child),
       bottomNavigationBar:
           tastiera ? null : SavyBottomNav(current: tabFor(location)),
     );
@@ -67,8 +68,8 @@ class SavyBottomNav extends StatelessWidget {
         '/transactions'),
     _Voce(SavyTab.report, 'Report', Icons.bar_chart_rounded, '/reports'),
     _Voce(SavyTab.coach, 'Coach', Icons.chat_bubble_outline_rounded, '/chat'),
-    _Voce(SavyTab.impostazioni, 'Impostazioni', Icons.tune_rounded,
-        '/settings'),
+    _Voce(
+        SavyTab.impostazioni, 'Impostazioni', Icons.tune_rounded, '/settings'),
   ];
 
   @override

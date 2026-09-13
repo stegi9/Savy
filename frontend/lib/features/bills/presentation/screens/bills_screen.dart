@@ -110,8 +110,8 @@ class BillsScreen extends ConsumerWidget {
       builder: (_) => _ModuloBolletta(bolletta: bolletta),
     );
     if (salvata == true && context.mounted) {
-      savySnack(
-          context, bolletta == null ? 'Bolletta aggiunta' : 'Bolletta aggiornata');
+      savySnack(context,
+          bolletta == null ? 'Bolletta aggiunta' : 'Bolletta aggiornata');
     }
   }
 
@@ -595,7 +595,8 @@ class _ModuloBollettaState extends ConsumerState<_ModuloBolletta> {
       setState(() => _errore = 'Il giorno di scadenza va da 1 a 31.');
       return;
     }
-    final fornitore = _fornitore.text.trim().isEmpty ? null : _fornitore.text.trim();
+    final fornitore =
+        _fornitore.text.trim().isEmpty ? null : _fornitore.text.trim();
 
     setState(() {
       _salvataggio = true;
@@ -642,7 +643,8 @@ class _ModuloBollettaState extends ConsumerState<_ModuloBolletta> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SavySheetHeader(title: _modifica ? 'Modifica bolletta' : 'Nuova bolletta'),
+        SavySheetHeader(
+            title: _modifica ? 'Modifica bolletta' : 'Nuova bolletta'),
         SavyFieldGroup(
           children: [
             SavyFieldRow(

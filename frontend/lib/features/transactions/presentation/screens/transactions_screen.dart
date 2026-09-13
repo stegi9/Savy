@@ -232,8 +232,8 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       ),
       SliverToBoxAdapter(
         child: Padding(
-          padding: EdgeInsets.fromLTRB(
-              20, 22, 20, savyBottomSpace(context, 90)),
+          padding:
+              EdgeInsets.fromLTRB(20, 22, 20, savyBottomSpace(context, 90)),
           child: Text(
             'Fine dei movimenti',
             textAlign: TextAlign.center,
@@ -681,8 +681,7 @@ class _SceltaCategoria extends StatelessWidget {
                       ),
                     ),
                     if (c['id'] == movimento.categoryId)
-                      const Icon(Icons.check_rounded,
-                          color: AppColors.primary),
+                      const Icon(Icons.check_rounded, color: AppColors.primary),
                   ],
                 ),
               ),

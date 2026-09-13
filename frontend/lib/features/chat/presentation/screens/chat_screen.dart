@@ -260,8 +260,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     DecoratedBox(
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        boxShadow: SavyPalette.glow(AppColors.primary,
-                            alpha: 0.34),
+                        boxShadow:
+                            SavyPalette.glow(AppColors.primary, alpha: 0.34),
                       ),
                       child: Material(
                         color: AppColors.primary,

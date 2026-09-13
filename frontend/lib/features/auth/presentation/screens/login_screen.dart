@@ -299,8 +299,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               )
                             else
                               Padding(
-                                padding:
-                                    const EdgeInsets.fromLTRB(2, 14, 2, 0),
+                                padding: const EdgeInsets.fromLTRB(2, 14, 2, 0),
                                 child: Text(
                                   'Creando l\'account accetti i Termini di '
                                   'servizio e l\'Informativa privacy.',

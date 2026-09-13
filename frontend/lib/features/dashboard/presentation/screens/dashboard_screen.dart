@@ -57,7 +57,8 @@ class _Contenuto extends ConsumerWidget {
         .map((c) => c.cast<String, dynamic>())
         .where((c) => _num(c['total_spent']) > 0)
         .toList()
-      ..sort((a, b) => _num(b['total_spent']).compareTo(_num(a['total_spent'])));
+      ..sort(
+          (a, b) => _num(b['total_spent']).compareTo(_num(a['total_spent'])));
 
     final bollette = ((dati['bills'] as List?) ?? const [])
         .whereType<Map>()
@@ -462,7 +463,8 @@ class _SchedaSpese extends StatelessWidget {
     final mostrate = categorie.take(6).toList(growable: false);
     Color colore(int i) => Fmt.hexColor(
           mostrate[i]['color'] as String?,
-          fallback: AppColors.categoryColors[i % AppColors.categoryColors.length],
+          fallback:
+              AppColors.categoryColors[i % AppColors.categoryColors.length],
         );
 
     return SavyCard(
@@ -516,8 +518,8 @@ class _SchedaSpese extends StatelessWidget {
                   children: [
                     for (var i = 0; i < mostrate.length; i++)
                       Expanded(
-                        flex: math.max(
-                            1, (_num(mostrate[i]['total_spent']) * 100).round()),
+                        flex: math.max(1,
+                            (_num(mostrate[i]['total_spent']) * 100).round()),
                         child: Container(
                           margin: EdgeInsets.only(
                               right: i == mostrate.length - 1 ? 0 : 2),
@@ -657,7 +659,8 @@ class _SchedaBollette extends StatelessWidget {
               Container(
                 width: 8,
                 height: 8,
-                decoration: BoxDecoration(color: p.warn, shape: BoxShape.circle),
+                decoration:
+                    BoxDecoration(color: p.warn, shape: BoxShape.circle),
               ),
               const SizedBox(width: 10),
               Expanded(

@@ -127,6 +127,29 @@ jobs:
         working-directory: frontend
         run: flutter pub get
 
+      - name: Chiave di firma
+        working-directory: frontend/android
+        # Il keystore arriva dai segreti del repository, in base64. Con la
+        # stessa chiave a ogni build, Android accetta l'APK nuovo come
+        # aggiornamento di quello installato: è ciò che rende possibile
+        # l'aggiornamento automatico. Senza segreti la build userebbe la
+        # chiave di debug e l'APK non sarebbe distribuibile.
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "Manca il segreto ANDROID_KEYSTORE_BASE64: vedi DEPLOY.md" >&2
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > savy-release.jks
+          cat > key.properties <<EOF
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEYSTORE_PASSWORD
+          keyAlias=savy
+          storeFile=savy-release.jks
+          EOF
+
       - name: PWA
         working-directory: frontend
         # L'indirizzo del backend è un segreto del repository, non perché sia
@@ -137,23 +160,57 @@ jobs:
             --no-web-resources-cdn \
             --dart-define=API_BASE_URL="${{ secrets.API_BASE_URL }}"
 
+      - name: APK
+        working-directory: frontend
+        # Il numero di build è il contatore delle esecuzioni del workflow:
+        # cresce sempre, ed è quello che l'app confronta con app/latest.json
+        # per capire se online c'è una versione più nuova della propria.
+        run: |
+          flutter build apk --release \
+            --split-per-abi \
+            --build-name="1.0.${{ github.run_number }}" \
+            --build-number="${{ github.run_number }}" \
+            --dart-define=API_BASE_URL="${{ secrets.API_BASE_URL }}"
+
+      - name: Manifesto dell'aggiornamento
+        working-directory: frontend
+        # L'APK viene pubblicato insieme alla PWA, sotto /app/, con un file
+        # che dice all'app installata quale build è disponibile.
+        run: |
+          mkdir -p build/web/app
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/web/app/savy.apk
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk build/web/app/savy-armeabi-v7a.apk
+          NOTE=$(git log -1 --pretty=%s | sed 's/"/\\"/g')
+          cat > build/web/app/latest.json <<EOF
+          {
+            "build": ${{ github.run_number }},
+            "version": "1.0.${{ github.run_number }}",
+            "apk": "app/savy.apk",
+            "notes": "$NOTE",
+            "published_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          }
+          EOF
+          cat build/web/app/latest.json
+
       - uses: actions/upload-artifact@v4
         with:
           name: pwa
           path: frontend/build/web
           retention-days: 30
 
-      - name: APK
-        working-directory: frontend
-        # Senza i segreti di firma la build usa la chiave di debug: l'APK
-        # prodotto qui serve a provare che compila, non a distribuirlo.
-        run: |
-          flutter build apk --release \
-            --split-per-abi \
-            --dart-define=API_BASE_URL="${{ secrets.API_BASE_URL }}"
-
       - uses: actions/upload-artifact@v4
         with:
           name: apk
           path: frontend/build/app/outputs/flutter-apk/*.apk
           retention-days: 30
+
+      - name: Pubblica su Cloudflare
+        # Carica frontend/build/web (PWA + APK + manifesto) sul Worker
+        # descritto da wrangler.jsonc. Da qui in poi Cloudflare non deve più
+        # compilare da solo: le sue build automatiche vanno spente, altrimenti
+        # sovrascriverebbero la cartella senza /app/.
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy

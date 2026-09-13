@@ -1,0 +1,7 @@
+# Intestazioni servite da Cloudflare insieme ai file statici.
+#
+# Il manifesto dell'aggiornamento cambia a ogni pubblicazione e l'app lo
+# legge all'avvio: se una cache lo trattenesse, i telefoni scoprirebbero la
+# versione nuova con ore di ritardo.
+/app/latest.json
+  Cache-Control: no-store

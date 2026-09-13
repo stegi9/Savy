@@ -264,3 +264,8 @@ credentials/
 frontend/android/key.properties
 frontend/android/*.jks
 frontend/android/*.keystore
+
+# Keystore messi da parte (per esempio quello di cui si è persa la password).
+frontend/android/*.jks.*
+# Valori da incollare nei segreti di GitHub: contengono la password del keystore.
+frontend/android/segreti-github.txt

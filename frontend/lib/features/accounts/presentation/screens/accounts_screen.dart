@@ -78,7 +78,8 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                   SavyErrorState(
                     message:
                         'Non riesco a caricare i conti. Controlla la connessione.',
-                    onRetry: () => ref.read(accountsProvider.notifier).refresh(),
+                    onRetry: () =>
+                        ref.read(accountsProvider.notifier).refresh(),
                   ),
                 ],
                 data: (dati) {
@@ -104,8 +105,8 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                     const SizedBox(height: 20),
                     _PulsanteArchiviati(
                       aperto: _mostraArchiviati,
-                      onTap: () =>
-                          setState(() => _mostraArchiviati = !_mostraArchiviati),
+                      onTap: () => setState(
+                          () => _mostraArchiviati = !_mostraArchiviati),
                     ),
                     if (_mostraArchiviati) const _ElencoArchiviati(),
                   ];
@@ -618,8 +619,8 @@ class _ModuloContoState extends ConsumerState<_ModuloConto> {
         const SavyFieldLabel('Saldo attuale'),
         TextField(
           controller: _saldo,
-          keyboardType:
-              const TextInputType.numberWithOptions(decimal: true, signed: true),
+          keyboardType: const TextInputType.numberWithOptions(
+              decimal: true, signed: true),
           inputFormatters: [
             FilteringTextInputFormatter.allow(RegExp(r'^-?\d*[.,]?\d{0,2}')),
           ],
@@ -703,7 +704,8 @@ class _ModuloContoState extends ConsumerState<_ModuloConto> {
               style: TextStyle(fontSize: 12, color: p.ink3),
             ),
         ],
-        SizedBox(height: math.max(0, MediaQuery.viewInsetsOf(context).bottom - 200)),
+        SizedBox(
+            height: math.max(0, MediaQuery.viewInsetsOf(context).bottom - 200)),
       ],
     );
   }

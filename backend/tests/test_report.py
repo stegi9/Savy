@@ -21,29 +21,34 @@ def test_spending_report_empty(test_client, auth_headers):
 
 def test_spending_report_with_data(test_client, auth_headers):
     """Test spending report with transactions."""
-    # Create two expenses in different categories
-    # 1. Shopping
-    test_client.post(
-        "/api/v1/transactions/",
-        json={
-            "merchant": "Shop A",
-            "amount": 50.0,
-            "category": "Shopping", # Should map to ID internally or stay string
-            "date": str(date.today())
-        },
-        headers=auth_headers
-    )
-    # 2. Food
-    test_client.post(
-        "/api/v1/transactions/",
-        json={
-            "merchant": "Food B",
-            "amount": 30.0,
-            "category": "Food",
-            "date": str(date.today())
-        },
-        headers=auth_headers
-    )
+    # Due spese in due categorie diverse. La creazione non accetta una
+    # categoria (senza AI finirebbero entrambe fra le "non categorizzate"):
+    # si crea la categoria e poi la si assegna, come fa l'app.
+    def spesa(merchant, amount, category_name, color):
+        categoria = test_client.post(
+            "/api/v1/categories",
+            json={"name": category_name, "icon": "shopping_cart", "color": color},
+            headers=auth_headers,
+        ).json()
+        tx = test_client.post(
+            "/api/v1/transactions/",
+            json={
+                "merchant": merchant,
+                "amount": amount,
+                "date": str(date.today()),
+                "auto_categorize": False,
+            },
+            headers=auth_headers,
+        ).json()["data"]
+        risposta = test_client.patch(
+            f"/api/v1/transactions/{tx['id']}/category",
+            json={"category_id": categoria["id"]},
+            headers=auth_headers,
+        )
+        assert risposta.status_code == 200
+
+    spesa("Shop A", 50.0, "Shopping", "#C719C8")
+    spesa("Food B", 30.0, "Food", "#068559")
     
     response = test_client.post(
         "/api/v1/reports/spending",

@@ -340,8 +340,8 @@ class AppTheme {
           fontWeight: FontWeight.w700,
           color: p.ink,
           letterSpacing: -0.2),
-      labelMedium: _font(
-          fontSize: 13.5, fontWeight: FontWeight.w600, color: p.ink),
+      labelMedium:
+          _font(fontSize: 13.5, fontWeight: FontWeight.w600, color: p.ink),
       labelSmall: _font(
           fontSize: 12,
           fontWeight: FontWeight.w600,

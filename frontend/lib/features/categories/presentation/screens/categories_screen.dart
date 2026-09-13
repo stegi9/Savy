@@ -29,8 +29,8 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
         (ref.watch(spendingReportProvider).valueOrNull?['data'] as Map?) ??
             const {};
     final statistiche = <String, Map>{
-      for (final r in ((report['categories'] as List?) ?? const [])
-          .whereType<Map>())
+      for (final r
+          in ((report['categories'] as List?) ?? const []).whereType<Map>())
         if (r['category_id'] != null) r['category_id'].toString(): r,
     };
     final mese = Fmt.month(DateTime.now().month);
@@ -77,8 +77,8 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                         ),
                         Text(
                           'Icona, colore e budget mensile',
-                          style: TextStyle(
-                              color: Color(0xD9FFFFFF), fontSize: 12),
+                          style:
+                              TextStyle(color: Color(0xD9FFFFFF), fontSize: 12),
                         ),
                       ],
                     ),
@@ -239,8 +239,8 @@ class _SchedaCategoria extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.savy;
-    final colore =
-        Fmt.hexColor(categoria['color'] as String?, fallback: AppColors.primary);
+    final colore = Fmt.hexColor(categoria['color'] as String?,
+        fallback: AppColors.primary);
     final spesa = (categoria['category_type'] ?? 'expense') == 'expense';
     final budget = _num(categoria['budget_monthly']);
     final speso = _num(statistica?['total_spent']);
