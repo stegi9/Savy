@@ -902,25 +902,35 @@ class SavyDashedButton extends StatelessWidget {
       radius: vertical ? 11 : 12,
       iconSize: 21,
     );
+    // Nella scheda stretta della striscia i testi si accorciano invece di
+    // sfondare: lo spazio in altezza è fisso.
     final testi = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          title,
-          style: TextStyle(
-            color: blu,
-            fontSize: vertical ? 13.5 : 15,
-            fontWeight: FontWeight.w700,
-            height: 1.25,
+        Flexible(
+          child: Text(
+            title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: blu,
+              fontSize: vertical ? 13.5 : 15,
+              fontWeight: FontWeight.w700,
+              height: 1.25,
+            ),
           ),
         ),
         if (subtitle != null)
-          Text(
-            subtitle!,
-            style: TextStyle(
-              color: blu.withValues(alpha: 0.8),
-              fontSize: vertical ? 11 : 12,
+          Flexible(
+            child: Text(
+              subtitle!,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: blu.withValues(alpha: 0.8),
+                fontSize: vertical ? 11 : 12,
+              ),
             ),
           ),
       ],
@@ -940,7 +950,11 @@ class SavyDashedButton extends StatelessWidget {
                 ? Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [tessera, const SizedBox(height: 8), testi],
+                    children: [
+                      tessera,
+                      const SizedBox(height: 8),
+                      Flexible(child: testi),
+                    ],
                   )
                 : Row(
                     children: [
