@@ -111,22 +111,28 @@ class SavyBottomNav extends StatelessWidget {
                     children: [
                       // La pillola scivola sotto la voce scelta: è il
                       // movimento che fa capire che la barra ha risposto.
-                      AnimatedAlign(
-                        duration: const Duration(milliseconds: 260),
-                        curve: Curves.easeOutCubic,
-                        alignment: Alignment(
-                          _voci.length == 1
-                              ? 0
-                              : -1 + 2 * indice / (_voci.length - 1),
-                          0,
-                        ),
-                        child: FractionallySizedBox(
-                          widthFactor: 1 / _voci.length,
-                          child: Container(
-                            height: 48,
-                            decoration: BoxDecoration(
-                              color: AppColors.primary.withValues(alpha: 0.13),
-                              borderRadius: BorderRadius.circular(999),
+                      // Positioned.fill: non partecipa alla misura dello
+                      // Stack, che prende l'altezza dalla riga delle voci.
+                      // Senza, l'Align si allargava a tutto lo schermo.
+                      Positioned.fill(
+                        child: AnimatedAlign(
+                          duration: const Duration(milliseconds: 260),
+                          curve: Curves.easeOutCubic,
+                          alignment: Alignment(
+                            _voci.length == 1
+                                ? 0
+                                : -1 + 2 * indice / (_voci.length - 1),
+                            0,
+                          ),
+                          child: FractionallySizedBox(
+                            widthFactor: 1 / _voci.length,
+                            heightFactor: 1,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color:
+                                    AppColors.primary.withValues(alpha: 0.13),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
                             ),
                           ),
                         ),

@@ -52,6 +52,11 @@ void main() {
     Color? colore(String voce) =>
         tester.widget<Text>(find.text(voce)).style?.color;
 
+    // La barra è una pillola bassa in fondo, non un pannello: un errore di
+    // layout qui l'ha fatta diventare alta quanto lo schermo.
+    expect(tester.getSize(find.byType(SavyBottomNav)).height, lessThan(100));
+    expect(find.text('home'), findsOneWidget);
+
     expect(colore('Home'), AppColors.primary);
     expect(colore('Movimenti'), isNot(AppColors.primary));
 
