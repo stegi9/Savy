@@ -220,4 +220,8 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          # L'action installa wrangler 3 se non glielo si dice, e quello
+          # pretende uno script: un Worker di soli file statici, senza
+          # "main", lo pubblica solo wrangler 4.
+          wranglerVersion: "4"
           command: deploy
