@@ -8,6 +8,7 @@ import 'features/auth/presentation/screens/login_screen.dart';
 import 'features/auth/presentation/screens/password_reset_screen.dart';
 import 'features/auth/presentation/screens/email_verification_screen.dart';
 import 'features/dashboard/presentation/screens/dashboard_screen.dart';
+import 'features/transactions/presentation/screens/import_screen.dart';
 import 'features/transactions/presentation/screens/transactions_screen.dart';
 import 'features/categories/presentation/screens/categories_screen.dart';
 import 'features/categories/presentation/screens/new_category_screen.dart';
@@ -179,6 +180,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/settings/ai',
             builder: (context, state) => const AiSettingsScreen(),
+          ),
+          GoRoute(
+            path: '/transactions/import',
+            builder: (context, state) => const ImportScreen(),
           ),
           GoRoute(
             path: '/settings/rules',

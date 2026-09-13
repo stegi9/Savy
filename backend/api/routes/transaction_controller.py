@@ -299,6 +299,45 @@ async def create_transaction(
         )
 
 
+class ImportRow(BaseModel):
+    """Una riga dell'estratto conto, già tradotta dall'app."""
+    date: DateType
+    # Negativo è un'uscita, positivo un'entrata.
+    amount: float
+    merchant: str = Field(..., max_length=255)
+    description: Optional[str] = Field(None, max_length=1000)
+
+
+class ImportRequest(BaseModel):
+    account_id: str
+    rows: List[ImportRow] = Field(..., min_length=1, max_length=5000)
+
+
+@router.post("/import", response_model=StandardResponse)
+async def import_transactions(
+    request: ImportRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Importa movimenti da un estratto conto.
+
+    Le righe già presenti (stessa data, importo ed esercente sullo stesso
+    conto) vengono saltate: reimportare lo stesso file non raddoppia
+    niente. Le regole di categorizzazione si applicano subito; il resto
+    resta da categorizzare, senza chiamare l'AI riga per riga.
+    """
+    from services.import_service import ImportService
+
+    account = AccountService(db).repo.get(request.account_id, current_user.id)
+    if not account:
+        raise HTTPException(status_code=404, detail="Conto non trovato")
+
+    risultato = ImportService(db).import_rows(current_user.id, account.id, request.rows)
+    logger.info("transactions_imported", user_id=current_user.id, **risultato)
+    return {"success": True, "data": risultato}
+
+
 @router.get("/", response_model=StandardResponse)
 async def get_user_transactions(
     limit: int = 50,

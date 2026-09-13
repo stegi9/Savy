@@ -524,6 +524,19 @@ class ApiClient {
     await _dio.delete('/accounts/$accountId');
   }
 
+  /// Importa righe di un estratto conto. Risponde con quante sono entrate,
+  /// quante erano doppie e quante restano da categorizzare.
+  Future<Map<String, dynamic>> importTransactions({
+    required String accountId,
+    required List<Map<String, dynamic>> rows,
+  }) async {
+    final response = await _dio.post('/transactions/import', data: {
+      'account_id': accountId,
+      'rows': rows,
+    });
+    return (response.data['data'] as Map).cast<String, dynamic>();
+  }
+
   // ============================================================================
   // REGOLE DI CATEGORIZZAZIONE
   // ============================================================================

@@ -97,6 +97,13 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                                     ),
                                   ),
                                 ),
+                                IconButton(
+                                  tooltip: 'Importa estratto conto',
+                                  onPressed: () =>
+                                      context.push('/transactions/import'),
+                                  icon: Icon(Icons.upload_file_outlined,
+                                      color: p.ink2),
+                                ),
                                 PopupMenuButton<String>(
                                   tooltip: 'Filtra',
                                   initialValue: _filter,
