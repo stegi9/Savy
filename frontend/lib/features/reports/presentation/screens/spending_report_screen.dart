@@ -89,6 +89,7 @@ class SpendingReportScreen extends ConsumerWidget {
                     g(const SavySectionLabel('Speso vs budget')),
                     g(_BudgetCategorie(categorie: categorie)),
                     if (conto == null) g(const _ConfrontoMese()),
+                    if (conto == null) g(const _ConfrontoConti()),
                     const SizedBox(height: 16),
                     g(_NotaCoach(categorie: categorie, totale: totale)),
                     const SizedBox(height: 8),
@@ -442,6 +443,182 @@ class _ConfrontoMese extends ConsumerWidget {
                 ),
               ],
             ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Report del mese di un singolo conto, per il confronto affiancato.
+final accountReportProvider = FutureProvider.autoDispose
+    .family<Map<String, dynamic>, String>((ref, accountId) async {
+  final dati = await ref
+      .read(apiClientProvider)
+      .getSpendingReport(period: 'monthly', accountId: accountId);
+  return ((dati['data'] as Map?) ?? const {}).cast<String, dynamic>();
+});
+
+/// I conti uno accanto all'altro: quanto è uscito e quanto è entrato da
+/// ognuno nel mese. Il filtro in alto mostra un conto alla volta; qui si
+/// vedono insieme, che era l'altra metà della richiesta.
+class _ConfrontoConti extends ConsumerWidget {
+  const _ConfrontoConti();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.savy;
+    final conti = ref.watch(activeAccountsProvider);
+    if (conti.length < 2) return const SizedBox.shrink();
+
+    final report = {
+      for (final c in conti)
+        c.id: ref.watch(accountReportProvider(c.id)).valueOrNull,
+    };
+    final caricato = report.values.whereType<Map>().length;
+    double speso(String id) => _num(report[id]?['total_spent']);
+    double entrate(String id) => _num(report[id]?['total_income']);
+    final massimo = conti.fold<double>(
+      1,
+      (m, c) => math.max(m, math.max(speso(c.id), entrate(c.id))),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SavySectionLabel('Conti a confronto'),
+        SavyCard(
+          radius: 24,
+          padding: const EdgeInsets.all(18),
+          child: caricato == 0
+              ? const SavyLoading()
+              : Column(
+                  children: [
+                    for (var i = 0; i < conti.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 14),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () {
+                          ref.read(selectedAccountProvider.notifier).state =
+                              conti[i].id;
+                          ref.invalidate(spendingReportProvider);
+                        },
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: 10,
+                                  height: 10,
+                                  decoration: BoxDecoration(
+                                    color: conti[i].displayColor,
+                                    borderRadius: BorderRadius.circular(3),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    conti[i].name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: p.ink,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  report[conti[i].id] == null
+                                      ? '…'
+                                      : Fmt.euro(
+                                          entrate(conti[i].id) -
+                                              speso(conti[i].id),
+                                          signed: true),
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: entrate(conti[i].id) >=
+                                            speso(conti[i].id)
+                                        ? p.positive
+                                        : p.negative,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 7),
+                            _Barra(
+                              etichetta: 'uscite',
+                              valore: speso(conti[i].id),
+                              massimo: massimo,
+                              colore: conti[i].displayColor,
+                            ),
+                            const SizedBox(height: 4),
+                            _Barra(
+                              etichetta: 'entrate',
+                              valore: entrate(conti[i].id),
+                              massimo: massimo,
+                              colore: p.positive.withValues(alpha: 0.7),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    Text(
+                      'Tocca un conto per vedere solo i suoi numeri.',
+                      style: TextStyle(fontSize: 12, color: p.ink3),
+                    ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Barra extends StatelessWidget {
+  final String etichetta;
+  final double valore;
+  final double massimo;
+  final Color colore;
+
+  const _Barra({
+    required this.etichetta,
+    required this.valore,
+    required this.massimo,
+    required this.colore,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    return Row(
+      children: [
+        SizedBox(
+          width: 52,
+          child:
+              Text(etichetta, style: TextStyle(fontSize: 11.5, color: p.ink3)),
+        ),
+        Expanded(
+          child: SavyProgressBar(
+            value: massimo > 0 ? valore / massimo : 0,
+            color: colore,
+            height: 9,
+          ),
+        ),
+        const SizedBox(width: 10),
+        SizedBox(
+          width: 80,
+          child: Text(
+            Fmt.euro(valore),
+            textAlign: TextAlign.right,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: p.ink2,
+            ),
           ),
         ),
       ],
