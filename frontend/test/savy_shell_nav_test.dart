@@ -35,6 +35,10 @@ void main() {
             GoRoute(
                 path: '/settings',
                 pageBuilder: (c, s) => scheda(s, const Text('impostazioni'))),
+            GoRoute(
+                path: '/categories',
+                builder: (c, s) => const Text('categorie')),
+            GoRoute(path: '/bills', builder: (c, s) => const Text('bollette')),
           ],
         ),
       ],
@@ -61,5 +65,72 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('impostazioni'), findsOneWidget);
     expect(colore('Impostazioni'), AppColors.primary);
+  });
+
+  testWidgets('le sotto-pagine aperte con push tengono la sezione giusta',
+      (tester) async {
+    final router = GoRouter(
+      initialLocation: '/settings',
+      routes: [
+        ShellRoute(
+          builder: (context, state, child) =>
+              SavyShell(location: state.uri.path, child: child),
+          routes: [
+            GoRoute(
+                path: '/dashboard',
+                pageBuilder: (c, s) => scheda(s, const Text('home'))),
+            GoRoute(
+                path: '/transactions',
+                pageBuilder: (c, s) => scheda(s, const Text('movimenti'))),
+            GoRoute(
+                path: '/reports',
+                pageBuilder: (c, s) => scheda(s, const Text('report'))),
+            GoRoute(
+                path: '/chat',
+                pageBuilder: (c, s) => scheda(s, const Text('coach'))),
+            GoRoute(
+                path: '/settings',
+                pageBuilder: (c, s) => scheda(s, const Text('impostazioni'))),
+            GoRoute(
+                path: '/categories',
+                builder: (c, s) => const Text('categorie')),
+            GoRoute(path: '/bills', builder: (c, s) => const Text('bollette')),
+          ],
+        ),
+      ],
+    );
+    await tester.pumpWidget(ProviderScope(
+      child:
+          MaterialApp.router(theme: AppTheme.lightTheme, routerConfig: router),
+    ));
+    await tester.pumpAndSettle();
+
+    Color? colore(String voce) =>
+        tester.widget<Text>(find.text(voce)).style?.color;
+
+    // Categorie è una sotto-pagina delle impostazioni: la voce resta quella.
+    router.push('/categories');
+    await tester.pumpAndSettle();
+    expect(find.text('categorie'), findsOneWidget);
+    expect(colore('Impostazioni'), AppColors.primary);
+
+    // Da lì, toccando Home nella barra si cambia sezione.
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
+    expect(find.text('home'), findsOneWidget);
+    expect(colore('Home'), AppColors.primary);
+    expect(colore('Impostazioni'), isNot(AppColors.primary));
+
+    // Le bollette si aprono dalla home e restano sotto Home.
+    router.push('/bills');
+    await tester.pumpAndSettle();
+    expect(find.text('bollette'), findsOneWidget);
+    expect(colore('Home'), AppColors.primary);
+
+    // Una pagina di un'altra sezione aperta con push sposta la voce.
+    router.push('/transactions');
+    await tester.pumpAndSettle();
+    expect(colore('Movimenti'), AppColors.primary);
+    expect(colore('Home'), isNot(AppColors.primary));
   });
 }
