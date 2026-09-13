@@ -1,55 +1,68 @@
 import 'package:flutter/material.dart';
 
-/// SAVY Modern Color Palette - iOS/Revolut Inspired
-/// Ultra-modern, sophisticated, premium feel
+/// Tavolozza di Savy.
+///
+/// I valori seguono le schermate di riferimento («App mobile con 11
+/// schermate»): grigio caldo iOS come sfondo, superfici bianche con un bordo
+/// appena accennato, blu di sistema come unico colore d'azione. Le varianti
+/// per il tema scuro stanno accanto a quelle chiare, con il suffisso `Dark`.
 class AppColors {
   // ============================================================================
-  // PRIMARY PALETTE - Deep Blue/Purple (Premium & Trustworthy)
+  // PRIMARIO
   // ============================================================================
-  static const Color primary = Color(0xFF0A84FF); // iOS Blue
-  static const Color primaryLight = Color(0xFF64B5F6); // Lighter blue
-  static const Color primaryDark = Color(0xFF0066CC); // Darker blue
-  static const Color primaryAccent = Color(0xFF5E5CE6); // iOS Purple accent
+  static const Color primary = Color(0xFF0A84FF); // blu di sistema
+  static const Color primaryLight = Color(0xFF64B5F6);
+  static const Color primaryDark = Color(0xFF0066CC); // stato premuto
+  static const Color primaryAccent = Color(0xFF5556FD); // indaco del coach
 
   // ============================================================================
-  // GRADIENT COLORS - For premium cards & backgrounds
+  // SFUMATURE
   // ============================================================================
-  static const Color gradientStart = Color(0xFF667EEA); // Purple
-  static const Color gradientEnd = Color(0xFF764BA2); // Deep Purple
+  static const Color gradientStart = Color(0xFF667EEA);
+  static const Color gradientEnd = Color(0xFF764BA2);
 
   static const Color gradientBlueStart = Color(0xFF0A84FF);
-  static const Color gradientBlueEnd = Color(0xFF5E5CE6);
+  static const Color gradientBlueEnd = Color(0xFF5556FD);
 
   static const Color gradientGreenStart = Color(0xFF34C759);
   static const Color gradientGreenEnd = Color(0xFF30D158);
 
   // ============================================================================
-  // BACKGROUNDS - Elegant & Clean
+  // SFONDI
   // ============================================================================
-  static const Color background = Color(0xFFF5F5F7); // iOS light gray
-  static const Color surface = Color(0xFFFFFFFF); // Pure white
-  static const Color surfaceVariant = Color(0xFFF2F2F7); // iOS light surface
-  static const Color surfaceElevated = Color(0xFFFEFEFE); // Slightly elevated
+  static const Color background = Color(0xFFF5F5F7);
+  static const Color surface = Color(0xFFFFFFFF);
+  static const Color surfaceVariant = Color(0xFFF2F2F7);
+  static const Color surfaceElevated = Color(0xFFFEFEFE);
+
+  /// Superficie traslucida della barra di navigazione e delle intestazioni
+  /// fisse: lascia intravedere quello che scorre sotto.
+  static const Color glass = Color(0xADFFFFFF);
+
+  /// Bordo sottile di schede e campi.
+  static const Color stroke = Color(0x14000000);
+
+  /// Fondo di pillole, controlli segmentati e tracce delle barre.
+  static const Color chip = Color(0x1A767684);
 
   // ============================================================================
-  // TEXT COLORS - High contrast & readable
+  // TESTO
   // ============================================================================
   // Contrasti verificati su background (#F5F5F7) e surface (#FFFFFF).
-  // I grigi iOS puri (#8E8E93 / #C7C7CC) scendevano a 2.99:1 e 1.55:1,
-  // sotto la soglia WCAG: sono stati scuriti di un gradino.
-  static const Color textPrimary = Color(0xFF000000); // True black — 19.3:1
-  static const Color textSecondary =
-      Color(0xFF6E6E73); // iOS gray scuro — 4.7:1
-  static const Color textTertiary = Color(0xFF86868B); // iOS gray medio — 3.3:1
-  static const Color textInverse = Color(0xFFFFFFFF); // White
+  // Il grigio terziario delle schermate di riferimento (#A0A0AA) scende a
+  // 2.4:1: qui resta un gradino più scuro, per superare 3:1.
+  static const Color textPrimary = Color(0xFF0B0B10); // 18.9:1
+  static const Color textSecondary = Color(0xFF6E6E78); // 4.6:1
+  static const Color textTertiary = Color(0xFF86868B); // 3.3:1
+  static const Color textInverse = Color(0xFFFFFFFF);
 
   // ============================================================================
-  // STATUS COLORS - iOS System Colors
+  // STATO
   // ============================================================================
-  static const Color success = Color(0xFF34C759); // iOS Green
-  static const Color warning = Color(0xFFFF9500); // iOS Orange
-  static const Color error = Color(0xFFFF3B30); // iOS Red
-  static const Color info = Color(0xFF0A84FF); // iOS Blue
+  static const Color success = Color(0xFF34C759);
+  static const Color warning = Color(0xFFFF9500);
+  static const Color error = Color(0xFFFF3B30);
+  static const Color info = Color(0xFF0A84FF);
 
   // Varianti da usare quando il colore semantico fa da TESTO su sfondo chiaro:
   // i valori qui sopra sono pensati per riempimenti e badge e su bianco
@@ -59,17 +72,26 @@ class AppColors {
   static const Color errorText = Color(0xFFC4271B); // 5.8:1 su surface
   static const Color infoText = Color(0xFF0060DF); // 5.6:1 su surface
 
-  // ============================================================================
-  // ACCENT COLORS - Vibrant & Modern
-  // ============================================================================
-  static const Color accent = Color(0xFFFF2D55); // iOS Pink
-  static const Color accentOrange = Color(0xFFFF9500); // iOS Orange
-  static const Color accentPurple = Color(0xFF5E5CE6); // iOS Purple
-  static const Color accentTeal = Color(0xFF5AC8FA); // iOS Teal
-  static const Color accentIndigo = Color(0xFF5856D6); // iOS Indigo
+  /// Importi in entrata, saldi in crescita.
+  static const Color positive = Color(0xFF068559);
+
+  /// Saldi negativi, budget sforati.
+  static const Color negative = Color(0xFF9E0102);
+
+  /// Scadenze imminenti.
+  static const Color warn = Color(0xFFAA5F04);
 
   // ============================================================================
-  // CATEGORY COLORS - Distinct & Beautiful (iOS Inspired)
+  // ACCENTI
+  // ============================================================================
+  static const Color accent = Color(0xFFFF2D55);
+  static const Color accentOrange = Color(0xFFFF9500);
+  static const Color accentPurple = Color(0xFF5556FD);
+  static const Color accentTeal = Color(0xFF5AC8FA);
+  static const Color accentIndigo = Color(0xFF5556FD);
+
+  // ============================================================================
+  // CATEGORIE
   // ============================================================================
   // Tavolozza da cui l'utente sceglie il colore di una categoria; le stesse
   // tinte finiscono nel grafico a torta delle spese, quindi devono restare
@@ -100,37 +122,43 @@ class AppColors {
   ];
 
   // ============================================================================
-  // GLASSMORPHISM COLORS
+  // VETRO (compatibilità con i widget precedenti)
   // ============================================================================
-  static const Color glassWhite = Color(0xCCFFFFFF); // 80% white
-  static const Color glassDark = Color(0x66000000); // 40% black
-  static const Color glassBlur = Color(0x33FFFFFF); // 20% white
+  static const Color glassWhite = Color(0xCCFFFFFF);
+  static const Color glassDark = Color(0x66000000);
+  static const Color glassBlur = Color(0x33FFFFFF);
 
   // ============================================================================
-  // BORDERS & DIVIDERS
+  // DIVISORI
   // ============================================================================
-  static const Color divider = Color(0xFFC6C6C8); // iOS separator
-  static const Color dividerDark = Color(0xFF38383A); // iOS separator (dark)
+  static const Color divider = Color(0xFFC6C6C8);
+  static const Color dividerDark = Color(0xFF38383A);
 
   // ============================================================================
-  // SHADOWS & ELEVATION
+  // OMBRE
   // ============================================================================
-  static const Color shadowLight = Color(0x1A000000); // 10% black
-  static const Color shadowMedium = Color(0x33000000); // 20% black
-  static const Color shadowHeavy = Color(0x4D000000); // 30% black
+  static const Color shadowLight = Color(0x1A0C1428);
+  static const Color shadowMedium = Color(0x33000000);
+  static const Color shadowHeavy = Color(0x4D000000);
 
   // ============================================================================
-  // DARK MODE PALETTE
+  // TEMA SCURO
   // ============================================================================
-  static const Color backgroundDark = Color(0xFF000000); // Pure black (iOS)
-  static const Color surfaceDark = Color(0xFF1C1C1E); // iOS dark surface
-  static const Color surfaceVariantDark =
-      Color(0xFF2C2C2E); // iOS elevated dark
-  static const Color textPrimaryDark = Color(0xFFFFFFFF); // White
-  static const Color textSecondaryDark = Color(0xFF8E8E93); // iOS gray (same)
+  static const Color backgroundDark = Color(0xFF08080C);
+  static const Color surfaceDark = Color(0xFF15151B);
+  static const Color surfaceVariantDark = Color(0xFF202028);
+  static const Color glassDarkSurface = Color(0xAD202028);
+  static const Color strokeDark = Color(0x1AFFFFFF);
+  static const Color chipDark = Color(0x17FFFFFF);
+  static const Color textPrimaryDark = Color(0xFFF5F5F7);
+  static const Color textSecondaryDark = Color(0xFF9B9BA6);
+  static const Color textTertiaryDark = Color(0xFF6E6E78);
+  static const Color positiveDark = Color(0xFF23D310);
+  static const Color negativeDark = Color(0xFFFF7A7A);
+  static const Color warnDark = Color(0xFFE39B3C);
 
   // ============================================================================
-  // SPECIAL EFFECTS
+  // EFFETTI
   // ============================================================================
   static const Color shimmerBase = Color(0xFFE0E0E0);
   static const Color shimmerHighlight = Color(0xFFF5F5F5);

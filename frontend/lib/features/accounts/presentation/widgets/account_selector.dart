@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/savy_widgets.dart';
 import '../../data/models/account_model.dart';
 import '../providers/accounts_provider.dart';
 
@@ -13,8 +14,13 @@ import '../providers/accounts_provider.dart';
 class AccountFilterBar extends ConsumerWidget {
   /// Chiamata quando la scelta cambia. Null significa "tutti i conti".
   final ValueChanged<String?>? onChanged;
+  final EdgeInsetsGeometry padding;
 
-  const AccountFilterBar({super.key, this.onChanged});
+  const AccountFilterBar({
+    super.key,
+    this.onChanged,
+    this.padding = const EdgeInsets.symmetric(horizontal: 20),
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -22,96 +28,38 @@ class AccountFilterBar extends ConsumerWidget {
     if (conti.length < 2) return const SizedBox.shrink();
 
     final selezionato = ref.watch(selectedAccountProvider);
-    final theme = Theme.of(context);
+
+    void scegli(String? id) {
+      ref.read(selectedAccountProvider.notifier).state = id;
+      onChanged?.call(id);
+    }
 
     return SizedBox(
-      height: 44,
+      height: 40,
       child: ListView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: padding,
         children: [
-          _Pillola(
-            etichetta: 'Tutti',
-            selezionata: selezionato == null,
-            colore: theme.colorScheme.primary,
-            onTap: () {
-              ref.read(selectedAccountProvider.notifier).state = null;
-              onChanged?.call(null);
-            },
-          ),
-          ...conti.map(
-            (c) => _Pillola(
-              etichetta: c.name,
-              icona: c.displayIcon,
-              selezionata: selezionato == c.id,
-              colore: c.displayColor,
-              onTap: () {
-                ref.read(selectedAccountProvider.notifier).state = c.id;
-                onChanged?.call(c.id);
-              },
+          SavyFilterPill(
+            label: 'Tutti',
+            selected: selezionato == null,
+            swatchGradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [AppColors.primary, AppColors.primaryAccent],
             ),
+            onTap: () => scegli(null),
           ),
+          for (final c in conti) ...[
+            const SizedBox(width: 8),
+            SavyFilterPill(
+              label: c.name,
+              swatch: c.displayColor,
+              selected: selezionato == c.id,
+              onTap: () => scegli(c.id),
+            ),
+          ],
         ],
-      ),
-    );
-  }
-}
-
-class _Pillola extends StatelessWidget {
-  final String etichetta;
-  final IconData? icona;
-  final bool selezionata;
-  final Color colore;
-  final VoidCallback onTap;
-
-  const _Pillola({
-    required this.etichetta,
-    required this.selezionata,
-    required this.colore,
-    required this.onTap,
-    this.icona,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: Material(
-        color: selezionata
-            ? colore.withValues(alpha: 0.14)
-            : theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(22),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(22),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(
-                color: selezionata ? colore : AppColors.divider,
-                width: selezionata ? 1.5 : 1,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (icona != null) ...[
-                  Icon(icona, size: 15, color: selezionata ? colore : null),
-                  const SizedBox(width: 6),
-                ],
-                Text(
-                  etichetta,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: selezionata ? FontWeight.w600 : FontWeight.w400,
-                    color: selezionata ? colore : theme.colorScheme.onSurface,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }

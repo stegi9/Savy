@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/theme/app_theme.dart';
+import 'core/widgets/savy_shell.dart';
 import 'features/auth/presentation/screens/login_screen.dart';
 import 'features/auth/presentation/screens/password_reset_screen.dart';
 import 'features/auth/presentation/screens/email_verification_screen.dart';
 import 'features/dashboard/presentation/screens/dashboard_screen.dart';
 import 'features/transactions/presentation/screens/transactions_screen.dart';
 import 'features/categories/presentation/screens/categories_screen.dart';
+import 'features/categories/presentation/screens/new_category_screen.dart';
 import 'features/bills/presentation/screens/bills_screen.dart';
 import 'features/settings/presentation/screens/settings_screen.dart';
 import 'features/accounts/presentation/screens/accounts_screen.dart';
@@ -40,6 +42,12 @@ class SavyApp extends ConsumerWidget {
     );
   }
 }
+
+/// Le cinque schermate della barra di navigazione si scambiano senza
+/// animazione, come le schede di un'app: una transizione a ogni tocco
+/// farebbe sembrare di andare «avanti» invece che di cambiare sezione.
+Page<void> _scheda(GoRouterState state, Widget child) =>
+    NoTransitionPage<void>(key: state.pageKey, child: child);
 
 final routerProvider = Provider<GoRouter>((ref) {
   // Lo stato di autenticazione viene osservato tramite un Listenable passato
@@ -115,49 +123,69 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/',
         redirect: (context, state) => '/dashboard',
       ),
+      // Fuori dalla barra di navigazione: è un modulo a tutto schermo, con
+      // «Annulla» e «Salva» in alto.
       GoRoute(
-        path: '/dashboard',
-        builder: (context, state) => const DashboardScreen(),
+        path: '/categories/new',
+        builder: (context, state) => NewCategoryScreen(
+          initialType: state.uri.queryParameters['tipo'] ?? 'expense',
+        ),
       ),
-      GoRoute(
-        path: '/transactions',
-        builder: (context, state) => const TransactionsScreen(),
-      ),
-      GoRoute(
-        path: '/categories',
-        builder: (context, state) => const CategoriesScreen(),
-      ),
-      GoRoute(
-        path: '/bills',
-        builder: (context, state) => const BillsScreen(),
-      ),
-      GoRoute(
-        path: '/settings',
-        builder: (context, state) => const SettingsScreen(),
-      ),
-      GoRoute(
-        path: '/accounts',
-        builder: (context, state) => const AccountsScreen(),
-      ),
-      GoRoute(
-        path: '/settings/ai',
-        builder: (context, state) => const AiSettingsScreen(),
-      ),
-      GoRoute(
-        path: '/reports',
-        builder: (context, state) => const SpendingReportScreen(),
-      ),
-      GoRoute(
-        path: '/analytics/deep-dive',
-        builder: (context, state) => const DeepDiveScreen(),
-      ),
-      GoRoute(
-        path: '/chat',
-        builder: (context, state) => const ChatScreen(),
-      ),
-      GoRoute(
-        path: '/optimization',
-        builder: (context, state) => const OptimizationScreen(),
+      ShellRoute(
+        builder: (context, state, child) =>
+            SavyShell(location: state.uri.path, child: child),
+        routes: [
+          GoRoute(
+            path: '/dashboard',
+            pageBuilder: (context, state) =>
+                _scheda(state, const DashboardScreen()),
+          ),
+          GoRoute(
+            path: '/transactions',
+            pageBuilder: (context, state) =>
+                _scheda(state, const TransactionsScreen()),
+          ),
+          GoRoute(
+            path: '/reports',
+            pageBuilder: (context, state) =>
+                _scheda(state, const SpendingReportScreen()),
+          ),
+          GoRoute(
+            path: '/chat',
+            pageBuilder: (context, state) => _scheda(state, const ChatScreen()),
+          ),
+          GoRoute(
+            path: '/settings',
+            pageBuilder: (context, state) =>
+                _scheda(state, const SettingsScreen()),
+          ),
+          GoRoute(
+            path: '/categories',
+            builder: (context, state) => const CategoriesScreen(),
+          ),
+          GoRoute(
+            path: '/bills',
+            builder: (context, state) => const BillsScreen(),
+          ),
+          GoRoute(
+            path: '/accounts',
+            builder: (context, state) => AccountsScreen(
+              openNew: state.uri.queryParameters['nuovo'] == '1',
+            ),
+          ),
+          GoRoute(
+            path: '/settings/ai',
+            builder: (context, state) => const AiSettingsScreen(),
+          ),
+          GoRoute(
+            path: '/analytics/deep-dive',
+            builder: (context, state) => const DeepDiveScreen(),
+          ),
+          GoRoute(
+            path: '/optimization',
+            builder: (context, state) => const OptimizationScreen(),
+          ),
+        ],
       ),
     ],
   );

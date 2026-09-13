@@ -1,579 +1,333 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../../core/theme/app_colors.dart';
-import '../../../../core/providers/app_providers.dart';
-import '../../../../core/l10n/app_strings.dart';
+import 'package:go_router/go_router.dart';
 
-class CategoriesScreen extends ConsumerWidget {
+import '../../../../core/providers/app_providers.dart';
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/savy_palette.dart';
+import '../../../../core/utils/category_icons.dart';
+import '../../../../core/utils/formatters.dart';
+import '../../../../core/widgets/savy_widgets.dart';
+
+/// Categorie di spesa e di entrata, con budget e quanto resta.
+class CategoriesScreen extends ConsumerStatefulWidget {
   const CategoriesScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final categoriesAsync = ref.watch(categoriesProvider);
-    final theme = Theme.of(context);
+  ConsumerState<CategoriesScreen> createState() => _CategoriesScreenState();
+}
+
+class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
+  String _tipo = 'expense';
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    final categorieAsync = ref.watch(categoriesProvider);
+    // Speso del mese per categoria, dal report.
+    final report =
+        (ref.watch(spendingReportProvider).valueOrNull?['data'] as Map?) ??
+            const {};
+    final statistiche = <String, Map>{
+      for (final r in ((report['categories'] as List?) ?? const [])
+          .whereType<Map>())
+        if (r['category_id'] != null) r['category_id'].toString(): r,
+    };
+    final mese = Fmt.month(DateTime.now().month);
 
     return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: Text(AppStrings.get('actionCategories')),
-        backgroundColor: theme.colorScheme.primary,
-        foregroundColor: theme.colorScheme.onPrimary,
-      ),
-      body: categoriesAsync.when(
-        data: (categories) {
-          if (categories.isEmpty) {
-            return _buildEmptyState(context, ref, theme);
-          }
-
-          return ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: categories.length,
-            itemBuilder: (context, index) {
-              final cat = categories[index];
-              return _CategoryCard(
-                category: cat,
-                onDelete: () => _deleteCategory(context, ref, cat['id']),
-              );
-            },
-          );
-        },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, s) => Center(
-            child: Text('${AppStrings.get('error')}: $e',
-                style: TextStyle(color: theme.colorScheme.error))),
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showAddCategoryDialog(context, ref),
-        backgroundColor: theme.colorScheme.primary,
-        icon: Icon(Icons.add, color: theme.colorScheme.onPrimary),
-        label: Text(AppStrings.get('newCategory'),
-            style: TextStyle(color: theme.colorScheme.onPrimary)),
-      ),
-    );
-  }
-
-  Widget _buildEmptyState(
-      BuildContext context, WidgetRef ref, ThemeData theme) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(32),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.primary.withValues(alpha: 0.1),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              Icons.category_outlined,
-              size: 64,
-              color: theme.colorScheme.primary,
-            ),
+      body: SavyBackground(
+        washes: false,
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(
+            kSavyGutter,
+            MediaQuery.paddingOf(context).top,
+            kSavyGutter,
+            savyBottomSpace(context),
           ),
-          const SizedBox(height: 24),
-          Text(
-            AppStrings.get('noCategories'),
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-              color: theme.colorScheme.onSurface,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 48),
-            child: Text(
-              AppStrings.get('addCategoryPrompt'),
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 14,
-                color: AppColors.textSecondary,
-              ),
-            ),
-          ),
-          const SizedBox(height: 32),
-          ElevatedButton.icon(
-            onPressed: () => _showAddCategoryDialog(context, ref),
-            icon: const Icon(Icons.add),
-            label: Text(AppStrings.get(
-                'newCategory')), // Assuming newCategory fits here too or use a generic 'Add'
-            style: ElevatedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-              backgroundColor: theme.colorScheme.primary,
-              foregroundColor: theme.colorScheme.onPrimary,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _showAddCategoryDialog(
-      BuildContext context, WidgetRef ref) async {
-    final categoriesAsync = ref.read(categoriesProvider);
-    final existingCategories =
-        categoriesAsync.whenOrNull(data: (data) => data) ?? [];
-    final theme = Theme.of(context);
-
-    final usedColors = existingCategories
-        .map((c) => c['color'] as String?)
-        .where((c) => c != null)
-        .cast<String>()
-        .toSet();
-
-    final nameController = TextEditingController();
-    final budgetController = TextEditingController();
-    String selectedIcon = 'shopping_cart';
-    String? selectedColor;
-    String categoryType = 'expense'; // Default expense
-
-    // Find first available color
-    for (final color in AppColors.categoryColors) {
-      final hexColor =
-          '#${color.toARGB32().toRadixString(16).substring(2).toUpperCase()}';
-      if (!usedColors.contains(hexColor)) {
-        selectedColor = hexColor;
-        break;
-      }
-    }
-
-    await showDialog(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          backgroundColor: theme.cardColor,
-          title: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.primary.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(Icons.category, color: theme.colorScheme.primary),
-              ),
-              const SizedBox(width: 12),
-              Text(AppStrings.get('newCategory'),
-                  style: TextStyle(color: theme.colorScheme.onSurface)),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Category Type Selection
-                Text(
-                  AppStrings.get('type'),
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                SegmentedButton<String>(
-                  segments: [
-                    ButtonSegment(
-                      value: 'expense',
-                      label: Text(AppStrings.get('expense')),
-                      icon: const Icon(Icons.arrow_upward),
-                    ),
-                    ButtonSegment(
-                      value: 'income',
-                      label: Text(AppStrings.get('income')),
-                      icon: const Icon(Icons.arrow_downward),
-                    ),
-                  ],
-                  selected: {categoryType},
-                  onSelectionChanged: (Set<String> newSelection) {
-                    setState(() => categoryType = newSelection.first);
-                  },
-                ),
-                const SizedBox(height: 20),
-                TextField(
-                  controller: nameController,
-                  decoration: InputDecoration(
-                    labelText: AppStrings.get('nameLabel'),
-                    prefixIcon: Icon(Icons.label_outline,
-                        color: theme.colorScheme.primary),
-                    labelStyle: TextStyle(
-                        color:
-                            theme.colorScheme.onSurface.withValues(alpha: 0.7)),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: theme.colorScheme.outline),
-                    ),
-                  ),
-                  style: TextStyle(color: theme.colorScheme.onSurface),
-                  textCapitalization: TextCapitalization.words,
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: budgetController,
-                  decoration: InputDecoration(
-                    labelText: AppStrings.get('budgetLabel'),
-                    prefixIcon:
-                        Icon(Icons.euro, color: theme.colorScheme.primary),
-                    labelStyle: TextStyle(
-                        color:
-                            theme.colorScheme.onSurface.withValues(alpha: 0.7)),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: theme.colorScheme.outline),
-                    ),
-                  ),
-                  style: TextStyle(color: theme.colorScheme.onSurface),
-                  keyboardType: TextInputType.number,
-                ),
-                const SizedBox(height: 20),
-                const SizedBox(height: 20),
-                Text(
-                  AppStrings.get('selectIcon'),
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 16,
-                  runSpacing: 16,
-                  children: [
-                    'shopping_cart',
-                    'restaurant',
-                    'local_gas_station',
-                    'home',
-                    'shopping_bag',
-                    'fitness_center',
-                    'flight',
-                    'hotel',
-                    'local_cafe',
-                    'movie'
-                  ].map((iconName) {
-                    final isSelected = selectedIcon == iconName;
-                    return InkWell(
-                      onTap: () => setState(() => selectedIcon = iconName),
-                      borderRadius: BorderRadius.circular(12),
-                      child: Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: isSelected
-                              ? theme.colorScheme.primary
-                              : theme.cardColor,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: isSelected
-                                ? theme.colorScheme.primary
-                                : theme.colorScheme.outline,
-                          ),
-                        ),
-                        child: Icon(
-                          _getIconData(iconName),
-                          color: isSelected
-                              ? theme.colorScheme.onPrimary
-                              : theme.colorScheme.onSurface,
-                          size: 24,
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 24),
-                Text(
-                  AppStrings.get('selectColor'),
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: AppColors.categoryColors.map((color) {
-                    final colorHex =
-                        '#${color.toARGB32().toRadixString(16).substring(2).toUpperCase()}';
-                    final isUsed = usedColors.contains(colorHex);
-                    final isSelected = selectedColor == colorHex;
-
-                    return InkWell(
-                      onTap: isUsed
-                          ? null
-                          : () => setState(() => selectedColor = colorHex),
-                      borderRadius: BorderRadius.circular(20),
-                      child: Opacity(
-                        opacity: isUsed ? 0.3 : 1.0,
-                        child: Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: color,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: isSelected
-                                  ? theme.colorScheme.onSurface
-                                  : Colors.transparent,
-                              width: isSelected ? 2 : 0,
-                            ),
-                            boxShadow: [
-                              if (isSelected)
-                                BoxShadow(
-                                  color: color.withValues(alpha: 0.4),
-                                  blurRadius: 8,
-                                  spreadRadius: 2,
-                                )
-                            ],
-                          ),
-                          child: isSelected
-                              ? const Icon(Icons.check,
-                                  color: Colors.white, size: 20)
-                              : (isUsed
-                                  ? const Icon(Icons.lock,
-                                      color: Colors.white, size: 20)
-                                  : null),
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text(AppStrings.get('cancel')),
-            ),
-            ElevatedButton(
-              onPressed: selectedColor == null
-                  ? null
-                  : () async {
-                      if (nameController.text.isEmpty) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                              content: Text(AppStrings.get('fillAllFields'))),
-                        );
-                        return;
-                      }
-                      final budget =
-                          double.tryParse(budgetController.text) ?? 0.0;
-
-                      Navigator.pop(context);
-                      await _createCategory(
-                        context,
-                        ref,
-                        nameController.text,
-                        selectedIcon,
-                        budget,
-                        selectedColor!,
-                        categoryType,
-                      );
-                    },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: theme.colorScheme.primary,
-                foregroundColor: theme.colorScheme.onPrimary,
-              ),
-              child: Text(AppStrings.get('add')),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _createCategory(BuildContext context, WidgetRef ref, String name,
-      String icon, double budget, String color, String categoryType) async {
-    try {
-      final apiClient = ref.read(apiClientProvider);
-      await apiClient.createCategory(
-        name: name,
-        icon: icon,
-        budgetMonthly: budget,
-        color: color,
-        categoryType: categoryType,
-      );
-      ref.invalidate(categoriesProvider);
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Categoria "$name" creata'),
-            backgroundColor: AppColors.success,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
-    } catch (e) {
-      if (context.mounted) {
-        final theme = Theme.of(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Errore: $e'),
-            backgroundColor: theme.colorScheme.error,
-          ),
-        );
-      }
-    }
-  }
-
-  Future<void> _deleteCategory(
-      BuildContext context, WidgetRef ref, String id) async {
-    final theme = Theme.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        backgroundColor: theme.cardColor,
-        title: Row(
           children: [
-            const Icon(Icons.warning_amber_rounded, color: AppColors.warning),
-            const SizedBox(width: 12),
-            Text('Elimina categoria',
-                style: TextStyle(color: theme.colorScheme.onSurface)),
+            const SavyTopBar(title: 'Categorie', fallbackRoute: '/settings'),
+            SavyCard(
+              color: AppColors.primary,
+              border: Border.all(color: Colors.transparent),
+              shadow: SavyPalette.glow(AppColors.primary, alpha: 0.32),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+              onTap: _nuova,
+              child: Row(
+                children: [
+                  const SavyIconTile(
+                    icon: Icons.add_rounded,
+                    color: Color(0x38FFFFFF),
+                    size: 36,
+                    radius: 12,
+                    iconSize: 20,
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Nuova categoria',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          'Icona, colore e budget mensile',
+                          style: TextStyle(
+                              color: Color(0xD9FFFFFF), fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_right_rounded,
+                      color: Colors.white.withValues(alpha: 0.9)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+            SavySegmented<String>(
+              value: _tipo,
+              segments: const [
+                SavySegment('expense', 'Spese'),
+                SavySegment('income', 'Entrate'),
+              ],
+              onChanged: (v) => setState(() => _tipo = v),
+            ),
+            const SizedBox(height: 16),
+            ...categorieAsync.when(
+              loading: () => const [SavyLoading()],
+              error: (_, __) => [
+                SavyErrorState(
+                    onRetry: () => ref.invalidate(categoriesProvider)),
+              ],
+              data: (tutte) {
+                final elenco = tutte
+                    .whereType<Map>()
+                    .map((c) => c.cast<String, dynamic>())
+                    .where((c) => (c['category_type'] ?? 'expense') == _tipo)
+                    .toList(growable: false);
+
+                if (elenco.isEmpty) {
+                  return [
+                    SavyEmptyState(
+                      icon: Icons.grid_view_rounded,
+                      title: _tipo == 'expense'
+                          ? 'Nessuna categoria di spesa'
+                          : 'Nessuna categoria di entrata',
+                      message: 'Crea la prima per tenere d\'occhio dove vanno '
+                          'e da dove arrivano i soldi.',
+                    ),
+                  ];
+                }
+
+                var totale = 0.0;
+                var budgetTotale = 0.0;
+                for (final c in elenco) {
+                  totale += _num(statistiche[c['id']]?['total_spent']);
+                  budgetTotale += _num(c['budget_monthly']);
+                }
+
+                return [
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${elenco.length} categorie · $mese',
+                            style: TextStyle(fontSize: 13, color: p.ink2),
+                          ),
+                        ),
+                        Text(
+                          _tipo == 'income'
+                              ? '${Fmt.euro(totale)} incassati'
+                              : budgetTotale > 0
+                                  ? '${Fmt.euro(totale)} / ${Fmt.euro(budgetTotale)}'
+                                  : '${Fmt.euro(totale)} spesi',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: p.ink2,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  for (final c in elenco)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _SchedaCategoria(
+                        categoria: c,
+                        statistica: statistiche[c['id']],
+                        onTap: () => _azioni(c),
+                      ),
+                    ),
+                ];
+              },
+            ),
           ],
         ),
-        content: Text(
-          'Sei sicuro di voler eliminare questa categoria? Le transazioni associate non saranno eliminate.',
-          style: TextStyle(color: theme.colorScheme.onSurface),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Annulla'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: theme.colorScheme.error,
-              foregroundColor: theme.colorScheme.onError,
-            ),
-            child: const Text('Elimina'),
+      ),
+    );
+  }
+
+  Future<void> _nuova() async {
+    final creata = await context.push<bool>('/categories/new?tipo=$_tipo');
+    if (creata == true) ref.invalidate(categoriesProvider);
+  }
+
+  Future<void> _azioni(Map<String, dynamic> categoria) async {
+    final elimina = await showSavySheet<bool>(
+      context,
+      builder: (sheetContext) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SavySheetHeader(title: categoria['name']?.toString() ?? 'Categoria'),
+          SavySheetAction(
+            icon: Icons.delete_outline_rounded,
+            label: 'Elimina categoria',
+            color: AppColors.negative,
+            onTap: () => Navigator.pop(sheetContext, true),
           ),
         ],
       ),
     );
+    if (elimina == true && mounted) {
+      await _elimina(categoria['id'].toString());
+    }
+  }
 
-    if (confirmed != true) return;
+  Future<void> _elimina(String id) async {
+    final conferma = await savyConfirm(
+      context,
+      title: 'Eliminare la categoria?',
+      message: 'I movimenti associati non vengono eliminati: tornano da '
+          'categorizzare.',
+      confirmLabel: 'Elimina',
+      destructive: true,
+    );
+    if (!conferma) return;
 
     try {
-      final apiClient = ref.read(apiClientProvider);
-      await apiClient.deleteCategory(id);
+      await ref.read(apiClientProvider).deleteCategory(id);
       ref.invalidate(categoriesProvider);
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Categoria eliminata'),
-            backgroundColor: Colors.orange,
-          ),
-        );
-      }
+      ref.invalidate(spendingReportProvider);
+      if (mounted) savySnack(context, 'Categoria eliminata');
     } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Errore: $e')),
-        );
-      }
+      if (mounted) savySnack(context, savyErrorMessage(e), error: true);
     }
   }
 }
 
-class _CategoryCard extends StatelessWidget {
-  final Map<String, dynamic> category;
-  final VoidCallback onDelete;
+double _num(dynamic v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
 
-  const _CategoryCard({
-    required this.category,
-    required this.onDelete,
+class _SchedaCategoria extends StatelessWidget {
+  final Map<String, dynamic> categoria;
+  final Map? statistica;
+  final VoidCallback onTap;
+
+  const _SchedaCategoria({
+    required this.categoria,
+    required this.statistica,
+    required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final colorHex = category['color']?.toString() ?? '#3B82F6';
-    final color = _hexToColor(colorHex);
-    final theme = Theme.of(context);
-    final name = category['name']?.toString() ?? 'Categoria';
-    final icon = category['icon']?.toString() ?? 'category';
-    final budget = category['budget_monthly'] ?? 0;
+    final p = context.savy;
+    final colore =
+        Fmt.hexColor(categoria['color'] as String?, fallback: AppColors.primary);
+    final spesa = (categoria['category_type'] ?? 'expense') == 'expense';
+    final budget = _num(categoria['budget_monthly']);
+    final speso = _num(statistica?['total_spent']);
+    final movimenti = (statistica?['transaction_count'] as num?)?.toInt() ?? 0;
+    final conBudget = spesa && budget > 0;
+    final sforato = conBudget && speso > budget;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: theme.cardColor,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
+    final dettaglio = conBudget
+        ? '$movimenti movimenti · budget ${Fmt.euro(budget, round: true)}'
+        : spesa
+            ? '$movimenti movimenti · nessun budget'
+            : 'Entrata';
+
+    final (nota, tono) = conBudget
+        ? sforato
+            ? ('Sforato di ${Fmt.euro(speso - budget)}', p.negative)
+            : ('Restano ${Fmt.euro(budget - speso)}', p.positive)
+        : (spesa ? 'Senza budget' : '', p.ink3);
+
+    return SavyCard(
+      padding: const EdgeInsets.all(14),
+      onTap: onTap,
+      child: Column(
+        children: [
+          Row(
+            children: [
+              SavyIconTile(
+                icon: CategoryIcons.of(categoria['icon'] as String?),
+                color: colore,
+                size: 42,
+                radius: 14,
+                iconSize: 21,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      categoria['name']?.toString() ?? 'Categoria',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w600,
+                        color: p.ink,
+                      ),
+                    ),
+                    Text(dettaglio,
+                        style: TextStyle(fontSize: 12, color: p.ink3)),
+                  ],
+                ),
+              ),
+              if (spesa)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      Fmt.euro(speso),
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: p.ink,
+                      ),
+                    ),
+                    if (nota.isNotEmpty)
+                      Text(
+                        nota,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: tono,
+                        ),
+                      ),
+                  ],
+                ),
+            ],
           ),
+          if (conBudget) ...[
+            const SizedBox(height: 11),
+            SavyProgressBar(
+              value: speso / budget,
+              color: sforato ? p.negative : colore,
+            ),
+          ],
         ],
-      ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        leading: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: color.withValues(alpha: 0.2)),
-          ),
-          child: Icon(_getIconData(icon), color: color, size: 24),
-        ),
-        title: Text(
-          name,
-          style: TextStyle(
-            fontWeight: FontWeight.w600,
-            fontSize: 16,
-            color: theme.colorScheme.onSurface,
-          ),
-        ),
-        subtitle: Text(
-          'Budget: €$budget',
-          style: const TextStyle(
-            fontSize: 14,
-            color: AppColors.textSecondary,
-          ),
-        ),
-        trailing: IconButton(
-          icon: Icon(Icons.delete_outline, color: theme.colorScheme.error),
-          onPressed: onDelete,
-        ),
       ),
     );
   }
-}
-
-Color _hexToColor(String hex) {
-  final hexCode = hex.replaceAll('#', '');
-  try {
-    return Color(int.parse('FF$hexCode', radix: 16));
-  } catch (e) {
-    return Colors.grey;
-  }
-}
-
-IconData _getIconData(String iconName) {
-  final iconMap = {
-    'shopping_cart': Icons.shopping_cart,
-    'restaurant': Icons.restaurant,
-    'local_gas_station': Icons.local_gas_station,
-    'home': Icons.home,
-    'shopping_bag': Icons.shopping_bag,
-    'fitness_center': Icons.fitness_center,
-    'flight': Icons.flight,
-    'hotel': Icons.hotel,
-    'local_cafe': Icons.local_cafe,
-    'movie': Icons.movie,
-  };
-  return iconMap[iconName] ?? Icons.category;
 }

@@ -37,14 +37,18 @@ class PreferencesNotifier extends StateNotifier<PreferencesState> {
   }
 
   void _loadPreferences() {
-    // Load Theme
+    // "Automatico" ha una chiave sua: la vecchia is_dark_mode sa dire solo
+    // chiaro o scuro, e resta la fonte per chi non ha mai scelto altro.
+    final seguiSistema = _prefs.getBool('theme_follows_system') ?? false;
     final isDark = _prefs.getBool('is_dark_mode') ?? false;
     // Load Locale
     final languageCode = _prefs.getString('language_code') ?? 'it';
 
     // Update State
     state = PreferencesState(
-      themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+      themeMode: seguiSistema
+          ? ThemeMode.system
+          : (isDark ? ThemeMode.dark : ThemeMode.light),
       locale: Locale(languageCode),
     );
 
@@ -52,11 +56,16 @@ class PreferencesNotifier extends StateNotifier<PreferencesState> {
     AppStrings.setLocale(languageCode);
   }
 
-  Future<void> toggleTheme(bool isDark) async {
-    await _prefs.setBool('is_dark_mode', isDark);
-    state = state.copyWith(
-      themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
-    );
+  Future<void> toggleTheme(bool isDark) =>
+      setThemeMode(isDark ? ThemeMode.dark : ThemeMode.light);
+
+  /// Chiaro, scuro o automatico, cioè come il sistema.
+  Future<void> setThemeMode(ThemeMode mode) async {
+    await _prefs.setBool('theme_follows_system', mode == ThemeMode.system);
+    if (mode != ThemeMode.system) {
+      await _prefs.setBool('is_dark_mode', mode == ThemeMode.dark);
+    }
+    state = state.copyWith(themeMode: mode);
   }
 
   Future<void> setLocale(String languageCode) async {

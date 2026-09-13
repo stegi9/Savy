@@ -477,12 +477,14 @@ class ApiClient {
     String accountType = 'checking',
     double initialBalance = 0,
     String currency = 'EUR',
+    String? color,
   }) async {
     final response = await _dio.post('/accounts', data: {
       'name': name,
       'account_type': accountType,
       'initial_balance': initialBalance,
       'currency': currency,
+      if (color != null) 'color': color,
     });
     return Account.fromJson(response.data as Map<String, dynamic>);
   }

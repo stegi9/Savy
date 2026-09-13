@@ -91,7 +91,14 @@ final spendingReportProvider =
     return {};
   }
   final apiClient = ref.watch(apiClientProvider);
-  return await apiClient.getSpendingReport(period: 'monthly');
+  // Il report segue il filtro dei conti come i movimenti: senza questo le
+  // pillole del conto cambiavano selezione ma i numeri restavano quelli
+  // di tutti i conti.
+  final conto = ref.watch(selectedAccountProvider);
+  return await apiClient.getSpendingReport(
+    period: 'monthly',
+    accountId: conto,
+  );
 });
 
 // Deep Dive Analytics Provider (with period parameter)

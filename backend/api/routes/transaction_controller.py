@@ -350,7 +350,10 @@ async def get_user_transactions(
                 "date": t.transaction_date.isoformat(),
                 "ai_confidence": t.ai_confidence,
                 "needs_review": t.needs_review,
-                "created_at": t.created_at.isoformat()
+                "created_at": t.created_at.isoformat(),
+                # L'app mostra su quale conto è registrato ogni movimento.
+                "account_id": t.account_id,
+                "transfer_account_id": t.transfer_account_id,
             })
         
         logger.info(

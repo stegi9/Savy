@@ -1,907 +1,720 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../../core/theme/app_colors.dart';
-import '../../../../core/providers/app_providers.dart';
-import '../../../../core/l10n/app_strings.dart';
 
+import '../../../../core/providers/app_providers.dart';
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/savy_palette.dart';
+import '../../../../core/utils/bill_schedule.dart';
+import '../../../../core/utils/formatters.dart';
+import '../../../../core/widgets/savy_widgets.dart';
+import '../../../accounts/presentation/providers/accounts_provider.dart';
+
+/// Bollette ricorrenti: prima quelle che scadono entro una settimana.
 class BillsScreen extends ConsumerWidget {
   const BillsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final billsAsync = ref.watch(billsProvider);
-    final theme = Theme.of(context);
 
     return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: Text(AppStrings.get('billsTitle')),
-        backgroundColor: theme.colorScheme.primary,
-        foregroundColor: theme.colorScheme.onPrimary,
-      ),
-      body: billsAsync.when(
-        data: (bills) {
-          if (bills.isEmpty) {
-            return _buildEmptyState(context, ref, theme);
-          }
-
-          return RefreshIndicator(
-            onRefresh: () async {
-              ref.invalidate(billsProvider);
-            },
-            child: ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: bills.length,
-              itemBuilder: (context, index) {
-                final bill = bills[index];
-                return _BillCard(
-                  bill: bill,
-                  onEdit: () => _showEditBillDialog(context, ref, bill),
-                  onDelete: () => _deleteBill(context, ref, bill['id']),
-                  onPayment: () => _registerPayment(context, ref, bill),
-                );
-              },
+      body: SavyBackground(
+        washes: false,
+        child: RefreshIndicator(
+          onRefresh: () async => ref.invalidate(billsProvider),
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(
+              kSavyGutter,
+              MediaQuery.paddingOf(context).top,
+              kSavyGutter,
+              savyBottomSpace(context),
             ),
-          );
-        },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, s) => Center(
-            child: Text('${AppStrings.get('error')}: $e',
-                style: TextStyle(color: theme.colorScheme.error))),
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showAddBillDialog(context, ref),
-        backgroundColor: theme.colorScheme.primary,
-        icon: Icon(Icons.add, color: theme.colorScheme.onPrimary),
-        label: Text(AppStrings.get('newBill'),
-            style: TextStyle(color: theme.colorScheme.onPrimary)),
+            children: [
+              SavyTopBar(
+                title: 'Bollette',
+                action: SavyPillButton(
+                  label: '+ Nuova',
+                  onTap: () => _modulo(context),
+                ),
+              ),
+              ...billsAsync.when(
+                loading: () => const [SavyLoading()],
+                error: (_, __) => [
+                  SavyErrorState(onRetry: () => ref.invalidate(billsProvider)),
+                ],
+                data: (bills) {
+                  if (bills.isEmpty) {
+                    return [
+                      SavyEmptyState(
+                        icon: Icons.receipt_long_outlined,
+                        title: 'Nessuna bolletta',
+                        message: 'Aggiungi affitto, luce, telefono e '
+                            'abbonamenti: li ritrovi in ordine di scadenza.',
+                        action: SavyPrimaryButton(
+                          label: 'Nuova bolletta',
+                          onPressed: () => _modulo(context),
+                        ),
+                      ),
+                    ];
+                  }
+                  final scadenze = bills
+                      .whereType<Map>()
+                      .map((b) => BillDue.of(b.cast<String, dynamic>()))
+                      .toList()
+                    ..sort((a, b) => a.days.compareTo(b.days));
+                  final presto = scadenze.where((b) => b.days <= 7).toList();
+                  final poi = scadenze.where((b) => b.days > 7).toList();
+                  double somma(List<BillDue> l) =>
+                      l.fold(0, (s, b) => s + b.amount);
+
+                  return [
+                    _Riepilogo(
+                      prestoTotale: somma(presto),
+                      prestoNumero: presto.length,
+                      meseTotale: somma(scadenze),
+                      meseNumero: scadenze.length,
+                    ),
+                    if (presto.isNotEmpty) ...[
+                      SavySectionLabel('In scadenza', color: context.savy.warn),
+                      _Cronologia(
+                        bollette: presto,
+                        onTap: (b) => _azioni(context, ref, b),
+                      ),
+                    ],
+                    if (poi.isNotEmpty) ...[
+                      const SavySectionLabel('Più avanti'),
+                      _ElencoCompatto(
+                        bollette: poi,
+                        onTap: (b) => _azioni(context, ref, b),
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                    SavyDashedButton(
+                      title: 'Nuova bolletta',
+                      subtitle: 'Ricorrenza mensile',
+                      onTap: () => _modulo(context),
+                    ),
+                  ];
+                },
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 
-  Widget _buildEmptyState(
-      BuildContext context, WidgetRef ref, ThemeData theme) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+  Future<void> _modulo(BuildContext context, [BillDue? bolletta]) async {
+    final salvata = await showSavySheet<bool>(
+      context,
+      builder: (_) => _ModuloBolletta(bolletta: bolletta),
+    );
+    if (salvata == true && context.mounted) {
+      savySnack(
+          context, bolletta == null ? 'Bolletta aggiunta' : 'Bolletta aggiornata');
+    }
+  }
+
+  Future<void> _azioni(BuildContext context, WidgetRef ref, BillDue b) async {
+    final scelta = await showSavySheet<String>(
+      context,
+      builder: (sheetContext) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            padding: const EdgeInsets.all(32),
-            decoration: BoxDecoration(
-              color: AppColors.warning.withValues(alpha: 0.1),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.receipt_long,
-              size: 64,
-              color: AppColors.warning,
-            ),
-          ),
-          const SizedBox(height: 24),
+          SavySheetHeader(title: b.name),
           Text(
-            AppStrings.get('noBills'),
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-              color: theme.colorScheme.onSurface,
-            ),
+            '${Fmt.euro(b.amount)} · scade il ${Fmt.dayMonth(b.date)}',
+            style: TextStyle(fontSize: 13.5, color: sheetContext.savy.ink2),
           ),
-          const SizedBox(height: 12),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 48),
-            child: Text(
-              AppStrings.get('addBillPrompt'),
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 14,
-                color: AppColors.textSecondary,
-              ),
-            ),
+          const SizedBox(height: 8),
+          SavySheetAction(
+            icon: Icons.check_circle_outline_rounded,
+            label: 'Registra il pagamento',
+            color: sheetContext.savy.positive,
+            onTap: () => Navigator.pop(sheetContext, 'paga'),
           ),
-          const SizedBox(height: 32),
-          ElevatedButton.icon(
-            onPressed: () => _showAddBillDialog(context, ref),
-            icon: const Icon(Icons.add),
-            label: Text(AppStrings.get('newBill')),
-            style: ElevatedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-              backgroundColor: theme.colorScheme.primary,
-              foregroundColor: theme.colorScheme.onPrimary,
-            ),
+          SavySheetAction(
+            icon: Icons.edit_outlined,
+            label: 'Modifica',
+            onTap: () => Navigator.pop(sheetContext, 'modifica'),
+          ),
+          SavySheetAction(
+            icon: Icons.delete_outline_rounded,
+            label: 'Elimina',
+            color: AppColors.negative,
+            onTap: () => Navigator.pop(sheetContext, 'elimina'),
           ),
         ],
       ),
     );
+    if (!context.mounted) return;
+    switch (scelta) {
+      case 'paga':
+        await _registraPagamento(context, ref, b);
+      case 'modifica':
+        await _modulo(context, b);
+      case 'elimina':
+        await _elimina(context, ref, b);
+    }
   }
 
-  Future<void> _showAddBillDialog(BuildContext context, WidgetRef ref) async {
-    final nameController = TextEditingController();
-    final amountController = TextEditingController();
-    final dueDayController = TextEditingController();
-    final providerController = TextEditingController();
-    String category = 'energy';
-    final theme = Theme.of(context);
-
-    await showDialog(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          backgroundColor: theme.cardColor,
-          title: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: AppColors.warning.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(Icons.receipt, color: AppColors.warning),
-              ),
-              const SizedBox(width: 12),
-              Text(AppStrings.get('newBill'),
-                  style: TextStyle(color: theme.colorScheme.onSurface)),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameController,
-                  decoration: InputDecoration(
-                    labelText: AppStrings.get('nameLabel'),
-                    prefixIcon: Icon(Icons.label_outline,
-                        color: theme.colorScheme.secondary),
-                    labelStyle: TextStyle(
-                        color:
-                            theme.colorScheme.onSurface.withValues(alpha: 0.7)),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: theme.colorScheme.outline),
-                    ),
-                  ),
-                  style: TextStyle(color: theme.colorScheme.onSurface),
-                  textCapitalization: TextCapitalization.words,
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: amountController,
-                  decoration: InputDecoration(
-                    labelText: '${AppStrings.get('amount')} (€)',
-                    prefixIcon:
-                        Icon(Icons.euro, color: theme.colorScheme.secondary),
-                    labelStyle: TextStyle(
-                        color:
-                            theme.colorScheme.onSurface.withValues(alpha: 0.7)),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: theme.colorScheme.outline),
-                    ),
-                    helperText:
-                        'Può essere un importo stimato', // Add key if needed or leave as is if minor
-                    helperStyle:
-                        const TextStyle(color: AppColors.textSecondary),
-                  ),
-                  style: TextStyle(color: theme.colorScheme.onSurface),
-                  keyboardType: TextInputType.number,
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: dueDayController,
-                  decoration: InputDecoration(
-                    labelText: 'Giorno scadenza (1-31)', // Add key
-                    prefixIcon: Icon(Icons.calendar_today,
-                        color: theme.colorScheme.secondary),
-                    labelStyle: TextStyle(
-                        color:
-                            theme.colorScheme.onSurface.withValues(alpha: 0.7)),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: theme.colorScheme.outline),
-                    ),
-                  ),
-                  style: TextStyle(color: theme.colorScheme.onSurface),
-                  keyboardType: TextInputType.number,
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: providerController,
-                  decoration: InputDecoration(
-                    labelText: 'Fornitore (opzionale)', // Add key
-                    prefixIcon: Icon(Icons.business,
-                        color: theme.colorScheme.secondary),
-                    labelStyle: TextStyle(
-                        color:
-                            theme.colorScheme.onSurface.withValues(alpha: 0.7)),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: theme.colorScheme.outline),
-                    ),
-                  ),
-                  style: TextStyle(color: theme.colorScheme.onSurface),
-                ),
-                const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-                  initialValue: category,
-                  decoration: InputDecoration(
-                    labelText: 'Categoria',
-                    prefixIcon: Icon(Icons.category,
-                        color: theme.colorScheme.secondary),
-                    labelStyle: TextStyle(
-                        color:
-                            theme.colorScheme.onSurface.withValues(alpha: 0.7)),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: theme.colorScheme.outline),
-                    ),
-                  ),
-                  dropdownColor: theme.cardColor,
-                  style: TextStyle(color: theme.colorScheme.onSurface),
-                  items: [
-                    DropdownMenuItem(
-                        value: 'energy',
-                        child: Text('⚡ Energia',
-                            style:
-                                TextStyle(color: theme.colorScheme.onSurface))),
-                    DropdownMenuItem(
-                        value: 'telco',
-                        child: Text('📱 Telefonia',
-                            style:
-                                TextStyle(color: theme.colorScheme.onSurface))),
-                    DropdownMenuItem(
-                        value: 'subscription',
-                        child: Text('🎬 Abbonamenti',
-                            style:
-                                TextStyle(color: theme.colorScheme.onSurface))),
-                    DropdownMenuItem(
-                        value: 'other',
-                        child: Text('📋 Altro',
-                            style:
-                                TextStyle(color: theme.colorScheme.onSurface))),
-                  ],
-                  onChanged: (value) {
-                    if (value != null) setState(() => category = value);
-                  },
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text(AppStrings.get('cancel')),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                final amount = double.tryParse(amountController.text);
-                final dueDay = int.tryParse(dueDayController.text);
-                if (amount == null ||
-                    dueDay == null ||
-                    nameController.text.isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(AppStrings.get('fillAllFields'))),
-                  );
-                  return;
-                }
-
-                Navigator.pop(context);
-                await _createBill(
-                  context,
-                  ref,
-                  nameController.text,
-                  amount,
-                  dueDay,
-                  category,
-                  providerController.text.isEmpty
-                      ? null
-                      : providerController.text,
-                );
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: theme.colorScheme.primary,
-                foregroundColor: theme.colorScheme.onPrimary,
-              ),
-              child: Text(AppStrings.get('add')),
-            ),
-          ],
-        ),
-      ),
+  Future<void> _elimina(BuildContext context, WidgetRef ref, BillDue b) async {
+    final conferma = await savyConfirm(
+      context,
+      title: 'Eliminare «${b.name}»?',
+      message: 'La ricorrenza sparisce. I pagamenti già registrati restano '
+          'tra i movimenti.',
+      confirmLabel: 'Elimina',
+      destructive: true,
     );
-  }
+    if (!conferma) return;
 
-  Future<void> _showEditBillDialog(
-      BuildContext context, WidgetRef ref, Map<String, dynamic> bill) async {
-    final nameController = TextEditingController(text: bill['name']);
-    final amountController = TextEditingController(
-      text: bill['amount'].toString(),
-    );
-    final dueDayController = TextEditingController(
-      text: bill['due_day'].toString(),
-    );
-    final providerController =
-        TextEditingController(text: bill['provider'] ?? '');
-    String category = bill['category'];
-    final theme = Theme.of(context);
-
-    await showDialog(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          backgroundColor: theme.cardColor,
-          title: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(Icons.edit, color: AppColors.primary),
-              ),
-              const SizedBox(width: 12),
-              Text(AppStrings.get('editBill'),
-                  style: TextStyle(color: theme.colorScheme.onSurface)),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameController,
-                  decoration: InputDecoration(
-                    labelText: 'Nome',
-                    prefixIcon: Icon(Icons.label_outline,
-                        color: theme.colorScheme.secondary),
-                    labelStyle: TextStyle(
-                        color:
-                            theme.colorScheme.onSurface.withValues(alpha: 0.7)),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: theme.colorScheme.outline),
-                    ),
-                  ),
-                  style: TextStyle(color: theme.colorScheme.onSurface),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: amountController,
-                  decoration: InputDecoration(
-                    labelText: 'Importo (€)',
-                    prefixIcon:
-                        Icon(Icons.euro, color: theme.colorScheme.secondary),
-                    labelStyle: TextStyle(
-                        color:
-                            theme.colorScheme.onSurface.withValues(alpha: 0.7)),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: theme.colorScheme.outline),
-                    ),
-                  ),
-                  style: TextStyle(color: theme.colorScheme.onSurface),
-                  keyboardType: TextInputType.number,
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: dueDayController,
-                  decoration: InputDecoration(
-                    labelText: 'Giorno scadenza',
-                    prefixIcon: Icon(Icons.calendar_today,
-                        color: theme.colorScheme.secondary),
-                    labelStyle: TextStyle(
-                        color:
-                            theme.colorScheme.onSurface.withValues(alpha: 0.7)),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: theme.colorScheme.outline),
-                    ),
-                  ),
-                  style: TextStyle(color: theme.colorScheme.onSurface),
-                  keyboardType: TextInputType.number,
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: providerController,
-                  decoration: InputDecoration(
-                    labelText: 'Fornitore',
-                    prefixIcon: Icon(Icons.business,
-                        color: theme.colorScheme.secondary),
-                    labelStyle: TextStyle(
-                        color:
-                            theme.colorScheme.onSurface.withValues(alpha: 0.7)),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: theme.colorScheme.outline),
-                    ),
-                  ),
-                  style: TextStyle(color: theme.colorScheme.onSurface),
-                ),
-                const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-                  initialValue: category,
-                  decoration: InputDecoration(
-                    labelText: 'Categoria',
-                    prefixIcon: Icon(Icons.category,
-                        color: theme.colorScheme.secondary),
-                    labelStyle: TextStyle(
-                        color:
-                            theme.colorScheme.onSurface.withValues(alpha: 0.7)),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: theme.colorScheme.outline),
-                    ),
-                  ),
-                  dropdownColor: theme.cardColor,
-                  style: TextStyle(color: theme.colorScheme.onSurface),
-                  items: [
-                    DropdownMenuItem(
-                        value: 'energy',
-                        child: Text('⚡ Energia',
-                            style:
-                                TextStyle(color: theme.colorScheme.onSurface))),
-                    DropdownMenuItem(
-                        value: 'telco',
-                        child: Text('📱 Telefonia',
-                            style:
-                                TextStyle(color: theme.colorScheme.onSurface))),
-                    DropdownMenuItem(
-                        value: 'subscription',
-                        child: Text('🎬 Abbonamenti',
-                            style:
-                                TextStyle(color: theme.colorScheme.onSurface))),
-                    DropdownMenuItem(
-                        value: 'other',
-                        child: Text('📋 Altro',
-                            style:
-                                TextStyle(color: theme.colorScheme.onSurface))),
-                  ],
-                  onChanged: (value) {
-                    if (value != null) setState(() => category = value);
-                  },
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Annulla'),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                final amount = double.tryParse(amountController.text);
-                final dueDay = int.tryParse(dueDayController.text);
-                if (amount == null || dueDay == null) return;
-
-                Navigator.pop(context);
-                await _updateBill(
-                  context,
-                  ref,
-                  bill['id'],
-                  nameController.text,
-                  amount,
-                  dueDay,
-                  category,
-                  providerController.text.isEmpty
-                      ? null
-                      : providerController.text,
-                );
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: theme.colorScheme.primary,
-                foregroundColor: theme.colorScheme.onPrimary,
-              ),
-              child: const Text('Salva'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _createBill(BuildContext context, WidgetRef ref, String name,
-      double amount, int dueDay, String category, String? provider) async {
     try {
-      final apiClient = ref.read(apiClientProvider);
-      await apiClient.createBill(
-        name: name,
-        amount: amount,
-        dueDay: dueDay,
-        category: category,
-        provider: provider,
-      );
+      await ref.read(apiClientProvider).deleteBill(b.id);
       ref.invalidate(billsProvider);
       ref.invalidate(dashboardDataProvider);
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.check_circle, color: Colors.white),
-                const SizedBox(width: 12),
-                Text('Bolletta "$name" aggiunta'),
-              ],
-            ),
-            backgroundColor: AppColors.success,
-            behavior: SnackBarBehavior.floating,
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            margin: const EdgeInsets.all(16),
-          ),
-        );
-      }
+      if (context.mounted) savySnack(context, 'Bolletta eliminata');
     } catch (e) {
       if (context.mounted) {
-        final theme = Theme.of(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Errore: $e'),
-            backgroundColor: theme.colorScheme.error,
-          ),
-        );
+        savySnack(context, savyErrorMessage(e), error: true);
       }
     }
   }
 
-  Future<void> _updateBill(
-      BuildContext context,
-      WidgetRef ref,
-      String billId,
-      String name,
-      double amount,
-      int dueDay,
-      String category,
-      String? provider) async {
+  Future<void> _registraPagamento(
+      BuildContext context, WidgetRef ref, BillDue b) async {
     try {
-      final apiClient = ref.read(apiClientProvider);
-      await apiClient.updateBill(billId, {
-        'name': name,
-        'amount': amount,
-        'due_day': dueDay,
-        'category': category,
-        'provider': provider,
-      });
-      ref.invalidate(billsProvider);
-      ref.invalidate(dashboardDataProvider);
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Row(
-              children: [
-                Icon(Icons.check_circle, color: Colors.white),
-                SizedBox(width: 12),
-                Text('Bolletta aggiornata'),
-              ],
-            ),
-            backgroundColor: AppColors.success,
-            behavior: SnackBarBehavior.floating,
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            margin: const EdgeInsets.all(16),
-          ),
-        );
-      }
-    } catch (e) {
-      if (context.mounted) {
-        final theme = Theme.of(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content: Text('Errore: $e'),
-              backgroundColor: theme.colorScheme.error),
-        );
-      }
-    }
-  }
-
-  Future<void> _deleteBill(
-      BuildContext context, WidgetRef ref, String id) async {
-    final theme = Theme.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        backgroundColor: theme.cardColor,
-        title: Row(
-          children: [
-            Icon(Icons.delete_outline, color: theme.colorScheme.error),
-            const SizedBox(width: 12),
-            Text('Elimina bolletta',
-                style: TextStyle(color: theme.colorScheme.onSurface)),
-          ],
-        ),
-        content: Text('Sei sicuro di voler eliminare questa bolletta?',
-            style: TextStyle(color: theme.colorScheme.onSurface)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Annulla'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: theme.colorScheme.error,
-              foregroundColor: theme.colorScheme.onError,
-            ),
-            child: const Text('Elimina'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true) return;
-
-    try {
-      final apiClient = ref.read(apiClientProvider);
-      await apiClient.deleteBill(id);
-      ref.invalidate(billsProvider);
-      ref.invalidate(dashboardDataProvider);
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Bolletta eliminata'),
-            backgroundColor: Colors.orange,
-          ),
-        );
-      }
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content: Text('Errore: $e'),
-              backgroundColor: theme.colorScheme.error),
-        );
-      }
-    }
-  }
-
-  Future<void> _registerPayment(
-      BuildContext context, WidgetRef ref, Map<String, dynamic> bill) async {
-    final amount = (bill['amount'] is num)
-        ? (bill['amount'] as num).toDouble()
-        : double.tryParse(bill['amount'].toString()) ?? 0.0;
-
-    try {
-      final apiClient = ref.read(apiClientProvider);
-      await apiClient.createTransaction(
-        amount: amount,
-        description: 'Pagamento ${bill['name']}',
-        transactionType: 'expense',
-      );
+      await ref.read(apiClientProvider).createTransaction(
+            amount: b.amount,
+            description: 'Pagamento ${b.name}',
+            transactionType: 'expense',
+            accountId: ref.read(selectedAccountProvider),
+          );
       ref.invalidate(billsProvider);
       ref.invalidate(dashboardDataProvider);
       ref.invalidate(transactionsProvider);
+      ref.read(accountsProvider.notifier).refresh();
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.check_circle, color: Colors.white),
-                const SizedBox(width: 12),
-                Text('Pagamento di €${amount.toStringAsFixed(2)} registrato'),
-              ],
-            ),
-            backgroundColor: AppColors.success,
-            behavior: SnackBarBehavior.floating,
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            margin: const EdgeInsets.all(16),
-          ),
-        );
+        savySnack(context, 'Pagamento di ${Fmt.euro(b.amount)} registrato');
       }
     } catch (e) {
       if (context.mounted) {
-        final theme = Theme.of(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content: Text('Errore: $e'),
-              backgroundColor: theme.colorScheme.error),
-        );
+        savySnack(context, savyErrorMessage(e), error: true);
       }
     }
   }
 }
 
-class _BillCard extends StatelessWidget {
-  final Map<String, dynamic> bill;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
-  final VoidCallback onPayment;
+class _Riepilogo extends StatelessWidget {
+  final double prestoTotale;
+  final int prestoNumero;
+  final double meseTotale;
+  final int meseNumero;
 
-  const _BillCard({
-    required this.bill,
-    required this.onEdit,
-    required this.onDelete,
-    required this.onPayment,
+  const _Riepilogo({
+    required this.prestoTotale,
+    required this.prestoNumero,
+    required this.meseTotale,
+    required this.meseNumero,
   });
 
   @override
   Widget build(BuildContext context) {
-    final amount = (bill['amount'] is num)
-        ? (bill['amount'] as num).toDouble()
-        : double.tryParse(bill['amount'].toString()) ?? 0.0;
+    final p = context.savy;
 
-    final category = bill['category'] as String;
-    final categoryIcon = _getCategoryIcon(category);
-    final categoryColor = _getCategoryColor(category);
-    final theme = Theme.of(context);
+    Widget riquadro({
+      required String titolo,
+      required String importo,
+      required String nota,
+      required Color sfondo,
+      required Color bordo,
+      required Color coloreTitolo,
+    }) {
+      return Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: sfondo,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: bordo),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              titolo.toUpperCase(),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.5,
+                color: coloreTitolo,
+              ),
+            ),
+            const SizedBox(height: 4),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                importo,
+                style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.7,
+                  color: p.ink,
+                ),
+              ),
+            ),
+            Text(nota, style: TextStyle(fontSize: 12, color: p.ink2)),
+          ],
+        ),
+      );
+    }
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: theme.cardColor,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: categoryColor.withValues(alpha: 0.2)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
+    return Row(
+      children: [
+        Expanded(
+          child: riquadro(
+            titolo: 'Entro 7 giorni',
+            importo: Fmt.euro(prestoTotale),
+            nota: prestoNumero == 1 ? '1 bolletta' : '$prestoNumero bollette',
+            sfondo: p.warn.withValues(alpha: 0.12),
+            bordo: p.warn.withValues(alpha: 0.3),
+            coloreTitolo: p.warn,
           ),
-        ],
-      ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: riquadro(
+            titolo: 'Totale mese',
+            importo: Fmt.euro(meseTotale),
+            nota: meseNumero == 1 ? '1 ricorrenza' : '$meseNumero ricorrenze',
+            sfondo: p.surface,
+            bordo: p.stroke,
+            coloreTitolo: p.ink3,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Cronologia extends StatelessWidget {
+  final List<BillDue> bollette;
+  final ValueChanged<BillDue> onTap;
+
+  const _Cronologia({required this.bollette, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    return Stack(
+      children: [
+        Positioned(
+          left: 7,
+          top: 6,
+          bottom: 18,
+          child: Container(width: 2, color: p.stroke),
+        ),
+        Column(
+          children: [
+            for (final b in bollette)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 20, right: 10),
+                      child: Container(
+                        width: 16,
+                        height: 16,
+                        decoration: BoxDecoration(
+                          color: p.warn,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: p.background, width: 3),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: SavyCard(
+                        padding: const EdgeInsets.all(15),
+                        border: Border.all(color: p.warn, width: 1.5),
+                        shadow: [
+                          BoxShadow(
+                            color: p.warn.withValues(alpha: 0.18),
+                            blurRadius: 24,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
+                        onTap: () => onTap(b),
+                        child: Column(
+                          children: [
+                            Row(
+                              children: [
+                                SavyBadge(
+                                    text: b.countdown,
+                                    color: p.warn,
+                                    filled: true),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    Fmt.dayMonth(b.date),
+                                    style:
+                                        TextStyle(fontSize: 12, color: p.ink3),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                SavyIconTile(
+                                  icon: b.style.icon,
+                                  color: b.style.color,
+                                  size: 40,
+                                  radius: 13,
+                                  iconSize: 20,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        b.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 15.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: p.ink,
+                                        ),
+                                      ),
+                                      Text(
+                                        _meta(b),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                            fontSize: 12, color: p.ink3),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Text(
+                                  Fmt.euro(b.amount),
+                                  style: TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.ink,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+String _meta(BillDue b) =>
+    b.provider == null ? b.style.label : '${b.style.label} · ${b.provider}';
+
+class _ElencoCompatto extends StatelessWidget {
+  final List<BillDue> bollette;
+  final ValueChanged<BillDue> onTap;
+
+  const _ElencoCompatto({required this.bollette, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    return SavyCard(
+      padding: EdgeInsets.zero,
       child: Column(
         children: [
-          ListTile(
-            contentPadding: const EdgeInsets.all(16),
-            leading: Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: categoryColor.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
+          for (var i = 0; i < bollette.length; i++) ...[
+            if (i > 0) Divider(height: 1, color: p.stroke),
+            InkWell(
+              onTap: () => onTap(bollette[i]),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: p.chip,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            '${bollette[i].date.day}',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              height: 1,
+                              color: p.ink,
+                            ),
+                          ),
+                          Text(
+                            Fmt.monthShort(bollette[i].date.month)
+                                .toUpperCase(),
+                            style: TextStyle(
+                                fontSize: 8.5, height: 1.3, color: p.ink3),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            bollette[i].name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              color: p.ink,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Row(
+                            children: [
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  color: bollette[i].style.color,
+                                  borderRadius: BorderRadius.circular(3),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  _meta(bollette[i]),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style:
+                                      TextStyle(fontSize: 11.5, color: p.ink3),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      Fmt.euro(bollette[i].amount),
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: p.ink,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              child: Icon(categoryIcon, color: categoryColor, size: 24),
             ),
-            title: Text(
-              bill['name'],
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 16,
-                color: theme.colorScheme.onSurface,
-              ),
-            ),
-            subtitle: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SizedBox(height: 4),
-                Text(
-                  'Scadenza: ${bill['due_day']} del mese',
-                  style: const TextStyle(
-                      fontSize: 13, color: AppColors.textSecondary),
-                ),
-                if (bill['provider'] != null)
-                  Text(
-                    bill['provider'],
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.textSecondary,
-                      fontStyle: FontStyle.italic,
-                    ),
-                  ),
-              ],
-            ),
-            trailing: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  '€${amount.toStringAsFixed(2)}',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 18,
-                    color: categoryColor,
-                  ),
-                ),
-                const Text(
-                  '/mese',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Divider(height: 1, color: theme.colorScheme.outlineVariant),
-          Padding(
-            padding: const EdgeInsets.all(8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                Expanded(
-                  child: TextButton.icon(
-                    onPressed: onPayment,
-                    icon: const Icon(Icons.payment, size: 18),
-                    label: const Text('Registra'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.success,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: TextButton.icon(
-                    onPressed: onEdit,
-                    icon: const Icon(Icons.edit_outlined, size: 18),
-                    label: const Text('Modifica'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: theme.colorScheme.primary,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: TextButton.icon(
-                    onPressed: onDelete,
-                    icon: const Icon(Icons.delete_outline, size: 18),
-                    label: const Text('Elimina'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: theme.colorScheme.error,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          ],
         ],
       ),
     );
   }
+}
 
-  IconData _getCategoryIcon(String category) {
-    switch (category) {
-      case 'energy':
-        return Icons.bolt;
-      case 'telco':
-        return Icons.phone_android;
-      case 'subscription':
-        return Icons.subscriptions;
-      default:
-        return Icons.receipt;
+class _ModuloBolletta extends ConsumerStatefulWidget {
+  final BillDue? bolletta;
+
+  const _ModuloBolletta({this.bolletta});
+
+  @override
+  ConsumerState<_ModuloBolletta> createState() => _ModuloBollettaState();
+}
+
+class _ModuloBollettaState extends ConsumerState<_ModuloBolletta> {
+  late final TextEditingController _nome;
+  late final TextEditingController _fornitore;
+  late final TextEditingController _importo;
+  late final TextEditingController _giorno;
+  late String _categoria;
+  bool _salvataggio = false;
+  String? _errore;
+
+  bool get _modifica => widget.bolletta != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final b = widget.bolletta;
+    _nome = TextEditingController(text: b?.name ?? '');
+    _fornitore = TextEditingController(text: b?.provider ?? '');
+    _importo = TextEditingController(
+      text: b == null ? '' : b.amount.toStringAsFixed(2).replaceAll('.', ','),
+    );
+    _giorno = TextEditingController(text: b?.bill['due_day']?.toString() ?? '');
+    _categoria = b?.category ?? 'energy';
+  }
+
+  @override
+  void dispose() {
+    _nome.dispose();
+    _fornitore.dispose();
+    _importo.dispose();
+    _giorno.dispose();
+    super.dispose();
+  }
+
+  Future<void> _salva() async {
+    final nome = _nome.text.trim();
+    final importo = Fmt.parseAmount(_importo.text);
+    final giorno = int.tryParse(_giorno.text.trim());
+    if (nome.isEmpty) {
+      setState(() => _errore = 'Dai un nome alla bolletta.');
+      return;
+    }
+    if (importo == null || importo <= 0) {
+      setState(() => _errore = 'Inserisci l\'importo, anche stimato.');
+      return;
+    }
+    if (giorno == null || giorno < 1 || giorno > 31) {
+      setState(() => _errore = 'Il giorno di scadenza va da 1 a 31.');
+      return;
+    }
+    final fornitore = _fornitore.text.trim().isEmpty ? null : _fornitore.text.trim();
+
+    setState(() {
+      _salvataggio = true;
+      _errore = null;
+    });
+
+    try {
+      final api = ref.read(apiClientProvider);
+      if (_modifica) {
+        await api.updateBill(widget.bolletta!.id, {
+          'name': nome,
+          'amount': importo,
+          'due_day': giorno,
+          'category': _categoria,
+          'provider': fornitore,
+        });
+      } else {
+        await api.createBill(
+          name: nome,
+          amount: importo,
+          dueDay: giorno,
+          category: _categoria,
+          provider: fornitore,
+        );
+      }
+      ref.invalidate(billsProvider);
+      ref.invalidate(dashboardDataProvider);
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _salvataggio = false;
+          _errore = savyErrorMessage(e);
+        });
+      }
     }
   }
 
-  Color _getCategoryColor(String category) {
-    switch (category) {
-      case 'energy':
-        return Colors.orange;
-      case 'telco':
-        return Colors.blue;
-      case 'subscription':
-        return Colors.purple;
-      default:
-        return AppColors.warning;
-    }
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    TextStyle stile() => TextStyle(fontSize: 15, color: p.ink);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SavySheetHeader(title: _modifica ? 'Modifica bolletta' : 'Nuova bolletta'),
+        SavyFieldGroup(
+          children: [
+            SavyFieldRow(
+              label: 'Nome',
+              child: TextField(
+                controller: _nome,
+                autofocus: !_modifica,
+                textAlign: TextAlign.right,
+                textCapitalization: TextCapitalization.sentences,
+                style: stile(),
+                decoration: savyBareInput(context, hint: 'Es. Affitto'),
+              ),
+            ),
+            SavyFieldRow(
+              label: 'Fornitore',
+              child: TextField(
+                controller: _fornitore,
+                textAlign: TextAlign.right,
+                textCapitalization: TextCapitalization.words,
+                style: stile(),
+                decoration: savyBareInput(context, hint: 'Facoltativo'),
+              ),
+            ),
+            SavyFieldRow(
+              label: 'Importo',
+              child: TextField(
+                controller: _importo,
+                textAlign: TextAlign.right,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                style: stile(),
+                decoration: savyBareInput(context, hint: '0,00 €'),
+              ),
+            ),
+            SavyFieldRow(
+              label: 'Giorno',
+              child: TextField(
+                controller: _giorno,
+                textAlign: TextAlign.right,
+                keyboardType: TextInputType.number,
+                style: stile(),
+                decoration: savyBareInput(context, hint: '15 di ogni mese'),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        const SavyFieldLabel('Tipo'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final e in BillStyle.categorie.entries)
+              SavyChoiceChip(
+                label: e.value.label,
+                swatch: e.value.color,
+                selected: _categoria == e.key,
+                onTap: () => setState(() => _categoria = e.key),
+              ),
+          ],
+        ),
+        if (_errore != null) ...[
+          const SizedBox(height: 12),
+          Text(_errore!, style: TextStyle(fontSize: 13, color: p.negative)),
+        ],
+        const SizedBox(height: 20),
+        SavyPrimaryButton(
+          label: 'Salva bolletta',
+          loading: _salvataggio,
+          onPressed: _salva,
+        ),
+      ],
+    );
   }
 }

@@ -1,15 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../../../core/providers/ai_provider.dart';
-import '../../../../core/providers/auth_provider.dart';
-import '../../../accounts/presentation/providers/accounts_provider.dart';
-import '../../../../core/theme/app_colors.dart';
-import '../../../../core/providers/app_providers.dart';
-import '../../../../core/providers/preferences_provider.dart';
-import '../../../../core/l10n/app_strings.dart';
-import '../../../../core/services/biometric_auth_service.dart';
 
+import '../../../../core/l10n/app_strings.dart';
+import '../../../../core/providers/ai_provider.dart';
+import '../../../../core/providers/app_providers.dart';
+import '../../../../core/providers/auth_provider.dart';
+import '../../../../core/providers/preferences_provider.dart';
+import '../../../../core/theme/savy_palette.dart';
+import '../../../../core/utils/formatters.dart';
+import '../../../../core/widgets/savy_widgets.dart';
+import '../../../accounts/presentation/providers/accounts_provider.dart';
+
+/// Impostazioni: ogni sezione mostra già il suo stato attuale.
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
 
@@ -18,343 +21,302 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
-  final _nameController = TextEditingController();
-  final _balanceController = TextEditingController();
-  final _budgetController = TextEditingController();
-  bool _budgetNotifications = true;
-  bool _aiTips = true;
-  bool _optimizationAlerts = true;
-  bool _isLoading = false;
+  /// Valori delle notifiche appena cambiati, in attesa che il server li
+  /// confermi: l'interruttore risponde subito invece di aspettare la rete.
+  final Map<String, bool> _notifiche = {};
 
-  @override
-  void dispose() {
-    _nameController.dispose();
-    _balanceController.dispose();
-    _budgetController.dispose();
-    super.dispose();
-  }
-
-  Future<bool> _checkBiometricAvailability() async {
-    try {
-      final bioAuth = BiometricAuthService();
-      return await bioAuth.isAvailable();
-    } catch (e) {
-      return false;
-    }
-  }
-
-  Future<void> _enableBiometric() async {
-    final bioAuth = BiometricAuthService();
-    final authenticated = await bioAuth.authenticate(
-      reason: 'Abilita autenticazione biometrica per Savy',
-    );
-
-    if (authenticated) {
-      // TODO: Save preference
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Autenticazione biometrica abilitata'),
-            backgroundColor: AppColors.success,
-          ),
-        );
-      }
-    }
-  }
-
-  Future<void> _disableBiometric() async {
-    // TODO: Remove preference
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Autenticazione biometrica disabilitata'),
-        ),
-      );
-    }
-  }
+  double _num(dynamic v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
 
   @override
   Widget build(BuildContext context) {
-    final settingsAsync = ref.watch(userSettingsProvider);
-    final prefsNotifier = ref.read(preferencesProvider.notifier);
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final p = context.savy;
+    final impostazioni = ref.watch(userSettingsProvider).valueOrNull ?? const {};
+    final profilo =
+        (ref.watch(dashboardDataProvider).valueOrNull?['profile'] as Map?) ??
+            const {};
+    final conti = ref.watch(activeAccountsProvider);
+    final categorie = ref.watch(categoriesProvider).valueOrNull;
+    final bollette = ref.watch(billsProvider).valueOrNull;
+    final aiConfigurata = ref.watch(aiConfiguredProvider);
+    final preferenze = ref.watch(preferencesProvider);
+
+    final nome = (impostazioni['full_name'] ?? profilo['full_name'] ?? '')
+        .toString()
+        .trim();
+    final email = profilo['email']?.toString() ?? '';
+    final budget = _num(impostazioni['monthly_budget']);
+    final conBudget = categorie
+        ?.whereType<Map>()
+        .where((c) => _num(c['budget_monthly']) > 0)
+        .length;
+
+    bool notifica(String chiave) =>
+        _notifiche[chiave] ?? (impostazioni[chiave] as bool? ?? true);
 
     return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: Text(AppStrings.get('settingsTitle')),
-        backgroundColor: colorScheme.primary,
-        foregroundColor: colorScheme.onPrimary,
-      ),
-      body: settingsAsync.when(
-        data: (settings) {
-          if (_nameController.text.isEmpty) {
-            _nameController.text = settings['full_name'] ?? '';
-            final balance = settings['current_balance'];
-            _balanceController.text = (balance is num)
-                ? balance.toString()
-                : (balance as String?) ?? '0';
-            final budget = settings['monthly_budget'];
-            _budgetController.text = (budget is num)
-                ? budget.toString()
-                : (budget as String?) ?? '0';
-            _budgetNotifications = settings['budget_notifications'] ?? true;
-            _aiTips = settings['ai_tips_enabled'] ?? true;
-            _optimizationAlerts = settings['optimization_alerts'] ?? true;
-          }
-
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _SettingsSection(
-                  title: AppStrings.get('profileSection'),
-                  icon: Icons.person_outline,
-                  children: [
-                    _SettingsTextField(
-                      controller: _nameController,
-                      label: AppStrings.get('nameLabel'),
-                      icon: Icons.badge_outlined,
-                    ),
-                    const SizedBox(height: 16),
-                    _SettingsTextField(
-                      controller: _balanceController,
-                      label: AppStrings.get('balanceLabel'),
-                      icon: Icons.account_balance_wallet_outlined,
-                      keyboardType: TextInputType.number,
-                    ),
-                  ],
+      body: SavyBackground(
+        washes: false,
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(
+            kSavyGutter,
+            MediaQuery.paddingOf(context).top,
+            kSavyGutter,
+            savyBottomSpace(context),
+          ),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(0, 26, 0, 16),
+              child: Text(
+                AppStrings.get('settingsTitle'),
+                style: TextStyle(
+                  fontSize: 26,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.8,
+                  color: p.ink,
                 ),
-                const SizedBox(height: 24),
-                _SettingsSection(
-                  title: 'Conti',
-                  icon: Icons.account_balance_outlined,
-                  children: [
-                    Consumer(
-                      builder: (context, ref, _) {
-                        final conti = ref.watch(activeAccountsProvider);
-                        return ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(
-                            'Gestisci i conti',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              color: colorScheme.onSurface,
-                            ),
-                          ),
-                          subtitle: Text(
-                            conti.length <= 1
-                                ? 'Aggiungi carte, contanti o altri conti per tenerli separati.'
-                                : '${conti.length} conti attivi',
-                            style: TextStyle(
-                              color:
-                                  colorScheme.onSurface.withValues(alpha: 0.7),
-                            ),
-                          ),
-                          leading: Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: colorScheme.primary.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Icon(Icons.account_balance_outlined,
-                                color: colorScheme.primary),
-                          ),
-                          trailing: Icon(Icons.chevron_right,
-                              color: colorScheme.onSurface),
-                          onTap: () => context.push('/accounts'),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                _SettingsSection(
-                  title: 'Intelligenza artificiale',
-                  icon: Icons.auto_awesome_outlined,
-                  children: [
-                    Consumer(
-                      builder: (context, ref, _) {
-                        final configured = ref.watch(aiConfiguredProvider);
-                        return ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(
-                            configured
-                                ? 'Chiave configurata'
-                                : 'Aggiungi la tua chiave',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              color: colorScheme.onSurface,
-                            ),
-                          ),
-                          subtitle: Text(
-                            configured
-                                ? 'Il coach e la categorizzazione automatica sono attivi.'
-                                : 'Senza chiave Savy funziona lo stesso, con le regole sui nomi dei negozi.',
-                            style: TextStyle(
-                              color:
-                                  colorScheme.onSurface.withValues(alpha: 0.7),
-                            ),
-                          ),
-                          leading: Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: (configured
-                                      ? AppColors.successText
-                                      : colorScheme.primary)
-                                  .withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Icon(
-                              configured
-                                  ? Icons.check_circle_outline
-                                  : Icons.key_outlined,
-                              color: configured
-                                  ? AppColors.successText
-                                  : colorScheme.primary,
-                            ),
-                          ),
-                          trailing: Icon(Icons.chevron_right,
-                              color: colorScheme.onSurface),
-                          onTap: () => context.push('/settings/ai'),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                _SettingsSection(
-                  title: AppStrings.get('budgetSection'),
-                  icon: Icons.savings_outlined,
-                  children: [
-                    _SettingsTextField(
-                      controller: _budgetController,
-                      label: AppStrings.get('budgetLabel'),
-                      icon: Icons.euro,
-                      keyboardType: TextInputType.number,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                _SettingsSection(
-                  title: AppStrings.get('notificationsSection'),
-                  icon: Icons.notifications_outlined,
-                  children: [
-                    _SettingsSwitch(
-                      title: AppStrings.get('budgetAlertTitle'),
-                      subtitle: AppStrings.get('budgetAlertSubtitle'),
-                      value: _budgetNotifications,
-                      onChanged: (value) =>
-                          setState(() => _budgetNotifications = value),
-                    ),
-                    _SettingsSwitch(
-                      title: AppStrings.get('aiTipsTitle'),
-                      subtitle: AppStrings.get('aiTipsSubtitle'),
-                      value: _aiTips,
-                      onChanged: (value) => setState(() => _aiTips = value),
-                    ),
-                    _SettingsSwitch(
-                      title: AppStrings.get('optAlertTitle'),
-                      subtitle: AppStrings.get('optAlertSubtitle'),
-                      value: _optimizationAlerts,
-                      onChanged: (value) =>
-                          setState(() => _optimizationAlerts = value),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                _SettingsSection(
-                  title: AppStrings.get('appearanceSection'),
-                  icon: Icons.palette_outlined,
-                  children: [
-                    _SettingsSwitch(
-                      title: AppStrings.get('darkModeTitle'),
-                      subtitle: AppStrings.get('darkModeSubtitle'),
-                      value: prefsNotifier.isDarkMode,
-                      onChanged: (value) => prefsNotifier.toggleTheme(value),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8.0, left: 4),
-                      child: Row(
-                        children: [
-                          Icon(Icons.info_outline,
-                              size: 16, color: theme.colorScheme.primary),
-                          const SizedBox(width: 8),
-                          Text(
-                            AppStrings.get('settingsApplyImmediately'),
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: theme.colorScheme.primary,
-                              fontStyle: FontStyle.italic,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                _SettingsSection(
-                  title: 'Sicurezza',
-                  icon: Icons.security_outlined,
-                  children: [
-                    FutureBuilder<bool>(
-                      future: _checkBiometricAvailability(),
-                      builder: (context, snapshot) {
-                        final isAvailable = snapshot.data ?? false;
-                        return _SettingsSwitch(
-                          title: 'Autenticazione Biometrica',
-                          subtitle: isAvailable
-                              ? 'Usa Face ID / Fingerprint per accedere'
-                              : 'Non disponibile su questo dispositivo',
-                          value: false, // TODO: Load from preferences
-                          onChanged: (value) {
-                            if (!isAvailable) {
-                              return; // Early return if not available
-                            }
-                            if (value) {
-                              _enableBiometric();
-                            } else {
-                              _disableBiometric();
-                            }
-                          },
-                        );
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                _SettingsSection(
-                  title: AppStrings.get('languageSection'),
-                  icon: Icons.language,
-                  children: [
-                    _SettingsSwitch(
-                      title: AppStrings.get('languageTitle'),
-                      subtitle: AppStrings.get('languageSubtitle'),
-                      value: !prefsNotifier.isItalian,
-                      onChanged: (value) =>
-                          prefsNotifier.setLocale(value ? 'en' : 'it'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 32),
-                _SaveButton(
-                  isLoading: _isLoading,
-                  onPressed: _saveSettings,
-                ),
-                const SizedBox(height: 24),
-                _PulsanteEsci(onEsci: _esci),
-                const SizedBox(height: 16),
-              ],
+              ),
             ),
-          );
-        },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, s) => Center(child: Text('Errore: $e')),
+            SavyCard(
+              radius: 22,
+              padding: const EdgeInsets.all(16),
+              onTap: () => _modificaProfilo(nome, budget),
+              child: Row(
+                children: [
+                  SavyAvatar(name: nome, size: 52),
+                  const SizedBox(width: 13),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          nome.isEmpty ? 'Il tuo profilo' : nome,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: p.ink,
+                          ),
+                        ),
+                        Text(
+                          email.isEmpty ? 'Nome e budget mensile' : email,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12.5, color: p.ink3),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: p.ink3),
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+            _Sezione(
+              icona: Icons.account_balance_outlined,
+              colore: const Color(0xFF176DA7),
+              titolo: 'Conti',
+              dettaglio: conti.isEmpty
+                  ? 'Carte, contanti e conti separati'
+                  : '${conti.length} ${conti.length == 1 ? 'attivo' : 'attivi'}'
+                      ' · ${conti.take(3).map((c) => c.name).join(', ')}',
+              onTap: () => context.push('/accounts'),
+            ),
+            _Sezione(
+              icona: Icons.grid_view_rounded,
+              colore: const Color(0xFFC719C8),
+              titolo: 'Categorie',
+              dettaglio: categorie == null
+                  ? 'Spese ed entrate, con budget'
+                  : '${categorie.length} categorie · $conBudget con budget mensile',
+              onTap: () => context.push('/categories'),
+            ),
+            _Sezione(
+              icona: Icons.auto_awesome_outlined,
+              colore: const Color(0xFF5556FD),
+              titolo: 'Intelligenza artificiale',
+              dettaglio: aiConfigurata
+                  ? 'Chiave configurata · coach attivo'
+                  : 'Aggiungi la tua chiave per il coach',
+              onTap: () => context.push('/settings/ai'),
+            ),
+            _Sezione(
+              icona: Icons.trending_up_rounded,
+              colore: const Color(0xFF068559),
+              titolo: 'Budget',
+              dettaglio: budget > 0
+                  ? '${Fmt.euro(budget, round: true)} al mese'
+                  : 'Nessun budget mensile impostato',
+              onTap: () => _modificaProfilo(nome, budget),
+            ),
+            _Sezione(
+              icona: Icons.receipt_long_outlined,
+              colore: const Color(0xFFAA5F04),
+              titolo: 'Bollette',
+              dettaglio: bollette == null
+                  ? 'Scadenze ricorrenti'
+                  : '${bollette.length} ${bollette.length == 1 ? 'ricorrenza' : 'ricorrenze'}',
+              onTap: () => context.push('/bills'),
+            ),
+            _Sezione(
+              icona: Icons.language_rounded,
+              colore: const Color(0xFF08B7C3),
+              titolo: AppStrings.get('languageSection'),
+              dettaglio: preferenze.locale.languageCode == 'it'
+                  ? 'Italiano · valuta euro (€)'
+                  : 'English · euro (€)',
+              onTap: _scegliLingua,
+            ),
+            const SizedBox(height: 8),
+            SavyCard(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      const SavyIconTile(
+                        icon: Icons.contrast_rounded,
+                        color: Color(0xFF5556FD),
+                        size: 40,
+                        radius: 13,
+                        iconSize: 20,
+                      ),
+                      const SizedBox(width: 13),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Aspetto',
+                              style: TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w600,
+                                color: p.ink,
+                              ),
+                            ),
+                            Text(
+                              switch (preferenze.themeMode) {
+                                ThemeMode.system =>
+                                  'Automatico · segue il sistema',
+                                ThemeMode.dark => 'Tema scuro sempre attivo',
+                                ThemeMode.light => 'Tema chiaro sempre attivo',
+                              },
+                              style: TextStyle(fontSize: 12.5, color: p.ink3),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  SavySegmented<ThemeMode>(
+                    value: preferenze.themeMode,
+                    segments: const [
+                      SavySegment(ThemeMode.light, 'Chiaro'),
+                      SavySegment(ThemeMode.dark, 'Scuro'),
+                      SavySegment(ThemeMode.system, 'Auto'),
+                    ],
+                    onChanged: (m) =>
+                        ref.read(preferencesProvider.notifier).setThemeMode(m),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+            SavyCard(
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  _Interruttore(
+                    titolo: AppStrings.get('budgetAlertTitle'),
+                    dettaglio: AppStrings.get('budgetAlertSubtitle'),
+                    valore: notifica('budget_notifications'),
+                    onChanged: (v) => _aggiorna('budget_notifications', v),
+                  ),
+                  Divider(height: 1, color: p.stroke),
+                  _Interruttore(
+                    titolo: AppStrings.get('aiTipsTitle'),
+                    dettaglio: AppStrings.get('aiTipsSubtitle'),
+                    valore: notifica('ai_tips_enabled'),
+                    onChanged: (v) => _aggiorna('ai_tips_enabled', v),
+                  ),
+                  Divider(height: 1, color: p.stroke),
+                  _Interruttore(
+                    titolo: AppStrings.get('optAlertTitle'),
+                    dettaglio: AppStrings.get('optAlertSubtitle'),
+                    valore: notifica('optimization_alerts'),
+                    onChanged: (v) => _aggiorna('optimization_alerts', v),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 22),
+            // Volutamente discreto: è un'azione che si cerca di rado e che
+            // non si vuole premere per sbaglio.
+            Center(
+              child: TextButton(
+                onPressed: _esci,
+                style: TextButton.styleFrom(foregroundColor: p.ink3),
+                child: const Text("Esci dall'account"),
+              ),
+            ),
+            Text(
+              'Savy 1.0.0',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 11.5, color: p.ink3),
+            ),
+          ],
+        ),
       ),
     );
+  }
+
+  Future<void> _aggiorna(String chiave, bool valore) async {
+    setState(() => _notifiche[chiave] = valore);
+    try {
+      await ref.read(apiClientProvider).updateUserSettings({chiave: valore});
+      ref.invalidate(userSettingsProvider);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _notifiche[chiave] = !valore);
+      savySnack(context, 'Non sono riuscito a salvare la preferenza.',
+          error: true);
+    }
+  }
+
+  Future<void> _modificaProfilo(String nome, double budget) async {
+    final salvato = await showSavySheet<bool>(
+      context,
+      builder: (_) => _ModuloProfilo(nome: nome, budget: budget),
+    );
+    if (salvato == true && mounted) savySnack(context, 'Impostazioni salvate');
+  }
+
+  Future<void> _scegliLingua() async {
+    final attuale = ref.read(preferencesProvider).locale.languageCode;
+    final scelta = await showSavySheet<String>(
+      context,
+      builder: (sheetContext) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SavySheetHeader(title: AppStrings.get('languageSection')),
+          for (final (codice, nome) in const [
+            ('it', 'Italiano'),
+            ('en', 'English'),
+          ])
+            SavySheetAction(
+              icon: codice == attuale
+                  ? Icons.check_circle_rounded
+                  : Icons.circle_outlined,
+              label: nome,
+              onTap: () => Navigator.pop(sheetContext, codice),
+            ),
+        ],
+      ),
+    );
+    if (scelta != null) {
+      await ref.read(preferencesProvider.notifier).setLocale(scelta);
+    }
   }
 
   /// Esce dall'account.
@@ -365,32 +327,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<void> _esci() async {
     final aiConfigurata = ref.read(aiConfiguredProvider);
 
-    final conferma = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Uscire da Savy?'),
-        content: Text(
-          aiConfigurata
-              ? 'I tuoi dati restano al sicuro sul server e li ritrovi al '
-                  'prossimo accesso. La chiave AI però è salvata solo su '
-                  'questo dispositivo: dovrai reinserirla.'
-              : 'I tuoi dati restano al sicuro sul server e li ritrovi al '
-                  'prossimo accesso.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Annulla'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.errorText),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Esci'),
-          ),
-        ],
-      ),
+    final conferma = await savyConfirm(
+      context,
+      title: 'Uscire da Savy?',
+      message: aiConfigurata
+          ? 'I tuoi dati restano al sicuro sul server e li ritrovi al '
+              'prossimo accesso. La chiave AI però è salvata solo su '
+              'questo dispositivo: dovrai reinserirla.'
+          : 'I tuoi dati restano al sicuro sul server e li ritrovi al '
+              'prossimo accesso.',
+      confirmLabel: 'Esci',
+      destructive: true,
     );
-    if (conferma != true) return;
+    if (!conferma) return;
 
     await ref.read(authStateProvider.notifier).logout();
 
@@ -400,190 +349,96 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ref.invalidate(dashboardDataProvider);
     ref.invalidate(transactionsProvider);
     ref.invalidate(categoriesProvider);
+    ref.invalidate(billsProvider);
+    ref.invalidate(userSettingsProvider);
+    ref.invalidate(spendingReportProvider);
     ref.invalidate(accountsProvider);
     ref.read(selectedAccountProvider.notifier).state = null;
 
     if (mounted) context.go('/login');
   }
+}
 
-  Future<void> _saveSettings() async {
-    setState(() => _isLoading = true);
+class _Sezione extends StatelessWidget {
+  final IconData icona;
+  final Color colore;
+  final String titolo;
+  final String dettaglio;
+  final VoidCallback onTap;
 
-    try {
-      final apiClient = ref.read(apiClientProvider);
-      await apiClient.updateUserSettings({
-        'full_name': _nameController.text,
-        'current_balance': double.tryParse(_balanceController.text) ?? 0.0,
-        'monthly_budget': double.tryParse(_budgetController.text) ?? 0.0,
-        'budget_notifications': _budgetNotifications,
-        'ai_tips_enabled': _aiTips,
-        'optimization_alerts': _optimizationAlerts,
-      });
+  const _Sezione({
+    required this.icona,
+    required this.colore,
+    required this.titolo,
+    required this.dettaglio,
+    required this.onTap,
+  });
 
-      ref.invalidate(userSettingsProvider);
-      ref.invalidate(dashboardDataProvider);
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Row(
-              children: [
-                Icon(Icons.check_circle, color: Colors.white),
-                SizedBox(width: 12),
-                Text('Impostazioni salvate con successo'),
-              ],
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: SavyCard(
+        padding: const EdgeInsets.all(14),
+        onTap: onTap,
+        child: Row(
+          children: [
+            SavyIconTile(
+              icon: icona,
+              color: colore,
+              size: 40,
+              radius: 13,
+              iconSize: 20,
             ),
-            backgroundColor: AppColors.success,
-            behavior: SnackBarBehavior.floating,
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            margin: const EdgeInsets.all(16),
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Errore: $e'),
-            backgroundColor: AppColors.error,
-          ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
-}
-
-class _SettingsSection extends StatelessWidget {
-  final String title;
-  final IconData icon;
-  final List<Widget> children;
-
-  const _SettingsSection({
-    required this.title,
-    required this.icon,
-    required this.children,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: theme.cardColor,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.primary.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(icon, color: theme.colorScheme.primary, size: 20),
+            const SizedBox(width: 13),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    titolo,
+                    style: TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w600,
+                      color: p.ink,
+                    ),
+                  ),
+                  Text(
+                    dettaglio,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12.5, color: p.ink3),
+                  ),
+                ],
               ),
-              const SizedBox(width: 12),
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: theme.colorScheme.onSurface,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          ...children,
-        ],
+            ),
+            Icon(Icons.chevron_right_rounded, color: p.ink3),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _SettingsTextField extends StatelessWidget {
-  final TextEditingController controller;
-  final String label;
-  final IconData icon;
-  final TextInputType? keyboardType;
-
-  const _SettingsTextField({
-    required this.controller,
-    required this.label,
-    required this.icon,
-    this.keyboardType,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return TextField(
-      controller: controller,
-      style: TextStyle(color: theme.colorScheme.onSurface),
-      decoration: InputDecoration(
-        labelText: label,
-        labelStyle: TextStyle(
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.7)),
-        prefixIcon: Icon(icon, color: theme.colorScheme.primary),
-        filled: true,
-        fillColor:
-            isDark ? theme.scaffoldBackgroundColor : AppColors.background,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: theme.colorScheme.primary, width: 2),
-        ),
-      ),
-      keyboardType: keyboardType,
-    );
-  }
-}
-
-class _SettingsSwitch extends StatelessWidget {
-  final String title;
-  final String subtitle;
-  final bool value;
+class _Interruttore extends StatelessWidget {
+  final String titolo;
+  final String dettaglio;
+  final bool valore;
   final ValueChanged<bool> onChanged;
 
-  const _SettingsSwitch({
-    required this.title,
-    required this.subtitle,
-    required this.value,
+  const _Interruttore({
+    required this.titolo,
+    required this.dettaglio,
+    required this.valore,
     required this.onChanged,
   });
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? theme.scaffoldBackgroundColor : AppColors.background,
-        borderRadius: BorderRadius.circular(12),
-      ),
+    final p = context.savy;
+    return Padding(
+      padding: const EdgeInsets.all(14),
       child: Row(
         children: [
           Expanded(
@@ -591,123 +446,111 @@ class _SettingsSwitch extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  title,
+                  titolo,
                   style: TextStyle(
-                    fontSize: 16,
+                    fontSize: 14.5,
                     fontWeight: FontWeight.w600,
-                    color: theme.colorScheme.onSurface,
+                    color: p.ink,
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  subtitle,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
-                  ),
-                ),
+                Text(dettaglio, style: TextStyle(fontSize: 12, color: p.ink3)),
               ],
             ),
           ),
-          Switch(
-            value: value,
-            onChanged: onChanged,
-            activeThumbColor: theme.colorScheme.primary,
-          ),
+          const SizedBox(width: 12),
+          SavyToggle(value: valore, onChanged: onChanged),
         ],
       ),
     );
   }
 }
 
-class _SaveButton extends StatelessWidget {
-  final bool isLoading;
-  final VoidCallback onPressed;
+class _ModuloProfilo extends ConsumerStatefulWidget {
+  final String nome;
+  final double budget;
 
-  const _SaveButton({
-    required this.isLoading,
-    required this.onPressed,
-  });
+  const _ModuloProfilo({required this.nome, required this.budget});
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Container(
-      width: double.infinity,
-      height: 56,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [theme.colorScheme.primary, AppColors.primaryDark],
-        ),
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: theme.colorScheme.primary.withValues(alpha: 0.4),
-            blurRadius: 12,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: ElevatedButton(
-        onPressed: isLoading ? null : onPressed,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: Colors.transparent,
-          shadowColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-        child: isLoading
-            ? const SizedBox(
-                height: 24,
-                width: 24,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: Colors.white,
-                ),
-              )
-            : Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.save_outlined, color: Colors.white),
-                  const SizedBox(width: 12),
-                  Text(
-                    AppStrings.get('save'),
-                  ),
-                ],
-              ),
-      ),
-    );
-  }
+  ConsumerState<_ModuloProfilo> createState() => _ModuloProfiloState();
 }
 
-/// Pulsante di uscita, in fondo alle impostazioni.
-///
-/// Volutamente discreto e distante dal pulsante di salvataggio: è
-/// un'azione che si cerca di rado e che non si vuole premere per sbaglio.
-class _PulsanteEsci extends StatelessWidget {
-  final VoidCallback onEsci;
+class _ModuloProfiloState extends ConsumerState<_ModuloProfilo> {
+  late final _nome = TextEditingController(text: widget.nome);
+  late final _budget = TextEditingController(
+    text: widget.budget > 0
+        ? widget.budget.toStringAsFixed(2).replaceAll('.', ',')
+        : '',
+  );
+  bool _salvataggio = false;
+  String? _errore;
 
-  const _PulsanteEsci({required this.onEsci});
+  @override
+  void dispose() {
+    _nome.dispose();
+    _budget.dispose();
+    super.dispose();
+  }
+
+  Future<void> _salva() async {
+    setState(() {
+      _salvataggio = true;
+      _errore = null;
+    });
+    try {
+      await ref.read(apiClientProvider).updateUserSettings({
+        'full_name': _nome.text.trim(),
+        'monthly_budget': Fmt.parseAmount(_budget.text) ?? 0.0,
+      });
+      ref.invalidate(userSettingsProvider);
+      ref.invalidate(dashboardDataProvider);
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _salvataggio = false;
+          _errore = savyErrorMessage(e);
+        });
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      child: OutlinedButton.icon(
-        onPressed: onEsci,
-        icon: const Icon(Icons.logout, size: 18),
-        label: const Text("Esci dall'account"),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.errorText,
-          side: BorderSide(color: AppColors.errorText.withValues(alpha: 0.4)),
-          minimumSize: const Size.fromHeight(48),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
+    final p = context.savy;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SavySheetHeader(title: 'Profilo e budget'),
+        SavyFieldLabel(AppStrings.get('nameLabel')),
+        TextField(
+          controller: _nome,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(hintText: 'Come ti chiami'),
         ),
-      ),
+        const SizedBox(height: 16),
+        const SavyFieldLabel('Budget mensile'),
+        TextField(
+          controller: _budget,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(hintText: '0,00', suffixText: '€'),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Il tetto di spesa del mese, somma di tutte le categorie.',
+          style: TextStyle(fontSize: 12, color: p.ink3),
+        ),
+        if (_errore != null) ...[
+          const SizedBox(height: 12),
+          Text(_errore!, style: TextStyle(fontSize: 13, color: p.negative)),
+        ],
+        const SizedBox(height: 22),
+        SavyPrimaryButton(
+          label: AppStrings.get('save'),
+          loading: _salvataggio,
+          onPressed: _salva,
+        ),
+      ],
     );
   }
 }

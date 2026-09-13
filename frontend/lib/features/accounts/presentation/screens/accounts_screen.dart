@@ -1,189 +1,26 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 
 import '../../../../core/providers/app_providers.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/savy_palette.dart';
+import '../../../../core/utils/formatters.dart';
+import '../../../../core/widgets/savy_widgets.dart';
 import '../../data/models/account_model.dart';
 import '../providers/accounts_provider.dart';
 
 /// Gestione dei conti: elenco, creazione, modifica, archiviazione.
-class AccountsScreen extends ConsumerWidget {
-  const AccountsScreen({super.key});
+class AccountsScreen extends ConsumerStatefulWidget {
+  /// Apre subito il modulo di creazione, per chi arriva da «Aggiungi conto».
+  final bool openNew;
+
+  const AccountsScreen({super.key, this.openNew = false});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final conti = ref.watch(accountsProvider);
-    final valuta = NumberFormat.currency(locale: 'it_IT', symbol: '€');
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('I tuoi conti'),
-        actions: [
-          IconButton(
-            tooltip: 'Conti archiviati',
-            icon: const Icon(Icons.inventory_2_outlined),
-            onPressed: () => _mostraArchiviati(context, ref),
-          ),
-        ],
-      ),
-      body: conti.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => _Errore(
-            onRetry: () => ref.read(accountsProvider.notifier).refresh()),
-        data: (dati) {
-          final attivi = dati.accounts.where((c) => !c.isArchived).toList();
-          return RefreshIndicator(
-            onRefresh: () => ref.read(accountsProvider.notifier).refresh(),
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-              children: [
-                _TotalePatrimonio(totale: dati.totalBalance, valuta: valuta),
-                const SizedBox(height: 20),
-                ...attivi.map(
-                  (c) => _RigaConto(
-                    conto: c,
-                    valuta: valuta,
-                    onModifica: () => _apriModulo(context, ref, conto: c),
-                    onArchivia: () => _archivia(context, ref, c),
-                    onElimina: () => _elimina(context, ref, c),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _apriModulo(context, ref),
-        icon: const Icon(Icons.add),
-        label: const Text('Nuovo conto'),
-      ),
-    );
-  }
-
-  Future<void> _apriModulo(BuildContext context, WidgetRef ref,
-      {Account? conto}) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => _ModuloConto(conto: conto),
-    );
-  }
-
-  Future<void> _archivia(
-      BuildContext context, WidgetRef ref, Account conto) async {
-    final conferma = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Archiviare «${conto.name}»?'),
-        content: const Text(
-          'Il conto sparisce dall\'elenco e dal patrimonio totale, ma i suoi '
-          'movimenti restano: i report sui mesi passati non cambiano. '
-          'Puoi riaprirlo quando vuoi.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Annulla'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Archivia'),
-          ),
-        ],
-      ),
-    );
-    if (conferma != true) return;
-
-    try {
-      await ref.read(accountsProvider.notifier).archive(conto.id);
-    } catch (e) {
-      if (context.mounted) _avviso(context, _messaggio(e));
-    }
-  }
-
-  Future<void> _elimina(
-      BuildContext context, WidgetRef ref, Account conto) async {
-    final conferma = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Eliminare «${conto.name}»?'),
-        content: const Text(
-          'Il conto non ha movimenti, quindi si può eliminare del tutto. '
-          'L\'operazione non si annulla.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Annulla'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.errorText),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Elimina'),
-          ),
-        ],
-      ),
-    );
-    if (conferma != true) return;
-
-    try {
-      await ref.read(accountsProvider.notifier).delete(conto.id);
-    } catch (e) {
-      if (context.mounted) _avviso(context, _messaggio(e));
-    }
-  }
-
-  Future<void> _mostraArchiviati(BuildContext context, WidgetRef ref) async {
-    final dati = await ref.read(accountiArchiviatiProvider.future);
-    final archiviati = dati.accounts.where((c) => c.isArchived).toList();
-    if (!context.mounted) return;
-
-    await showModalBottomSheet<void>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: archiviati.isEmpty
-            ? const Padding(
-                padding: EdgeInsets.all(32),
-                child: Text(
-                  'Nessun conto archiviato.',
-                  textAlign: TextAlign.center,
-                ),
-              )
-            : ListView(
-                shrinkWrap: true,
-                children: [
-                  const ListTile(
-                    title: Text('Conti archiviati'),
-                    subtitle: Text(
-                      'Non compaiono nel totale, ma i loro movimenti restano '
-                      'nei report dei periodi passati.',
-                    ),
-                  ),
-                  const Divider(height: 1),
-                  ...archiviati.map(
-                    (c) => ListTile(
-                      leading: Icon(c.displayIcon, color: c.displayColor),
-                      title: Text(c.name),
-                      subtitle: Text('${c.transactionCount} movimenti'),
-                      trailing: TextButton(
-                        onPressed: () async {
-                          await ref
-                              .read(accountsProvider.notifier)
-                              .archive(c.id, archived: false);
-                          if (context.mounted) Navigator.pop(context);
-                        },
-                        child: const Text('Riapri'),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-      ),
-    );
-  }
+  ConsumerState<AccountsScreen> createState() => _AccountsScreenState();
 }
 
 /// Elenco che comprende anche i conti chiusi.
@@ -195,48 +32,163 @@ final accountiArchiviatiProvider =
   return ref.read(apiClientProvider).getAccounts(includeArchived: true);
 });
 
-void _avviso(BuildContext context, String messaggio) {
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(content: Text(messaggio), backgroundColor: AppColors.errorText),
-  );
-}
+class _AccountsScreenState extends ConsumerState<AccountsScreen> {
+  bool _mostraArchiviati = false;
 
-/// Estrae il messaggio che il backend ha pensato per l'utente, invece di
-/// mostrargli l'eccezione tecnica.
-String _messaggio(Object errore) {
-  final testo = errore.toString();
-  final match = RegExp(r'"detail"\s*:\s*"([^"]+)"').firstMatch(testo);
-  if (match != null) return match.group(1)!;
-  return 'Operazione non riuscita. Riprova.';
-}
+  @override
+  void initState() {
+    super.initState();
+    if (widget.openNew) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _apriModulo();
+      });
+    }
+  }
 
-class _TotalePatrimonio extends StatelessWidget {
-  final double totale;
-  final NumberFormat valuta;
-
-  const _TotalePatrimonio({required this.totale, required this.valuta});
+  Future<void> _apriModulo({Account? conto}) {
+    return showSavySheet<void>(
+      context,
+      builder: (_) => _ModuloConto(conto: conto),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.primary.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Totale sui conti attivi', style: theme.textTheme.bodySmall),
-          const SizedBox(height: 6),
-          Text(
-            valuta.format(totale),
-            style: theme.textTheme.headlineMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-              color: totale < 0 ? AppColors.errorText : null,
+    final conti = ref.watch(accountsProvider);
+
+    return Scaffold(
+      body: SavyBackground(
+        child: RefreshIndicator(
+          onRefresh: () => ref.read(accountsProvider.notifier).refresh(),
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(
+              kSavyGutter,
+              MediaQuery.paddingOf(context).top,
+              kSavyGutter,
+              savyBottomSpace(context),
             ),
+            children: [
+              SavyTopBar(
+                title: 'I tuoi conti',
+                action: SavyPillButton(label: '+ Nuovo', onTap: _apriModulo),
+              ),
+              ...conti.when(
+                loading: () => const [SavyLoading()],
+                error: (_, __) => [
+                  SavyErrorState(
+                    message:
+                        'Non riesco a caricare i conti. Controlla la connessione.',
+                    onRetry: () => ref.read(accountsProvider.notifier).refresh(),
+                  ),
+                ],
+                data: (dati) {
+                  final attivi =
+                      dati.accounts.where((c) => !c.isArchived).toList();
+                  return [
+                    _SchedaPatrimonio(totale: dati.totalBalance, conti: attivi),
+                    SavySectionLabel('Conti attivi · ${attivi.length}'),
+                    for (final c in attivi)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: _RigaConto(
+                          conto: c,
+                          onModifica: () => _apriModulo(conto: c),
+                        ),
+                      ),
+                    const SizedBox(height: 2),
+                    SavyDashedButton(
+                      title: 'Aggiungi conto',
+                      subtitle: 'Corrente, carta, contanti o risparmio',
+                      onTap: _apriModulo,
+                    ),
+                    const SizedBox(height: 20),
+                    _PulsanteArchiviati(
+                      aperto: _mostraArchiviati,
+                      onTap: () =>
+                          setState(() => _mostraArchiviati = !_mostraArchiviati),
+                    ),
+                    if (_mostraArchiviati) const _ElencoArchiviati(),
+                  ];
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SchedaPatrimonio extends StatelessWidget {
+  final double totale;
+  final List<Account> conti;
+
+  const _SchedaPatrimonio({required this.totale, required this.conti});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    // Barrette proporzionali ai quattro saldi positivi più grandi: danno a
+    // colpo d'occhio come è distribuito il patrimonio.
+    final positivi = conti.where((c) => c.currentBalance > 0).toList()
+      ..sort((a, b) => b.currentBalance.compareTo(a.currentBalance));
+    final massimo = positivi.isEmpty ? 1.0 : positivi.first.currentBalance;
+
+    return SavyCard(
+      radius: 24,
+      padding: const EdgeInsets.all(20),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'PATRIMONIO TOTALE',
+                  style: TextStyle(
+                    fontSize: 12,
+                    letterSpacing: 0.8,
+                    color: p.ink3,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    Fmt.euro(totale),
+                    style: TextStyle(
+                      fontSize: 34,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -1.2,
+                      color: totale < 0 ? p.negative : p.ink,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+                Text(
+                  'Somma dei conti attivi',
+                  style: TextStyle(fontSize: 12.5, color: p.ink2),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 16),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (final c in positivi.take(4))
+                Container(
+                  width: 10 + 36 * (c.currentBalance / massimo),
+                  height: 7,
+                  margin: const EdgeInsets.only(top: 4),
+                  decoration: BoxDecoration(
+                    color: c.displayColor,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+            ],
           ),
         ],
       ),
@@ -246,86 +198,223 @@ class _TotalePatrimonio extends StatelessWidget {
 
 class _RigaConto extends StatelessWidget {
   final Account conto;
-  final NumberFormat valuta;
   final VoidCallback onModifica;
-  final VoidCallback onArchivia;
-  final VoidCallback onElimina;
 
-  const _RigaConto({
-    required this.conto,
-    required this.valuta,
-    required this.onModifica,
-    required this.onArchivia,
-    required this.onElimina,
-  });
+  const _RigaConto({required this.conto, required this.onModifica});
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card(
-      elevation: 0,
-      margin: const EdgeInsets.only(bottom: 10),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: AppColors.divider),
-      ),
-      child: ListTile(
-        onTap: onModifica,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        leading: Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: conto.displayColor.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(10),
+    final p = context.savy;
+    return SavyCard(
+      glass: true,
+      padding: const EdgeInsets.all(14),
+      onTap: onModifica,
+      child: Row(
+        children: [
+          SavyIconTile(
+            text: conto.accountType == 'cash' ? '€' : Fmt.initials(conto.name),
+            color: conto.displayColor,
+            size: 44,
+            radius: 14,
           ),
-          child: Icon(conto.displayIcon, color: conto.displayColor),
-        ),
-        title: Text(conto.name, style: theme.textTheme.titleSmall),
-        subtitle: Text(
-          '${conto.typeLabel} · ${conto.transactionCount} movimenti',
-          style: theme.textTheme.bodySmall,
-        ),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              valuta.format(conto.currentBalance),
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: conto.currentBalance < 0 ? AppColors.errorText : null,
-              ),
-            ),
-            PopupMenuButton<String>(
-              onSelected: (scelta) {
-                if (scelta == 'modifica') onModifica();
-                if (scelta == 'archivia') onArchivia();
-                if (scelta == 'elimina') onElimina();
-              },
-              itemBuilder: (context) => [
-                const PopupMenuItem(value: 'modifica', child: Text('Modifica')),
-                const PopupMenuItem(value: 'archivia', child: Text('Archivia')),
-                PopupMenuItem(
-                  value: 'elimina',
-                  enabled: conto.canBeDeleted,
-                  child: Text(
-                    conto.canBeDeleted ? 'Elimina' : 'Elimina (ha movimenti)',
-                    style: TextStyle(
-                      color: conto.canBeDeleted ? AppColors.errorText : null,
-                    ),
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  conto.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: p.ink,
                   ),
+                ),
+                Text(
+                  '${conto.typeLabel} · ${conto.transactionCount} '
+                  '${conto.transactionCount == 1 ? 'movimento' : 'movimenti'}',
+                  style: TextStyle(fontSize: 12, color: p.ink3),
                 ),
               ],
             ),
-          ],
+          ),
+          const SizedBox(width: 8),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                Fmt.euro(conto.currentBalance),
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: conto.currentBalance < 0 ? p.negative : p.ink,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(height: 3),
+              const Text(
+                'Modifica',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.primary,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PulsanteArchiviati extends StatelessWidget {
+  final bool aperto;
+  final VoidCallback onTap;
+
+  const _PulsanteArchiviati({required this.aperto, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    return Material(
+      color: p.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: p.stroke),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
+          child: Row(
+            children: [
+              Icon(Icons.inventory_2_outlined, size: 18, color: p.ink3),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Conti archiviati',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: p.ink2,
+                  ),
+                ),
+              ),
+              Text(
+                aperto ? 'Nascondi' : 'Mostra',
+                style: TextStyle(fontSize: 12.5, color: p.ink3),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// Modulo di creazione e modifica.
+class _ElencoArchiviati extends ConsumerWidget {
+  const _ElencoArchiviati();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.savy;
+    final dati = ref.watch(accountiArchiviatiProvider);
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: dati.when(
+        loading: () => const SavyLoading(),
+        error: (_, __) => Text(
+          'Non riesco a caricare i conti archiviati.',
+          style: TextStyle(fontSize: 13, color: p.ink3),
+        ),
+        data: (s) {
+          final archiviati = s.accounts.where((c) => c.isArchived).toList();
+          if (archiviati.isEmpty) {
+            return Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(
+                'Nessun conto archiviato.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: p.ink3),
+              ),
+            );
+          }
+          return Column(
+            children: [
+              for (final c in archiviati)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: p.chip,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Row(
+                    children: [
+                      SavyIconTile(
+                        text: Fmt.initials(c.name),
+                        color: p.ink3,
+                        foreground: p.surface,
+                        size: 32,
+                        radius: 10,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              c.name,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: p.ink2,
+                              ),
+                            ),
+                            Text(
+                              'Archiviato · ${c.transactionCount} movimenti',
+                              style: TextStyle(fontSize: 11.5, color: p.ink3),
+                            ),
+                          ],
+                        ),
+                      ),
+                      SavyLink(
+                        label: 'Riapri',
+                        onTap: () async {
+                          try {
+                            await ref
+                                .read(accountsProvider.notifier)
+                                .archive(c.id, archived: false);
+                            ref.invalidate(accountiArchiviatiProvider);
+                          } catch (e) {
+                            if (context.mounted) {
+                              savySnack(context, savyErrorMessage(e),
+                                  error: true);
+                            }
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Modulo di creazione e modifica, in un foglio dal basso.
 class _ModuloConto extends ConsumerStatefulWidget {
   final Account? conto;
+
   const _ModuloConto({this.conto});
 
   @override
@@ -336,6 +425,7 @@ class _ModuloContoState extends ConsumerState<_ModuloConto> {
   late final TextEditingController _nome;
   late final TextEditingController _saldo;
   late String _tipo;
+  late Color _colore;
   bool _inCorso = false;
   String? _errore;
 
@@ -344,13 +434,15 @@ class _ModuloContoState extends ConsumerState<_ModuloConto> {
   @override
   void initState() {
     super.initState();
-    _nome = TextEditingController(text: widget.conto?.name ?? '');
+    final c = widget.conto;
+    _nome = TextEditingController(text: c?.name ?? '');
     _saldo = TextEditingController(
-      text: widget.conto != null
-          ? widget.conto!.initialBalance.toStringAsFixed(2)
+      text: c != null
+          ? c.initialBalance.toStringAsFixed(2).replaceAll('.', ',')
           : '',
     );
-    _tipo = widget.conto?.accountType ?? 'checking';
+    _tipo = c?.accountType ?? 'checking';
+    _colore = c?.displayColor ?? const Color(0xFF176DA7);
   }
 
   @override
@@ -359,6 +451,8 @@ class _ModuloContoState extends ConsumerState<_ModuloConto> {
     _saldo.dispose();
     super.dispose();
   }
+
+  double get _saldoNumerico => Fmt.parseAmount(_saldo.text) ?? 0;
 
   Future<void> _salva() async {
     final nome = _nome.text.trim();
@@ -372,8 +466,6 @@ class _ModuloContoState extends ConsumerState<_ModuloConto> {
       _errore = null;
     });
 
-    final saldo = double.tryParse(_saldo.text.replaceAll(',', '.')) ?? 0;
-
     try {
       final notifier = ref.read(accountsProvider.notifier);
       if (_modifica) {
@@ -381,13 +473,15 @@ class _ModuloContoState extends ConsumerState<_ModuloConto> {
           widget.conto!.id,
           name: nome,
           accountType: _tipo,
-          initialBalance: saldo,
+          initialBalance: _saldoNumerico,
+          color: Fmt.hex(_colore),
         );
       } else {
         await notifier.create(
           name: nome,
           accountType: _tipo,
-          initialBalance: saldo,
+          initialBalance: _saldoNumerico,
+          color: Fmt.hex(_colore),
         );
       }
       if (mounted) Navigator.pop(context);
@@ -395,122 +489,222 @@ class _ModuloContoState extends ConsumerState<_ModuloConto> {
       if (mounted) {
         setState(() {
           _inCorso = false;
-          _errore = _messaggio(e);
+          _errore = savyErrorMessage(e);
         });
       }
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 20,
-        // Lascia spazio alla tastiera, altrimenti il pulsante finisce sotto.
-        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            _modifica ? 'Modifica conto' : 'Nuovo conto',
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          const SizedBox(height: 20),
-          TextField(
-            controller: _nome,
-            autofocus: !_modifica,
-            textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(
-              labelText: 'Nome',
-              hintText: 'Intesa, Revolut, Contanti…',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 14),
-          DropdownButtonFormField<String>(
-            initialValue: _tipo,
-            decoration: const InputDecoration(
-              labelText: 'Tipo',
-              border: OutlineInputBorder(),
-            ),
-            items: accountTypeLabels.entries
-                .map(
-                    (e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
-                .toList(growable: false),
-            onChanged: (v) => setState(() => _tipo = v ?? 'checking'),
-          ),
-          const SizedBox(height: 14),
-          TextField(
-            controller: _saldo,
-            keyboardType: const TextInputType.numberWithOptions(
-              decimal: true,
-              signed: true,
-            ),
-            inputFormatters: [
-              FilteringTextInputFormatter.allow(RegExp(r'^-?\d*[.,]?\d{0,2}')),
-            ],
-            decoration: const InputDecoration(
-              labelText: 'Saldo attuale (€)',
-              border: OutlineInputBorder(),
-              helperText:
-                  'Quanto c\'è adesso sul conto. I movimenti che registrerai '
-                  'partiranno da qui.',
-              helperMaxLines: 3,
-            ),
-          ),
-          if (_errore != null) ...[
-            const SizedBox(height: 14),
-            Text(
-              _errore!,
-              style: const TextStyle(color: AppColors.errorText),
-            ),
-          ],
-          const SizedBox(height: 20),
-          FilledButton(
-            onPressed: _inCorso ? null : _salva,
-            style:
-                FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-            child: _inCorso
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : Text(_modifica ? 'Salva' : 'Crea conto'),
-          ),
-        ],
-      ),
+  Future<void> _archivia() async {
+    final conto = widget.conto!;
+    final conferma = await savyConfirm(
+      context,
+      title: 'Archiviare «${conto.name}»?',
+      message: 'Il conto sparisce dall\'elenco e dal patrimonio totale, ma i '
+          'suoi movimenti restano: i report sui mesi passati non cambiano. '
+          'Puoi riaprirlo quando vuoi.',
+      confirmLabel: 'Archivia',
     );
+    if (!conferma) return;
+    try {
+      await ref.read(accountsProvider.notifier).archive(conto.id);
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) setState(() => _errore = savyErrorMessage(e));
+    }
   }
-}
 
-class _Errore extends StatelessWidget {
-  final VoidCallback onRetry;
-  const _Errore({required this.onRetry});
+  Future<void> _elimina() async {
+    final conto = widget.conto!;
+    final conferma = await savyConfirm(
+      context,
+      title: 'Eliminare «${conto.name}»?',
+      message: 'Il conto non ha movimenti, quindi si può eliminare del tutto. '
+          'L\'operazione non si annulla.',
+      confirmLabel: 'Elimina',
+      destructive: true,
+    );
+    if (!conferma) return;
+    try {
+      await ref.read(accountsProvider.notifier).delete(conto.id);
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) setState(() => _errore = savyErrorMessage(e));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+    final p = context.savy;
+    final nome = _nome.text.trim();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SavySheetHeader(title: _modifica ? 'Modifica conto' : 'Nuovo conto'),
+        // Anteprima dal vivo della scheda del conto.
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: _colore,
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: p.cardShadow,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                accountTypeLabels[_tipo] ?? 'Conto',
+                style: const TextStyle(fontSize: 12, color: Color(0xD9FFFFFF)),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                nome.isEmpty ? 'Nome del conto' : nome,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                Fmt.euro(_saldoNumerico),
+                style: const TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.5,
+                  color: Colors.white,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+        const SavyFieldLabel('Nome del conto'),
+        TextField(
+          controller: _nome,
+          autofocus: !_modifica,
+          textCapitalization: TextCapitalization.words,
+          onChanged: (_) => setState(() {}),
+          decoration: const InputDecoration(hintText: 'Es. Intesa Sanpaolo'),
+        ),
+        const SizedBox(height: 16),
+        const SavyFieldLabel('Tipo'),
+        LayoutBuilder(
+          builder: (context, vincoli) {
+            final larghezza = (vincoli.maxWidth - 8) / 2;
+            return Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final e in accountTypeLabels.entries)
+                  SizedBox(
+                    width: larghezza,
+                    child: SavyChoiceChip(
+                      label: e.value,
+                      expand: true,
+                      selected: _tipo == e.key,
+                      onTap: () => setState(() => _tipo = e.key),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 16),
+        const SavyFieldLabel('Saldo attuale'),
+        TextField(
+          controller: _saldo,
+          keyboardType:
+              const TextInputType.numberWithOptions(decimal: true, signed: true),
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(RegExp(r'^-?\d*[.,]?\d{0,2}')),
+          ],
+          onChanged: (_) => setState(() {}),
+          decoration: const InputDecoration(hintText: '0,00', suffixText: '€'),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Quanto c\'è adesso sul conto: i movimenti che registrerai '
+          'partiranno da qui.',
+          style: TextStyle(fontSize: 12, color: p.ink3, height: 1.4),
+        ),
+        const SizedBox(height: 16),
+        const SavyFieldLabel('Colore'),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
           children: [
-            const Icon(Icons.cloud_off, size: 40),
-            const SizedBox(height: 12),
-            const Text(
-              'Non riesco a caricare i conti. Controlla la connessione.',
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 16),
-            FilledButton(onPressed: onRetry, child: const Text('Riprova')),
+            for (final c in AppColors.categoryColors)
+              Semantics(
+                button: true,
+                selected: c == _colore,
+                label: 'Colore ${Fmt.hex(c)}',
+                child: GestureDetector(
+                  onTap: () => setState(() => _colore = c),
+                  child: Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: c,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: c.toARGB32() == _colore.toARGB32()
+                            ? p.ink
+                            : p.stroke,
+                        width: c.toARGB32() == _colore.toARGB32() ? 3 : 1,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
-      ),
+        if (_errore != null) ...[
+          const SizedBox(height: 14),
+          Text(_errore!, style: TextStyle(fontSize: 13, color: p.negative)),
+        ],
+        const SizedBox(height: 22),
+        SavyPrimaryButton(
+          label: _modifica ? 'Salva modifiche' : 'Salva conto',
+          loading: _inCorso,
+          onPressed: _salva,
+        ),
+        if (_modifica) ...[
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextButton.icon(
+                  onPressed: _inCorso ? null : _archivia,
+                  style: TextButton.styleFrom(foregroundColor: p.ink2),
+                  icon: const Icon(Icons.inventory_2_outlined, size: 18),
+                  label: const Text('Archivia'),
+                ),
+              ),
+              Expanded(
+                child: TextButton.icon(
+                  onPressed:
+                      _inCorso || !widget.conto!.canBeDeleted ? null : _elimina,
+                  style: TextButton.styleFrom(foregroundColor: p.negative),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                  label: const Text('Elimina'),
+                ),
+              ),
+            ],
+          ),
+          if (!widget.conto!.canBeDeleted)
+            Text(
+              'Un conto con dei movimenti non si elimina: si archivia.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, color: p.ink3),
+            ),
+        ],
+        SizedBox(height: math.max(0, MediaQuery.viewInsetsOf(context).bottom - 200)),
+      ],
     );
   }
 }

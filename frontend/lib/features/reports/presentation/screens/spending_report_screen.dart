@@ -1,101 +1,229 @@
+import 'dart:math' as math;
+
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
-import '../../../accounts/presentation/widgets/account_selector.dart';
-import 'package:fl_chart/fl_chart.dart';
-import '../../../../core/theme/app_colors.dart';
 import '../../../../core/providers/app_providers.dart';
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/savy_palette.dart';
+import '../../../../core/utils/formatters.dart';
+import '../../../../core/widgets/savy_widgets.dart';
+import '../../../accounts/presentation/providers/accounts_provider.dart';
+import '../../../accounts/presentation/widgets/account_selector.dart';
 
+double _num(dynamic v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
+
+/// Report del mese: dove vanno i soldi e come stanno i budget.
 class SpendingReportScreen extends ConsumerWidget {
   const SpendingReportScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final reportAsync = ref.watch(spendingReportProvider);
+    final conto = ref.watch(currentAccountProvider);
+    final adesso = DateTime.now();
+
+    Widget g(Widget w) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: kSavyGutter),
+          child: w,
+        );
 
     return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        title: const Text('Report Finanziario'),
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
-      ),
-      body: Column(
-        children: [
-          // Il filtro sta fuori dall'area che si aggiorna, così resta fermo
-          // mentre i dati sotto vengono ricaricati.
-          Padding(
-            padding: const EdgeInsets.only(top: 12, bottom: 4),
-            child: AccountFilterBar(
-              onChanged: (_) => ref.invalidate(spendingReportProvider),
+      body: SavyBackground(
+        washes: false,
+        child: RefreshIndicator(
+          onRefresh: () async {
+            ref.invalidate(spendingReportProvider);
+            ref.invalidate(deepDiveAnalyticsProvider);
+          },
+          child: ListView(
+            padding: EdgeInsets.only(
+              top: MediaQuery.paddingOf(context).top,
+              bottom: savyBottomSpace(context),
             ),
-          ),
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: () async {
-                ref.invalidate(spendingReportProvider);
-              },
-              color: AppColors.primary,
-              child: reportAsync.when(
-                data: (reportData) {
-                  final report = reportData['data'] ?? {};
-                  final categories = (report['categories'] as List?)
-                          ?.cast<Map<String, dynamic>>() ??
-                      [];
-                  final totalSpent =
-                      (report['total_spent'] as num?)?.toDouble() ?? 0.0;
-                  final totalIncome =
-                      (report['total_income'] as num?)?.toDouble() ?? 0.0;
-                  final budget =
-                      (report['total_budget'] as num?)?.toDouble() ?? 0.0;
-                  final netBalance = totalIncome - totalSpent;
+            children: [
+              g(SavyLargeTitle(
+                title: 'Report spese',
+                subtitle:
+                    '${Fmt.monthYear(adesso)} · ${conto?.name ?? 'tutti i conti'}',
+              )),
+              // Il filtro sta fuori dall'area che si aggiorna, così resta
+              // fermo mentre i dati sotto vengono ricaricati.
+              AccountFilterBar(
+                onChanged: (_) => ref.invalidate(spendingReportProvider),
+              ),
+              const SizedBox(height: 14),
+              ...reportAsync.when(
+                loading: () => const [SavyLoading()],
+                error: (_, __) => [
+                  SavyErrorState(
+                      onRetry: () => ref.invalidate(spendingReportProvider)),
+                ],
+                data: (dati) {
+                  final report = (dati['data'] as Map?) ?? const {};
+                  final categorie =
+                      ((report['categories'] as List?) ?? const [])
+                          .whereType<Map>()
+                          .map((c) => c.cast<String, dynamic>())
+                          .where((c) => _num(c['total_spent']) > 0)
+                          .toList()
+                        ..sort((a, b) => _num(b['total_spent'])
+                            .compareTo(_num(a['total_spent'])));
 
-                  return ListView(
-                    padding: const EdgeInsets.all(16),
-                    children: [
-                      _BalanceSummaryCard(
-                        totalIncome: totalIncome,
-                        totalSpent: totalSpent,
-                        netBalance: netBalance,
+                  if (categorie.isEmpty) {
+                    return [
+                      g(const SavyEmptyState(
+                        icon: Icons.pie_chart_outline_rounded,
+                        title: 'Nessuna spesa registrata',
+                        message: 'Quando registri le prime uscite del mese, '
+                            'qui trovi dove vanno i soldi.',
+                      )),
+                    ];
+                  }
+
+                  final totale = _num(report['total_spent']);
+                  return [
+                    g(_Ciambella(categorie: categorie, totale: totale)),
+                    g(const SavySectionLabel('Speso vs budget')),
+                    g(_BudgetCategorie(categorie: categorie)),
+                    if (conto == null) g(const _ConfrontoMese()),
+                    const SizedBox(height: 16),
+                    g(_NotaCoach(categorie: categorie, totale: totale)),
+                    const SizedBox(height: 8),
+                    Center(
+                      child: SavyLink(
+                        label: 'Analisi approfondita',
+                        onTap: () => context.push('/analytics/deep-dive'),
                       ),
-                      const SizedBox(height: 16),
-                      _BudgetCard(
-                        totalSpent: totalSpent,
-                        budget: budget,
-                      ),
-                      const SizedBox(height: 24),
-                      if (categories.isNotEmpty) ...[
-                        const _SectionHeader(title: 'Distribuzione Spese'),
-                        const SizedBox(height: 16),
-                        _PieChartWidget(categories: categories),
-                        const SizedBox(height: 24),
-                        const _SectionHeader(title: 'Dettaglio per Categoria'),
-                        const SizedBox(height: 12),
-                        _CategoryBreakdown(
-                            categories: categories, totalSpent: totalSpent),
-                      ] else
-                        _EmptyState(),
-                    ],
-                  );
+                    ),
+                  ];
                 },
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (e, s) => Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.error_outline,
-                          size: 64, color: AppColors.error),
-                      const SizedBox(height: 16),
-                      Text('Errore: $e'),
-                      const SizedBox(height: 16),
-                      ElevatedButton(
-                        onPressed: () => ref.invalidate(spendingReportProvider),
-                        child: const Text('Riprova'),
-                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Color _colore(Map<String, dynamic> c, int i) => Fmt.hexColor(
+      c['color'] as String?,
+      fallback: AppColors.categoryColors[i % AppColors.categoryColors.length],
+    );
+
+class _Ciambella extends StatelessWidget {
+  final List<Map<String, dynamic>> categorie;
+  final double totale;
+
+  const _Ciambella({required this.categorie, required this.totale});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    final somma = categorie.fold<double>(0, (s, c) => s + _num(c['total_spent']));
+
+    return SavyCard(
+      radius: 26,
+      padding: const EdgeInsets.all(20),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 136,
+            height: 136,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                PieChart(
+                  PieChartData(
+                    startDegreeOffset: -90,
+                    sectionsSpace: 2,
+                    centerSpaceRadius: 42,
+                    borderData: FlBorderData(show: false),
+                    sections: [
+                      for (var i = 0; i < categorie.length; i++)
+                        PieChartSectionData(
+                          value: _num(categorie[i]['total_spent']),
+                          color: _colore(categorie[i], i),
+                          radius: 26,
+                          showTitle: false,
+                        ),
                     ],
                   ),
                 ),
-              ),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'TOTALE',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        letterSpacing: 0.6,
+                        color: p.ink3,
+                      ),
+                    ),
+                    SizedBox(
+                      width: 80,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          Fmt.euro(totale),
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: p.ink,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 18),
+          Expanded(
+            child: Column(
+              children: [
+                for (var i = 0; i < math.min(6, categorie.length); i++)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 10,
+                          height: 10,
+                          decoration: BoxDecoration(
+                            color: _colore(categorie[i], i),
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            categorie[i]['category_name']?.toString() ??
+                                'Altro',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 13, color: p.ink),
+                          ),
+                        ),
+                        Text(
+                          somma > 0
+                              ? '${(_num(categorie[i]['total_spent']) / somma * 100).round()}%'
+                              : '—',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: p.ink2,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
             ),
           ),
         ],
@@ -104,136 +232,214 @@ class SpendingReportScreen extends ConsumerWidget {
   }
 }
 
-class _BalanceSummaryCard extends StatelessWidget {
-  final double totalIncome;
-  final double totalSpent;
-  final double netBalance;
+class _BudgetCategorie extends StatelessWidget {
+  final List<Map<String, dynamic>> categorie;
 
-  const _BalanceSummaryCard({
-    required this.totalIncome,
-    required this.totalSpent,
-    required this.netBalance,
-  });
+  const _BudgetCategorie({required this.categorie});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            netBalance >= 0 ? AppColors.success : AppColors.error,
-            (netBalance >= 0 ? AppColors.success : AppColors.error)
-                .withValues(alpha: 0.7),
-          ],
+    final p = context.savy;
+    final conBudget = [
+      for (var i = 0; i < categorie.length; i++)
+        if (_num(categorie[i]['budget_monthly']) > 0) (categorie[i], i),
+    ];
+
+    if (conBudget.isEmpty) {
+      return SavyCard(
+        radius: 24,
+        padding: const EdgeInsets.all(18),
+        child: Text(
+          'Nessuna categoria ha un budget. Impostalo da Impostazioni › '
+          'Categorie per sapere quando stai esagerando.',
+          style: TextStyle(fontSize: 13.5, height: 1.45, color: p.ink2),
         ),
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: (netBalance >= 0 ? AppColors.success : AppColors.error)
-                .withValues(alpha: 0.3),
-            blurRadius: 20,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
+      );
+    }
+
+    return SavyCard(
+      radius: 24,
+      padding: const EdgeInsets.all(18),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(
-                netBalance >= 0 ? Icons.trending_up : Icons.trending_down,
-                color: Colors.white70,
-                size: 20,
-              ),
-              const SizedBox(width: 8),
-              const Text(
-                'Bilancio Netto',
-                style: TextStyle(
-                  fontSize: 14,
-                  color: Colors.white70,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            '${netBalance >= 0 ? '+' : ''}€${netBalance.toStringAsFixed(2)}',
-            style: const TextStyle(
-              fontSize: 40,
-              fontWeight: FontWeight.bold,
-              color: Colors.white,
-            ),
-          ),
-          const SizedBox(height: 24),
-          Row(
-            children: [
-              Expanded(
-                child: _BalanceItem(
-                  icon: Icons.arrow_downward,
-                  label: 'Entrate',
-                  amount: totalIncome,
-                  color: Colors.white70,
-                ),
-              ),
-              Container(
-                width: 1,
-                height: 40,
-                color: Colors.white30,
-                margin: const EdgeInsets.symmetric(horizontal: 16),
-              ),
-              Expanded(
-                child: _BalanceItem(
-                  icon: Icons.arrow_upward,
-                  label: 'Uscite',
-                  amount: totalSpent,
-                  color: Colors.white70,
-                ),
-              ),
-            ],
-          ),
+          for (final (c, i) in conBudget) ...[
+            if (c != conBudget.first.$1) const SizedBox(height: 15),
+            Builder(builder: (context) {
+              final speso = _num(c['total_spent']);
+              final budget = _num(c['budget_monthly']);
+              final sforato = speso > budget;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          c['category_name']?.toString() ?? 'Categoria',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: p.ink,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        Fmt.euro(speso),
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: p.ink,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        '/ ${Fmt.euro(budget)}',
+                        style: TextStyle(fontSize: 12, color: p.ink3),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  SavyProgressBar(
+                    value: speso / budget,
+                    height: 10,
+                    color: sforato ? p.negative : _colore(c, i),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    sforato
+                        ? 'Sforato di ${Fmt.euro(speso - budget)}'
+                        : 'Restano ${Fmt.euro(budget - speso)}',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: sforato ? p.negative : p.ink3,
+                    ),
+                  ),
+                ],
+              );
+            }),
+          ],
         ],
       ),
     );
   }
 }
 
-class _BalanceItem extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final double amount;
-  final Color color;
-
-  const _BalanceItem({
-    required this.icon,
-    required this.label,
-    required this.amount,
-    required this.color,
-  });
+/// Spesa di questo mese contro quella del mese scorso.
+///
+/// Il confronto viene dall'analisi approfondita, che per ora considera
+/// sempre tutti i conti: per questo compare solo senza filtro.
+class _ConfrontoMese extends ConsumerWidget {
+  const _ConfrontoMese();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.savy;
+    final dati = ref.watch(deepDiveAnalyticsProvider('monthly')).valueOrNull;
+    final d = dati?['data'] as Map?;
+    if (d == null) return const SizedBox.shrink();
+
+    final adesso = DateTime.now();
+    final attuale = _num(d['total_spent']);
+    final precedente = _num(d['previous_total_spent']);
+    final proiezione = _num(d['projected_end_of_month']);
+    final massimo = math.max(1.0, math.max(attuale, precedente));
+    final variazione =
+        precedente > 0 ? ((attuale - precedente) / precedente * 100).round() : null;
+
+    Widget barra(String etichetta, double valore, Color colore) => Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 64,
+                child: Text(
+                  etichetta,
+                  style: TextStyle(fontSize: 12, color: p.ink3),
+                ),
+              ),
+              Expanded(
+                child: SavyProgressBar(
+                  value: valore / massimo,
+                  color: colore,
+                  height: 12,
+                ),
+              ),
+              const SizedBox(width: 10),
+              SizedBox(
+                width: 84,
+                child: Text(
+                  Fmt.euro(valore),
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: p.ink2,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+
+    final mesePrima = DateTime(adesso.year, adesso.month - 1);
+
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Icon(icon, size: 16, color: color),
-            const SizedBox(width: 6),
-            Text(label, style: TextStyle(fontSize: 12, color: color)),
-          ],
-        ),
-        const SizedBox(height: 6),
-        Text(
-          '€${amount.toStringAsFixed(2)}',
-          style: const TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
-            color: Colors.white,
+        const SavySectionLabel('Rispetto al mese scorso'),
+        SavyCard(
+          radius: 24,
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text(
+                    Fmt.euro(attuale),
+                    style: TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.7,
+                      color: p.ink,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'finora',
+                      style: TextStyle(fontSize: 12.5, color: p.ink2),
+                    ),
+                  ),
+                  if (variazione != null)
+                    Text(
+                      '${variazione > 0 ? '+' : variazione < 0 ? '−' : ''}'
+                      '${variazione.abs()}%',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: variazione > 0 ? p.negative : p.positive,
+                      ),
+                    ),
+                ],
+              ),
+              barra(Fmt.capitalize(Fmt.monthShort(mesePrima.month)), precedente,
+                  AppColors.primary.withValues(alpha: 0.3)),
+              barra(Fmt.capitalize(Fmt.monthShort(adesso.month)), attuale,
+                  AppColors.primary),
+              if (proiezione > 0) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Di questo passo arrivi a ${Fmt.euro(proiezione)} a fine mese.',
+                  style: TextStyle(fontSize: 12.5, color: p.ink3),
+                ),
+              ],
+            ],
           ),
         ),
       ],
@@ -241,306 +447,90 @@ class _BalanceItem extends StatelessWidget {
   }
 }
 
-class _BudgetCard extends StatelessWidget {
-  final double totalSpent;
-  final double budget;
+class _NotaCoach extends StatelessWidget {
+  final List<Map<String, dynamic>> categorie;
+  final double totale;
 
-  const _BudgetCard({
-    required this.totalSpent,
-    required this.budget,
-  });
+  const _NotaCoach({required this.categorie, required this.totale});
+
+  String _nota() {
+    final mese = Fmt.month(DateTime.now().month);
+    final sforate = categorie
+        .where((c) =>
+            _num(c['budget_monthly']) > 0 &&
+            _num(c['total_spent']) > _num(c['budget_monthly']))
+        .toList()
+      ..sort((a, b) => (_num(b['total_spent']) - _num(b['budget_monthly']))
+          .compareTo(_num(a['total_spent']) - _num(a['budget_monthly'])));
+
+    if (sforate.isNotEmpty) {
+      final c = sforate.first;
+      final altre = sforate.length - 1;
+      return '${c['category_name']} ha sforato il budget di '
+          '${Fmt.euro(_num(c['total_spent']) - _num(c['budget_monthly']))}.'
+          '${altre > 0 ? ' Anche ${altre == 1 ? 'un\'altra categoria è' : 'altre $altre categorie sono'} oltre il limite.' : ''}'
+          ' Chiedi al coach come rientrare.';
+    }
+
+    final prima = categorie.first;
+    final quota = totale > 0 ? (_num(prima['total_spent']) / totale * 100).round() : 0;
+    final conBudget = categorie.any((c) => _num(c['budget_monthly']) > 0);
+    return 'La voce più pesante di $mese è ${prima['category_name']}, con il '
+        '$quota% delle spese. '
+        '${conBudget ? 'Tutte le categorie con un budget sono nei limiti.' : 'Imposta un budget per sapere quando stai esagerando.'}';
+  }
 
   @override
   Widget build(BuildContext context) {
-    final percentage =
-        budget > 0 ? (totalSpent / budget * 100).clamp(0, 100) : 0.0;
-    final isOverBudget = totalSpent > budget;
-
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isOverBudget
-              ? AppColors.error.withValues(alpha: 0.3)
-              : AppColors.success.withValues(alpha: 0.3),
-          width: 2,
+        borderRadius: BorderRadius.circular(24),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppColors.primaryAccent, AppColors.primary],
         ),
+        boxShadow: SavyPalette.glow(AppColors.primaryAccent),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Budget Mensile',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: isOverBudget
-                      ? AppColors.error.withValues(alpha: 0.1)
-                      : AppColors.success.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  '${percentage.toStringAsFixed(0)}%',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: isOverBudget ? AppColors.error : AppColors.success,
-                  ),
-                ),
-              ),
-            ],
+          const Text(
+            'NOTA DEL COACH',
+            style: TextStyle(
+              fontSize: 12,
+              letterSpacing: 0.8,
+              color: Color(0xD9FFFFFF),
+            ),
           ),
-          const SizedBox(height: 16),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: LinearProgressIndicator(
-              value: percentage / 100,
-              minHeight: 12,
-              backgroundColor: AppColors.surfaceVariant,
-              valueColor: AlwaysStoppedAnimation<Color>(
-                isOverBudget ? AppColors.error : AppColors.success,
-              ),
+          const SizedBox(height: 6),
+          Text(
+            _nota(),
+            style: const TextStyle(
+              fontSize: 14.5,
+              height: 1.45,
+              color: Colors.white,
             ),
           ),
           const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Speso: €${totalSpent.toStringAsFixed(2)}',
-                style: const TextStyle(
-                    fontSize: 12, color: AppColors.textSecondary),
-              ),
-              Text(
-                'Budget: €${budget.toStringAsFixed(2)}',
-                style: const TextStyle(
-                    fontSize: 12, color: AppColors.textSecondary),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SectionHeader extends StatelessWidget {
-  final String title;
-
-  const _SectionHeader({required this.title});
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      title,
-      style: const TextStyle(
-        fontSize: 20,
-        fontWeight: FontWeight.bold,
-        color: AppColors.textPrimary,
-      ),
-    );
-  }
-}
-
-class _PieChartWidget extends StatelessWidget {
-  final List<Map<String, dynamic>> categories;
-
-  const _PieChartWidget({required this.categories});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(
-        children: [
-          SizedBox(
-            height: 220,
-            child: PieChart(
-              PieChartData(
-                sections: categories.map((cat) {
-                  final spent = (cat['total_spent'] as num?)?.toDouble() ?? 0.0;
-                  final percentage =
-                      (cat['percentage_of_total'] as num?)?.toDouble() ?? 0.0;
-                  final colorHex = cat['color'] as String? ?? '#3B82F6';
-                  final color = _hexToColor(colorHex);
-
-                  return PieChartSectionData(
-                    value: spent,
-                    title: '${percentage.toStringAsFixed(0)}%',
-                    color: color,
-                    radius: 70,
-                    titleStyle: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                    ),
-                    badgeWidget: null,
-                  );
-                }).toList(),
-                sectionsSpace: 3,
-                centerSpaceRadius: 50,
-                borderData: FlBorderData(show: false),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Color _hexToColor(String hex) {
-    final hexCode = hex.replaceAll('#', '');
-    return Color(int.parse('FF$hexCode', radix: 16));
-  }
-}
-
-class _CategoryBreakdown extends StatelessWidget {
-  final List<Map<String, dynamic>> categories;
-  final double totalSpent;
-
-  const _CategoryBreakdown({
-    required this.categories,
-    required this.totalSpent,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: categories.map((cat) {
-        final name = cat['category_name'] as String;
-        final spent = (cat['total_spent'] as num).toDouble();
-        final count = cat['transaction_count'] as int;
-        final colorHex = cat['color'] as String? ?? '#3B82F6';
-        final color = _hexToColor(colorHex);
-        final percentage = totalSpent > 0 ? (spent / totalSpent * 100) : 0.0;
-
-        return Container(
-          margin: const EdgeInsets.only(bottom: 12),
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: color.withValues(alpha: 0.2)),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Center(
-                  child: Icon(
-                    _getIconData(cat['icon'] as String? ?? 'category'),
-                    color: color,
-                    size: 24,
+          Material(
+            color: const Color(0x33FFFFFF),
+            shape: const StadiumBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => context.go('/chat'),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                child: Text(
+                  'Chiedi al coach',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
                   ),
                 ),
               ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 16,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '$count transazion${count == 1 ? 'e' : 'i'} • ${percentage.toStringAsFixed(1)}%',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Text(
-                '€${spent.toStringAsFixed(2)}',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 18,
-                  color: color,
-                ),
-              ),
-            ],
-          ),
-        );
-      }).toList(),
-    );
-  }
-
-  Color _hexToColor(String hex) {
-    final hexCode = hex.replaceAll('#', '');
-    return Color(int.parse('FF$hexCode', radix: 16));
-  }
-
-  IconData _getIconData(String iconName) {
-    final iconMap = {
-      'shopping_cart': Icons.shopping_cart,
-      'restaurant': Icons.restaurant,
-      'local_gas_station': Icons.local_gas_station,
-      'home': Icons.home,
-      'shopping_bag': Icons.shopping_bag,
-      'fitness_center': Icons.fitness_center,
-      'flight': Icons.flight,
-      'hotel': Icons.hotel,
-      'local_cafe': Icons.local_cafe,
-      'movie': Icons.movie,
-    };
-    return iconMap[iconName] ?? Icons.category;
-  }
-}
-
-class _EmptyState extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(48),
-      child: const Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.pie_chart_outline,
-              size: 80, color: AppColors.textSecondary),
-          SizedBox(height: 24),
-          Text(
-            'Nessuna spesa registrata',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textPrimary,
-            ),
-          ),
-          SizedBox(height: 12),
-          Text(
-            'Inizia ad aggiungere transazioni per vedere i report',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 14,
-              color: AppColors.textSecondary,
             ),
           ),
         ],

@@ -12,6 +12,12 @@ class TransactionModel {
   final DateTime createdAt;
   final bool needsReview;
 
+  /// Conto su cui è registrato. Assente nelle risposte dei backend più vecchi.
+  final String? accountId;
+
+  /// Conto di destinazione, solo per i trasferimenti.
+  final String? transferAccountId;
+
   TransactionModel({
     required this.id,
     required this.userId,
@@ -25,6 +31,8 @@ class TransactionModel {
     required this.transactionDate,
     required this.createdAt,
     this.needsReview = false,
+    this.accountId,
+    this.transferAccountId,
   });
 
   factory TransactionModel.fromJson(Map<String, dynamic> json) {
@@ -45,6 +53,8 @@ class TransactionModel {
           json['date'] as String? ?? json['transaction_date'] as String),
       createdAt: DateTime.parse(json['created_at'] as String),
       needsReview: json['needs_review'] as bool? ?? false,
+      accountId: json['account_id'] as String?,
+      transferAccountId: json['transfer_account_id'] as String?,
     );
   }
 

@@ -1,978 +1,766 @@
-import 'dart:ui';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:fl_chart/fl_chart.dart';
-import '../../../accounts/presentation/providers/accounts_provider.dart';
-import '../../../accounts/presentation/widgets/account_selector.dart';
-import '../../../../core/theme/app_colors.dart';
-import '../../../../core/providers/app_providers.dart';
-import '../../../../core/widgets/modern_widgets.dart';
-import '../../../../core/l10n/app_strings.dart';
 
-/// SAVY Dashboard - Ultra-Modern Design
-/// iOS/Revolut inspired with glassmorphism and fluid animations
+import '../../../../core/providers/app_providers.dart';
+import '../../../../core/providers/preferences_provider.dart';
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/savy_palette.dart';
+import '../../../../core/utils/bill_schedule.dart';
+import '../../../../core/utils/formatters.dart';
+import '../../../../core/widgets/savy_widgets.dart';
+import '../../../accounts/data/models/account_model.dart';
+import '../../../accounts/presentation/providers/accounts_provider.dart';
+import '../../../transactions/presentation/widgets/new_transaction_sheet.dart';
+
+/// Home: patrimonio, conti, spese del mese e bollette in arrivo.
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final dashboardData = ref.watch(dashboardDataProvider);
+    final dati = ref.watch(dashboardDataProvider);
 
     return Scaffold(
-      extendBodyBehindAppBar: true,
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      body: RefreshIndicator(
-        onRefresh: () async {
-          ref.invalidate(dashboardDataProvider);
-          await Future.delayed(const Duration(milliseconds: 500));
-        },
-        color: AppColors.primary,
-        child: dashboardData.when(
-          data: (data) => _buildDashboard(context, ref, data),
-          loading: () => _buildLoadingState(context),
-          error: (error, stack) => _buildErrorState(context, ref, error),
-        ),
-      ),
-      floatingActionButton: _buildAICoachButton(context, ref),
-      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
-    );
-  }
-
-  Widget _buildLoadingState(BuildContext context) {
-    return CustomScrollView(
-      slivers: [
-        _buildModernAppBar(context, 'Ciao 👋'),
-        SliverPadding(
-          padding: const EdgeInsets.all(20),
-          sliver: SliverList(
-            delegate: SliverChildListDelegate([
-              ShimmerLoading(
-                child: Container(
-                  height: 220,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-              ShimmerLoading(
-                child: Container(
-                  height: 120,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                ),
-              ),
-            ]),
+      body: SavyBackground(
+        child: dati.when(
+          data: (d) => _Contenuto(dati: d),
+          loading: () => const SavyLoading(),
+          error: (_, __) => SavyErrorState(
+            onRetry: () => ref.invalidate(dashboardDataProvider),
           ),
         ),
-      ],
-    );
-  }
-
-  Widget _buildErrorState(BuildContext context, WidgetRef ref, Object error) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const IconContainer(
-              icon: Icons.error_outline_rounded,
-              color: AppColors.error,
-              size: 80,
-              iconSize: 48,
-            ),
-            const SizedBox(height: 24),
-            Text(
-              'Ops! Qualcosa è andato storto',
-              style: Theme.of(context).textTheme.headlineSmall,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              error.toString(),
-              style: Theme.of(context).textTheme.bodyMedium,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 32),
-            FilledButton.icon(
-              onPressed: () => ref.invalidate(dashboardDataProvider),
-              icon: const Icon(Icons.refresh_rounded),
-              label: const Text('Riprova'),
-            ),
-          ],
-        ),
       ),
     );
   }
+}
 
-  Widget _buildDashboard(
-      BuildContext context, WidgetRef ref, Map<String, dynamic> data) {
-    final profile = data['profile'];
-    final settings = data['settings'];
-    final bills = data['bills'] as List;
-    final reportData = data['report'];
+double _num(dynamic v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
 
-    // Il saldo arriva dai conti: è la somma di quelli attivi, oppure quello
-    // del singolo conto se l'utente ne ha selezionato uno.
-    final currentBalance = _parseDouble(data['balance']);
-    final monthlyBudget = _parseDouble(settings['monthly_budget']);
-    final fullName = profile['full_name'] as String;
+class _Contenuto extends ConsumerWidget {
+  final Map<String, dynamic> dati;
+
+  const _Contenuto({required this.dati});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final profilo = (dati['profile'] as Map?) ?? const {};
+    final nome = (profilo['full_name'] as String?)?.trim() ?? '';
+    final report = ((dati['report'] as Map?)?['data'] as Map?) ?? const {};
+    final speso = _num(report['total_spent']);
+    final entrate = _num(report['total_income']);
+
+    final categorie = ((report['categories'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((c) => c.cast<String, dynamic>())
+        .where((c) => _num(c['total_spent']) > 0)
+        .toList()
+      ..sort((a, b) => _num(b['total_spent']).compareTo(_num(a['total_spent'])));
+
+    final bollette = ((dati['bills'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((b) => BillDue.of(b.cast<String, dynamic>()))
+        .toList()
+      ..sort((a, b) => a.days.compareTo(b.days));
+
+    final conti = ref.watch(activeAccountsProvider);
+    final totale = ref.watch(accountsProvider).valueOrNull?.totalBalance ?? 0;
+    final adesso = DateTime.now();
+    final mese = Fmt.month(adesso.month);
+
+    Widget g(Widget w) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: kSavyGutter),
+          child: w,
+        );
 
     return RefreshIndicator(
       onRefresh: () async {
         ref.invalidate(dashboardDataProvider);
+        await ref.read(accountsProvider.notifier).refresh();
       },
-      child: CustomScrollView(
-        physics: const BouncingScrollPhysics(),
-        slivers: [
-          // Modern App Bar with blur effect
-          _buildModernAppBar(context, 'Ciao, $fullName 👋'),
-
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
-            sliver: SliverList(
-              delegate: SliverChildListDelegate([
-                const SizedBox(height: 20),
-
-                // Premium Balance Card
-                _ModernBalanceCard(
-                  balance: currentBalance,
-                  budget: monthlyBudget,
-                  reportData: reportData,
-                ),
-
-                const SizedBox(height: 24),
-
-                // Stats Row
-                // Una scheda per conto, toccabile per filtrare tutto il
-                // resto della schermata. Compare solo con più di un conto.
-                const _SezioneConti(),
-
-                _StatsRow(reportData: reportData),
-
-                const SizedBox(height: 24),
-
-                // Quick Actions Grid
-                _ModernQuickActions(
-                  onRefresh: () => ref.invalidate(dashboardDataProvider),
-                ),
-
-                const SizedBox(height: 32),
-
-                // Spending Chart
-                _ModernSpendingChart(reportData: reportData),
-
-                const SizedBox(height: 32),
-
-                // Bills Section
-                if (bills.isNotEmpty)
-                  _ModernBillsList(
-                    bills: bills,
-                    onRefresh: () => ref.invalidate(dashboardDataProvider),
-                  ),
-              ]),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildModernAppBar(BuildContext context, String greeting) {
-    return SliverAppBar(
-      expandedHeight: 120,
-      floating: false,
-      pinned: true,
-      stretch: true,
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      flexibleSpace: ClipRRect(
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-          child: Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  AppColors.primary.withValues(alpha: 0.95),
-                  AppColors.primaryAccent.withValues(alpha: 0.95),
-                ],
-              ),
-            ),
-            child: FlexibleSpaceBar(
-              titlePadding: const EdgeInsets.only(left: 20, bottom: 16),
-              title: Text(
-                greeting,
-                style: const TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                  letterSpacing: -0.5,
-                ),
-              ),
-              stretchModes: const [
-                StretchMode.zoomBackground,
-                StretchMode.fadeTitle,
-              ],
-            ),
-          ),
+      child: ListView(
+        padding: EdgeInsets.only(
+          top: MediaQuery.paddingOf(context).top,
+          bottom: savyBottomSpace(context),
         ),
-      ),
-      actions: [
-        IconButton(
-          icon: Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.2),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.notifications_none_rounded,
-                color: Colors.white, size: 22),
-          ),
-          onPressed: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Nessuna notifica'),
-                behavior: SnackBarBehavior.floating,
-              ),
-            );
-          },
-        ),
-        IconButton(
-          icon: Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.2),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.settings_outlined,
-                color: Colors.white, size: 22),
-          ),
-          onPressed: () async {
-            await context.push('/settings');
-          },
-        ),
-        const SizedBox(width: 8),
-      ],
-    );
-  }
-
-  Widget _buildAICoachButton(BuildContext context, WidgetRef ref) {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [AppColors.gradientBlueStart, AppColors.gradientBlueEnd],
-        ),
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.4),
-            blurRadius: 20,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () async {
-            await context.push('/chat');
-            ref.invalidate(dashboardDataProvider);
-          },
-          borderRadius: BorderRadius.circular(16),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        children: [
+          g(_Intestazione(nome: nome, oggi: adesso)),
+          g(_SchedaPatrimonio(
+            totale: totale,
+            conti: conti.length,
+            saldoMese: entrate - speso,
+            mese: mese,
+          )),
+          const SizedBox(height: 26),
+          g(SavySectionHeader(
+            title: 'I tuoi conti',
+            actionLabel: 'Gestisci',
+            onAction: () => context.push('/accounts'),
+          )),
+          const SizedBox(height: 6),
+          // Fuori dal margine laterale, così lo scorrimento arriva fino al
+          // bordo dello schermo.
+          _StrisciaConti(conti: conti),
+          const SizedBox(height: 18),
+          g(_SchedaSpese(categorie: categorie, speso: speso, mese: mese)),
+          const SizedBox(height: 16),
+          g(IntrinsicHeight(
             child: Row(
-              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Icon(
-                  Icons.psychology_rounded,
-                  color: Colors.white,
-                  size: 24,
+                Expanded(
+                  child: _AzioneRapida(
+                    principale: true,
+                    icona: Icons.add_rounded,
+                    titolo: 'Nuova spesa',
+                    sottotitolo: 'Registrala in pochi secondi',
+                    onTap: () => openNewTransaction(context),
+                  ),
                 ),
                 const SizedBox(width: 12),
-                Text(
-                  'AI Coach',
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w600,
-                      ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  static double _parseDouble(dynamic value) {
-    if (value is num) return value.toDouble();
-    if (value is String) return double.tryParse(value) ?? 0.0;
-    return 0.0;
-  }
-}
-
-// ============================================================================
-// Modern Balance Card with Glassmorphism
-// ============================================================================
-class _ModernBalanceCard extends StatelessWidget {
-  final double balance;
-  final double budget;
-  final Map<String, dynamic> reportData;
-
-  const _ModernBalanceCard({
-    required this.balance,
-    required this.budget,
-    required this.reportData,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final report = reportData['data'] ?? {};
-    final totalSpent = (report['total_spent'] as num?)?.toDouble() ?? 0.0;
-    final percentUsed =
-        budget > 0 ? (totalSpent / budget * 100).clamp(0, 100) : 0.0;
-
-    return GradientCard(
-      colors: const [
-        AppColors.gradientBlueStart,
-        AppColors.gradientBlueEnd,
-      ],
-      padding: const EdgeInsets.all(28),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      AppStrings.get('availableBalance'),
-                      style: const TextStyle(
-                        fontSize: 15,
-                        color: Colors.white70,
-                        fontWeight: FontWeight.w500,
-                        letterSpacing: -0.2,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    AnimatedCounter(
-                      value: balance,
-                      prefix: '€',
-                      style: const TextStyle(
-                        fontSize: 42,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
-                        letterSpacing: -1.5,
-                        height: 1,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: const Icon(
-                  Icons.account_balance_wallet_rounded,
-                  color: Colors.white,
-                  size: 32,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.3),
-                width: 1,
-              ),
-            ),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: _BalanceInfo(
-                        label: AppStrings.get('spent'),
-                        value: '€${totalSpent.toStringAsFixed(2)}',
-                        icon: Icons.arrow_upward_rounded,
-                      ),
-                    ),
-                    Container(
-                      width: 1,
-                      height: 40,
-                      color: Colors.white.withValues(alpha: 0.3),
-                    ),
-                    Expanded(
-                      child: _BalanceInfo(
-                        label: AppStrings.get('budget'),
-                        value: '€${budget.toStringAsFixed(2)}',
-                        icon: Icons.flag_rounded,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                Column(
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Flexible(
-                          child: Text(
-                            'Budget utilizzato',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: Colors.white70,
-                              fontWeight: FontWeight.w500,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        Text(
-                          '${percentUsed.toStringAsFixed(1)}%',
-                          style: TextStyle(
-                            fontSize: 15,
-                            color: percentUsed > 90
-                                ? AppColors.accentOrange
-                                : Colors.white,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: LinearProgressIndicator(
-                        value: percentUsed / 100,
-                        minHeight: 10,
-                        backgroundColor: Colors.white.withValues(alpha: 0.2),
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          percentUsed > 90
-                              ? AppColors.accentOrange
-                              : AppColors.gradientGreenStart,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _BalanceInfo extends StatelessWidget {
-  final String label;
-  final String value;
-  final IconData icon;
-
-  const _BalanceInfo({
-    required this.label,
-    required this.value,
-    required this.icon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Icon(icon, color: Colors.white70, size: 20),
-        const SizedBox(height: 8),
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 13,
-            color: Colors.white60,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          value,
-          style: const TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: Colors.white,
-            letterSpacing: -0.3,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-// ============================================================================
-// Stats Row
-// ============================================================================
-class _StatsRow extends StatelessWidget {
-  final Map<String, dynamic> reportData;
-
-  const _StatsRow({required this.reportData});
-
-  @override
-  Widget build(BuildContext context) {
-    final report = reportData['data'] ?? {};
-    final totalSpent = (report['total_spent'] as num?)?.toDouble() ?? 0.0;
-    final categories = (report['categories'] as List?)?.length ?? 0;
-
-    return Row(
-      children: [
-        Expanded(
-          child: StatCard(
-            title: 'Spese totali',
-            value: '€${totalSpent.toStringAsFixed(0)}',
-            icon: Icons.trending_down_rounded,
-            color: AppColors.error,
-            subtitle: 'Questo mese',
-          ),
-        ),
-        const SizedBox(width: 16),
-        Expanded(
-          child: StatCard(
-            title: 'Categorie',
-            value: categories.toString(),
-            icon: Icons.category_rounded,
-            color: AppColors.accentPurple,
-            subtitle: 'Attive',
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-// ============================================================================
-// Modern Quick Actions
-// ============================================================================
-class _ModernQuickActions extends StatelessWidget {
-  final VoidCallback onRefresh;
-
-  const _ModernQuickActions({required this.onRefresh});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Azioni Rapide',
-          style: Theme.of(context).textTheme.titleLarge,
-        ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: _ActionCard(
-                icon: Icons.add_circle_outline_rounded,
-                label: 'Nuova\nTransazione',
-                gradient: const [
-                  AppColors.gradientBlueStart,
-                  AppColors.gradientBlueEnd
-                ],
-                onTap: () async {
-                  await context.push('/transactions');
-                  onRefresh();
-                },
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _ActionCard(
-                icon: Icons.category_rounded,
-                label: 'Gestisci\nCategorie',
-                gradient: const [
-                  AppColors.accentPurple,
-                  AppColors.primaryAccent
-                ],
-                onTap: () => context.push('/categories'),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _ActionCard(
-                icon: Icons.receipt_long_rounded,
-                label: 'Bollette\nScadenza',
-                gradient: const [AppColors.accentOrange, AppColors.warning],
-                onTap: () async {
-                  await context.push('/bills');
-                  onRefresh();
-                },
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-class _ActionCard extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final List<Color> gradient;
-  final VoidCallback onTap;
-
-  const _ActionCard({
-    required this.icon,
-    required this.label,
-    required this.gradient,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: gradient.map((c) => c.withValues(alpha: 0.1)).toList(),
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: gradient.first.withValues(alpha: 0.3),
-            width: 1.5,
-          ),
-        ),
-        child: Column(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(colors: gradient),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(icon, color: Colors.white, size: 24),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              label,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: Theme.of(context).colorScheme.onSurface,
-                height: 1.3,
-                letterSpacing: -0.1,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ============================================================================
-// Modern Spending Chart
-// ============================================================================
-class _ModernSpendingChart extends StatelessWidget {
-  final Map<String, dynamic> reportData;
-
-  const _ModernSpendingChart({required this.reportData});
-
-  @override
-  Widget build(BuildContext context) {
-    final report = reportData['data'] ?? {};
-    final categories =
-        (report['categories'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-
-    if (categories.isEmpty) {
-      return _EmptyChartCard();
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: const [
-          BoxShadow(
-            color: AppColors.shadowLight,
-            blurRadius: 20,
-            offset: Offset(0, 10),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(
-                child: Text(
-                  AppStrings.get('expensesByCategory'),
-                  style: Theme.of(context).textTheme.titleLarge,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              TextButton(
-                onPressed: () => context.push('/analytics/deep-dive'),
-                child: const Text('Dettagli'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          SizedBox(
-            height: 200,
-            child: PieChart(
-              PieChartData(
-                sections: categories.map((cat) {
-                  final total = (cat['total_spent'] as num?)?.toDouble() ?? 0.0;
-                  final percentage =
-                      (cat['percentage_of_total'] as num?)?.toDouble() ?? 0.0;
-                  final colorHex = cat['color'] as String? ?? '#0A84FF';
-                  final color = _hexToColor(colorHex);
-
-                  return PieChartSectionData(
-                    value: total,
-                    title: '${percentage.toStringAsFixed(0)}%',
-                    color: color,
-                    radius: 70,
-                    titleStyle: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                      letterSpacing: -0.3,
-                    ),
-                  );
-                }).toList(),
-                sectionsSpace: 3,
-                centerSpaceRadius: 50,
-              ),
-            ),
-          ),
-          const SizedBox(height: 24),
-          ...categories.take(5).map((cat) {
-            final name = cat['category_name'] as String;
-            final total = (cat['total_spent'] as num?)?.toDouble() ?? 0.0;
-            final colorHex = cat['color'] as String? ?? '#0A84FF';
-            final color = _hexToColor(colorHex);
-
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Row(
-                children: [
-                  Container(
-                    width: 12,
-                    height: 12,
-                    decoration: BoxDecoration(
-                      color: color,
-                      borderRadius: BorderRadius.circular(3),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      name,
-                      style: Theme.of(context).textTheme.bodyLarge,
-                    ),
-                  ),
-                  Text(
-                    '€${total.toStringAsFixed(2)}',
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                ],
-              ),
-            );
-          }),
-        ],
-      ),
-    );
-  }
-
-  Color _hexToColor(String hex) {
-    final hexCode = hex.replaceAll('#', '');
-    return Color(int.parse('FF$hexCode', radix: 16));
-  }
-}
-
-class _EmptyChartCard extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(48),
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.circular(24),
-      ),
-      child: Column(
-        children: [
-          const IconContainer(
-            icon: Icons.pie_chart_outline_rounded,
-            color: AppColors.textTertiary,
-            size: 80,
-            iconSize: 48,
-          ),
-          const SizedBox(height: 20),
-          Text(
-            'Nessuna spesa registrata',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Inizia ad aggiungere transazioni',
-            style: Theme.of(context).textTheme.bodyMedium,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ============================================================================
-// Modern Bills List
-// ============================================================================
-class _ModernBillsList extends StatelessWidget {
-  final List bills;
-  final VoidCallback onRefresh;
-
-  const _ModernBillsList({required this.bills, required this.onRefresh});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Flexible(
-              child: Text(
-                'Bollette in Scadenza',
-                style: Theme.of(context).textTheme.titleLarge,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            TextButton(
-              onPressed: () async {
-                await context.push('/bills');
-                onRefresh();
-              },
-              child: const Text('Vedi tutto'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        ...bills.take(3).map((bill) {
-          final name = bill['name'] as String;
-          final amount = (bill['amount'] is num)
-              ? (bill['amount'] as num).toDouble()
-              : double.tryParse(bill['amount'].toString()) ?? 0.0;
-          final dueDay = bill['due_day'] as int;
-
-          return Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: Theme.of(context).cardColor,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: AppColors.warning.withValues(alpha: 0.2),
-                width: 1.5,
-              ),
-            ),
-            child: Row(
-              children: [
-                const IconContainer(
-                  icon: Icons.receipt_rounded,
-                  color: AppColors.warning,
-                  size: 48,
-                  iconSize: 24,
-                ),
-                const SizedBox(width: 16),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        name,
-                        style: Theme.of(context).textTheme.titleSmall,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Scadenza: $dueDay del mese',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
+                  child: _AzioneRapida(
+                    icona: Icons.chat_bubble_outline_rounded,
+                    titolo: 'Coach AI',
+                    sottotitolo: 'Chiedi un consiglio',
+                    onTap: () => context.go('/chat'),
                   ),
-                ),
-                Text(
-                  '€${amount.toStringAsFixed(2)}',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        color: AppColors.warning,
-                      ),
                 ),
               ],
             ),
-          );
-        }),
-      ],
+          )),
+          if (bollette.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            g(_SchedaBollette(bollette: bollette)),
+          ],
+        ],
+      ),
     );
   }
 }
 
-/// Striscia dei conti sotto il saldo totale.
-///
-/// Con un conto solo non aggiunge nulla che non sia già nella scheda del
-/// saldo, quindi non viene mostrata.
-class _SezioneConti extends ConsumerWidget {
-  const _SezioneConti();
+class _Intestazione extends ConsumerWidget {
+  final String nome;
+  final DateTime oggi;
+
+  const _Intestazione({required this.nome, required this.oggi});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final conti = ref.watch(activeAccountsProvider);
-    if (conti.length < 2) return const SizedBox.shrink();
+    final p = context.savy;
+    final scuro = Theme.of(context).brightness == Brightness.dark;
+    final primoNome = nome.split(RegExp(r'\s+')).first;
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 24),
+      padding: const EdgeInsets.fromLTRB(0, 22, 0, 18),
+      child: Row(
+        children: [
+          SavyAvatar(name: nome),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  Fmt.longDate(oggi),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: p.ink2,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+                Text(
+                  primoNome.isEmpty ? 'Ciao' : 'Ciao, $primoNome',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.4,
+                    color: p.ink,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SavyCircleButton(
+            icon: scuro ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+            size: 38,
+            tooltip: scuro ? 'Passa al tema chiaro' : 'Passa al tema scuro',
+            onTap: () => ref
+                .read(preferencesProvider.notifier)
+                .setThemeMode(scuro ? ThemeMode.light : ThemeMode.dark),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SchedaPatrimonio extends StatelessWidget {
+  final double totale;
+  final int conti;
+  final double saldoMese;
+  final String mese;
+
+  const _SchedaPatrimonio({
+    required this.totale,
+    required this.conti,
+    required this.saldoMese,
+    required this.mese,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    const bianco = Colors.white;
+    const biancoTenue = Color(0xD9FFFFFF);
+    final raggio = BorderRadius.circular(26);
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: raggio,
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF0A84FF), Color(0xFF0066CC), Color(0xFF5556FD)],
+          stops: [0, 0.6, 1],
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x520A66CC),
+            blurRadius: 40,
+            offset: Offset(0, 18),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: raggio,
+        child: Stack(
+          children: [
+            Positioned(
+              top: -60,
+              right: -40,
+              child: Container(
+                width: 190,
+                height: 190,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Color(0x24FFFFFF),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 22, 22, 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'PATRIMONIO TOTALE',
+                          style: TextStyle(
+                            color: biancoTenue,
+                            fontSize: 12.5,
+                            letterSpacing: 0.8,
+                          ),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 9, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: const Color(0x33FFFFFF),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          conti == 1 ? '1 conto' : '$conti conti',
+                          style: const TextStyle(color: bianco, fontSize: 11),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      Fmt.euro(totale),
+                      style: const TextStyle(
+                        color: bianco,
+                        fontSize: 40,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -1.4,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 10,
+                    runSpacing: 6,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 11, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: const Color(0x2EFFFFFF),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              saldoMese < 0
+                                  ? Icons.south_rounded
+                                  : Icons.north_rounded,
+                              size: 14,
+                              color: bianco,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              Fmt.euro(saldoMese, signed: true),
+                              style: const TextStyle(
+                                color: bianco,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Text(
+                        'saldo di $mese',
+                        style:
+                            const TextStyle(color: biancoTenue, fontSize: 12.5),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StrisciaConti extends StatelessWidget {
+  final List<Account> conti;
+
+  const _StrisciaConti({required this.conti});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 160,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        clipBehavior: Clip.none,
+        padding: const EdgeInsets.fromLTRB(kSavyGutter, 6, kSavyGutter, 10),
+        children: [
+          for (final c in conti)
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: SizedBox(width: 158, child: _SchedaConto(conto: c)),
+            ),
+          SizedBox(
+            width: 132,
+            child: SavyDashedButton(
+              vertical: true,
+              title: 'Aggiungi\nconto',
+              subtitle: 'Banca, carta o contanti',
+              onTap: () => context.push('/accounts?nuovo=1'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SchedaConto extends StatelessWidget {
+  final Account conto;
+
+  const _SchedaConto({required this.conto});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    return SavyCard(
+      glass: true,
+      padding: const EdgeInsets.all(14),
+      onTap: () => context.push('/accounts'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 4, bottom: 10),
-            child: Text(
-              'I tuoi conti',
-              style: Theme.of(context).textTheme.titleSmall,
+          SavyIconTile(
+            icon: conto.displayIcon,
+            color: conto.displayColor,
+            size: 34,
+            radius: 11,
+            iconSize: 17,
+          ),
+          const Spacer(),
+          Text(
+            conto.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: p.ink,
             ),
           ),
-          // Fuori dal padding laterale della lista, così lo scorrimento
-          // orizzontale arriva fino al bordo dello schermo.
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 0),
-            child: AccountBalanceStrip(
-              onTap: (_) {
-                ref.invalidate(dashboardDataProvider);
-                ref.invalidate(spendingReportProvider);
+          Text(
+            conto.typeLabel,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 11.5, color: p.ink3),
+          ),
+          const SizedBox(height: 6),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              Fmt.euro(conto.currentBalance),
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+                // Un saldo negativo si riconosce dal colore, non solo dal
+                // segno meno, che a colpo d'occhio sfugge.
+                color: conto.currentBalance < 0 ? p.negative : p.ink,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SchedaSpese extends StatelessWidget {
+  final List<Map<String, dynamic>> categorie;
+  final double speso;
+  final String mese;
+
+  const _SchedaSpese({
+    required this.categorie,
+    required this.speso,
+    required this.mese,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    final mostrate = categorie.take(6).toList(growable: false);
+    Color colore(int i) => Fmt.hexColor(
+          mostrate[i]['color'] as String?,
+          fallback: AppColors.categoryColors[i % AppColors.categoryColors.length],
+        );
+
+    return SavyCard(
+      glass: true,
+      radius: 24,
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Spese di $mese',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
+                    color: p.ink,
+                  ),
+                ),
+              ),
+              SavyLink(label: 'Report', onTap: () => context.go('/reports')),
+            ],
+          ),
+          Text(
+            Fmt.euro(speso),
+            style: TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.9,
+              color: p.ink,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          if (mostrate.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'Nessuna spesa registrata questo mese.',
+                style: TextStyle(fontSize: 13.5, color: p.ink2),
+              ),
+            )
+          else ...[
+            const SizedBox(height: 14),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: SizedBox(
+                height: 12,
+                child: Row(
+                  children: [
+                    for (var i = 0; i < mostrate.length; i++)
+                      Expanded(
+                        flex: math.max(
+                            1, (_num(mostrate[i]['total_spent']) * 100).round()),
+                        child: Container(
+                          margin: EdgeInsets.only(
+                              right: i == mostrate.length - 1 ? 0 : 2),
+                          color: colore(i),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            LayoutBuilder(
+              builder: (context, vincoli) {
+                final larghezza = (vincoli.maxWidth - 14) / 2;
+                return Wrap(
+                  spacing: 14,
+                  runSpacing: 10,
+                  children: [
+                    for (var i = 0; i < mostrate.length; i++)
+                      SizedBox(
+                        width: larghezza,
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 9,
+                              height: 9,
+                              decoration: BoxDecoration(
+                                color: colore(i),
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                mostrate[i]['category_name']?.toString() ??
+                                    'Altro',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 13, color: p.ink),
+                              ),
+                            ),
+                            Text(
+                              Fmt.euro(_num(mostrate[i]['total_spent'])),
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: p.ink2,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                );
               },
             ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _AzioneRapida extends StatelessWidget {
+  final bool principale;
+  final IconData icona;
+  final String titolo;
+  final String sottotitolo;
+  final VoidCallback onTap;
+
+  const _AzioneRapida({
+    required this.icona,
+    required this.titolo,
+    required this.sottotitolo,
+    required this.onTap,
+    this.principale = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    return SavyCard(
+      onTap: onTap,
+      padding: const EdgeInsets.all(16),
+      color: principale ? AppColors.primary : null,
+      border: principale ? Border.all(color: Colors.transparent) : null,
+      shadow: principale ? SavyPalette.glow(AppColors.primary) : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            icona,
+            size: 22,
+            color: principale ? Colors.white : AppColors.primaryAccent,
+          ),
+          const SizedBox(height: 14),
+          Text(
+            titolo,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: principale ? Colors.white : p.ink,
+            ),
+          ),
+          Text(
+            sottotitolo,
+            style: TextStyle(
+              fontSize: 11.5,
+              color: principale ? const Color(0xD1FFFFFF) : p.ink3,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SchedaBollette extends StatelessWidget {
+  final List<BillDue> bollette;
+
+  const _SchedaBollette({required this.bollette});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    final entroSette = bollette.where((b) => b.days <= 7).length;
+
+    return SavyCard(
+      radius: 24,
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      onTap: () => context.push('/bills'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(color: p.warn, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Bollette in scadenza',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
+                    color: p.ink,
+                  ),
+                ),
+              ),
+              if (entroSette > 0)
+                SavyBadge(text: '$entroSette entro 7 giorni', color: p.warn),
+            ],
+          ),
+          const SizedBox(height: 12),
+          for (final b in bollette.take(3))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(
+                children: [
+                  _GiornoMese(data: b.date),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          b.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: p.ink,
+                          ),
+                        ),
+                        Text(
+                          '${b.style.label} · ${b.countdown.toLowerCase()}',
+                          style: TextStyle(fontSize: 11.5, color: p.ink3),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    Fmt.euro(b.amount),
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                      color: p.ink,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 2),
+          const Text(
+            'Vedi tutte le bollette →',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppColors.primary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Tessera con giorno e mese abbreviato.
+class _GiornoMese extends StatelessWidget {
+  final DateTime data;
+
+  const _GiornoMese({required this.data});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    return Container(
+      width: 36,
+      height: 36,
+      decoration: BoxDecoration(
+        color: p.chip,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            '${data.day}',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              height: 1,
+              color: p.ink,
+            ),
+          ),
+          Text(
+            Fmt.monthShort(data.month).toUpperCase(),
+            style: TextStyle(fontSize: 8.5, height: 1.3, color: p.ink3),
           ),
         ],
       ),

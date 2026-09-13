@@ -1,10 +1,17 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../../core/l10n/app_strings.dart';
 // Il client viene dal provider globale: qui ne esisteva una seconda
 // definizione con lo stesso nome, che ombreggiava quella condivisa e
 // puntava a un indirizzo cablato.
 import '../../../../core/providers/app_providers.dart';
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/savy_palette.dart';
+import '../../../../core/widgets/savy_widgets.dart';
+import '../../../accounts/presentation/providers/accounts_provider.dart';
 
 // Provider for chat messages
 final chatMessagesProvider = StateProvider<List<ChatMessage>>((ref) => []);
@@ -26,6 +33,13 @@ class ChatMessage {
   }) : timestamp = timestamp ?? DateTime.now();
 }
 
+const _gradienteCoach = LinearGradient(
+  begin: Alignment.topLeft,
+  end: Alignment.bottomRight,
+  colors: [AppColors.primaryAccent, AppColors.primary],
+);
+
+/// Chat con il coach finanziario.
 class ChatScreen extends ConsumerStatefulWidget {
   const ChatScreen({super.key});
 
@@ -45,22 +59,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   void _scrollToBottom() {
-    if (_scrollController.hasClients) {
-      Future.delayed(const Duration(milliseconds: 100), () {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
-      });
-    }
+    Future.delayed(const Duration(milliseconds: 100), () {
+      if (!_scrollController.hasClients) return;
+      _scrollController.animateTo(
+        _scrollController.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+      );
+    });
   }
 
-  Future<void> _sendMessage() async {
-    final message = _messageController.text.trim();
-    if (message.isEmpty) return;
+  Future<void> _sendMessage([String? testo]) async {
+    final message = (testo ?? _messageController.text).trim();
+    if (message.isEmpty || ref.read(chatLoadingProvider)) return;
 
-    // Add user message
     ref.read(chatMessagesProvider.notifier).update((state) => [
           ...state,
           ChatMessage(content: message, isUser: true),
@@ -69,14 +81,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _messageController.clear();
     _scrollToBottom();
 
-    // Set loading
     ref.read(chatLoadingProvider.notifier).state = true;
 
     try {
-      final apiClient = ref.read(apiClientProvider);
-      final response = await apiClient.sendChatMessage(message);
+      final response =
+          await ref.read(apiClientProvider).sendChatMessage(message);
 
-      // Add AI response
       ref.read(chatMessagesProvider.notifier).update((state) => [
             ...state,
             ChatMessage(
@@ -85,269 +95,296 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               decision: response['decision'],
             ),
           ]);
-
-      _scrollToBottom();
     } catch (e) {
-      // Add error message
       ref.read(chatMessagesProvider.notifier).update((state) => [
             ...state,
             ChatMessage(
-              content: 'Errore: ${e.toString()}',
+              content: savyErrorMessage(
+                e,
+                'Non riesco a raggiungere il coach in questo momento. Riprova '
+                'tra poco.',
+              ),
               isUser: false,
             ),
           ]);
     } finally {
       ref.read(chatLoadingProvider.notifier).state = false;
+      _scrollToBottom();
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final p = context.savy;
     final messages = ref.watch(chatMessagesProvider);
     final isLoading = ref.watch(chatLoadingProvider);
-    final theme = Theme.of(context);
+    final conti = ref.watch(activeAccountsProvider).length;
+    final top = MediaQuery.paddingOf(context).top;
 
     return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: Text(AppStrings.get('coachTitle')),
-        centerTitle: true,
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        flexibleSpace: Container(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                theme.colorScheme.primary,
-                theme.colorScheme.primary.withValues(alpha: 0.8),
-              ],
+      body: DecoratedBox(
+        decoration: BoxDecoration(
+          color: p.background,
+          gradient: RadialGradient(
+            center: const Alignment(0, -1.1),
+            radius: 1.1,
+            colors: [
+              AppColors.primaryAccent.withValues(alpha: 0.18),
+              p.background,
+            ],
+            stops: const [0, 0.7],
+          ),
+        ),
+        child: Column(
+          children: [
+            SavyGlass(
+              border: Border(bottom: BorderSide(color: p.stroke)),
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(20, top + 14, 20, 14),
+                child: Row(
+                  children: [
+                    const SavyIconTile(
+                      icon: Icons.auto_awesome_rounded,
+                      gradient: _gradienteCoach,
+                      size: 40,
+                      radius: 14,
+                      iconSize: 20,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Coach Savy',
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              color: p.ink,
+                            ),
+                          ),
+                          Text(
+                            isLoading
+                                ? 'sta pensando…'
+                                : conti > 0
+                                    ? 'collegato ai tuoi $conti ${conti == 1 ? 'conto' : 'conti'}'
+                                    : 'il tuo coach finanziario',
+                            style: TextStyle(fontSize: 12, color: p.ink2),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (messages.isNotEmpty)
+                      Material(
+                        color: p.surface,
+                        shape: StadiumBorder(side: BorderSide(color: p.stroke)),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: isLoading
+                              ? null
+                              : () => ref
+                                  .read(chatMessagesProvider.notifier)
+                                  .state = [],
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 7),
+                            child: Text(
+                              'Nuova chat',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: p.ink2,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(
+              child: messages.isEmpty
+                  ? _Benvenuto(onSuggerimento: _sendMessage)
+                  : ListView.builder(
+                      controller: _scrollController,
+                      padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+                      itemCount: messages.length + (isLoading ? 1 : 0),
+                      itemBuilder: (context, index) => index < messages.length
+                          ? _MessageBubble(message: messages[index])
+                          : const _StaPensando(),
+                    ),
+            ),
+            SavyGlass(
+              border: Border(top: BorderSide(color: p.stroke)),
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  10,
+                  16,
+                  12 + MediaQuery.paddingOf(context).bottom,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _messageController,
+                        minLines: 1,
+                        maxLines: 4,
+                        textInputAction: TextInputAction.send,
+                        textCapitalization: TextCapitalization.sentences,
+                        onSubmitted: (_) => _sendMessage(),
+                        style: TextStyle(fontSize: 15, color: p.ink),
+                        decoration: InputDecoration(
+                          hintText: 'Scrivi al coach…',
+                          fillColor: p.surface,
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 13),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(24),
+                            borderSide: BorderSide(color: p.stroke),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(24),
+                            borderSide: BorderSide(color: p.stroke),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(24),
+                            borderSide: const BorderSide(
+                                color: AppColors.primary, width: 1.5),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 9),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        boxShadow: SavyPalette.glow(AppColors.primary,
+                            alpha: 0.34),
+                      ),
+                      child: Material(
+                        color: AppColors.primary,
+                        shape: const CircleBorder(),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: isLoading ? null : _sendMessage,
+                          child: const SizedBox(
+                            width: 44,
+                            height: 44,
+                            child: Icon(
+                              Icons.arrow_upward_rounded,
+                              color: Colors.white,
+                              size: 20,
+                              semanticLabel: 'Invia',
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Benvenuto extends StatelessWidget {
+  final ValueChanged<String> onSuggerimento;
+
+  const _Benvenuto({required this.onSuggerimento});
+
+  static const _stili = [
+    (Icons.restaurant_rounded, Color(0xFFFE77A6)),
+    (Icons.flight_rounded, Color(0xFF08B7C3)),
+    (Icons.priority_high_rounded, Color(0xFFAA5F04)),
+    (Icons.trending_up_rounded, Color(0xFF068559)),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    final suggerimenti = [
+      AppStrings.get('coachSuggest1'),
+      AppStrings.get('coachSuggest2'),
+      AppStrings.get('coachSuggest3'),
+      AppStrings.get('coachSuggest4'),
+    ];
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 32, 20, 20),
+      children: [
+        Center(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(22),
+              boxShadow: SavyPalette.glow(AppColors.primaryAccent, alpha: 0.34),
+            ),
+            child: const SavyIconTile(
+              icon: Icons.auto_awesome_rounded,
+              gradient: _gradienteCoach,
+              size: 64,
+              radius: 22,
+              iconSize: 30,
             ),
           ),
         ),
-      ),
-      body: Column(
-        children: [
-          // Suggestions (if no messages)
-          if (messages.isEmpty) _buildSuggestions(context),
-
-          // Messages list
-          Expanded(
-            child: messages.isEmpty
-                ? _buildEmptyState(context)
-                : ListView.builder(
-                    controller: _scrollController,
-                    padding: const EdgeInsets.all(16),
-                    itemCount: messages.length,
-                    itemBuilder: (context, index) {
-                      return _MessageBubble(message: messages[index]);
-                    },
-                  ),
+        const SizedBox(height: 16),
+        Text(
+          AppStrings.get('coachEmptyTitle'),
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.45,
+            color: p.ink,
           ),
-
-          // Loading indicator
-          if (isLoading)
-            Padding(
-              padding: const EdgeInsets.all(8.0),
-              child: Row(
-                children: [
-                  const SizedBox(width: 16),
-                  CircleAvatar(
-                    backgroundColor:
-                        theme.colorScheme.primary.withValues(alpha: 0.1),
-                    child: Icon(Icons.psychology,
-                        color: theme.colorScheme.primary),
-                  ),
-                  const SizedBox(width: 12),
-                  Text(
-                    AppStrings.get('coachThinking'),
-                    style: TextStyle(
-                      color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
-                      fontStyle: FontStyle.italic,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: theme.colorScheme.primary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-          // Input area
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: theme.cardColor,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 10,
-                  offset: const Offset(0, -2),
-                ),
-              ],
-            ),
-            child: SafeArea(
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _messageController,
-                      style: TextStyle(color: theme.colorScheme.onSurface),
-                      decoration: InputDecoration(
-                        hintText: AppStrings.get('coachInputHint'),
-                        hintStyle: TextStyle(
-                            color: theme.colorScheme.onSurface
-                                .withValues(alpha: 0.6)),
-                        filled: true,
-                        fillColor: theme.scaffoldBackgroundColor,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(24),
-                          borderSide: BorderSide.none,
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 12,
-                        ),
-                      ),
-                      maxLines: null,
-                      textCapitalization: TextCapitalization.sentences,
-                      onSubmitted: (_) => _sendMessage(),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          theme.colorScheme.primary,
-                          theme.colorScheme.primary.withValues(alpha: 0.8)
-                        ],
-                      ),
-                      shape: BoxShape.circle,
-                    ),
-                    child: IconButton(
-                      icon: const Icon(Icons.send_rounded, color: Colors.white),
-                      onPressed: _sendMessage,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildEmptyState(BuildContext context) {
-    final theme = Theme.of(context);
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.primary.withValues(alpha: 0.1),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              Icons.psychology_rounded,
-              size: 64,
-              color: theme.colorScheme.primary,
-            ),
-          ),
-          const SizedBox(height: 24),
-          Text(
-            AppStrings.get('coachEmptyTitle'),
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-              color: theme.colorScheme.onSurface,
-            ),
-          ),
-          const SizedBox(height: 12),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          AppStrings.get('coachEmptySubtitle'),
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 14, height: 1.5, color: p.ink2),
+        ),
+        const SizedBox(height: 22),
+        for (var i = 0; i < suggerimenti.length; i++)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 48),
-            child: Text(
-              AppStrings.get('coachEmptySubtitle'),
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 14,
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+            padding: const EdgeInsets.only(bottom: 10),
+            child: SavyCard(
+              radius: 18,
+              padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 14),
+              onTap: () => onSuggerimento(suggerimenti[i]),
+              child: Row(
+                children: [
+                  SavyIconTile(
+                    icon: _stili[i % _stili.length].$1,
+                    color: _stili[i % _stili.length].$2,
+                    size: 30,
+                    radius: 10,
+                    iconSize: 16,
+                  ),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Text(
+                      suggerimenti[i],
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        height: 1.3,
+                        color: p.ink,
+                      ),
+                    ),
+                  ),
+                  Icon(Icons.chevron_right_rounded, size: 20, color: p.ink3),
+                ],
               ),
             ),
           ),
-        ],
-      ),
-    );
-  }
-
-  // NOTE: Suggestions are not localized in key names for simplicity in this example,
-  // but they are fetched via AppStrings
-  Widget _buildSuggestions(BuildContext context) {
-    final theme = Theme.of(context);
-    final suggestions = {
-      'coachSuggest1': AppStrings.get('coachSuggest1'),
-      'coachSuggest2': AppStrings.get('coachSuggest2'),
-      'coachSuggest3': AppStrings.get('coachSuggest3'),
-      'coachSuggest4': AppStrings.get('coachSuggest4'),
-    };
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Prova a chiedere:',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: suggestions.values.map((suggestion) {
-              return GestureDetector(
-                onTap: () {
-                  // Only put the text content in the box, removing emoji if needed or keeping it
-                  // Here we just use exact text from localization
-                  _messageController.text = suggestion;
-                },
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: theme.cardColor,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: theme.colorScheme.primary.withValues(alpha: 0.2),
-                    ),
-                  ),
-                  child: Text(
-                    suggestion,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: theme.colorScheme.onSurface,
-                    ),
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
-        ],
-      ),
+      ],
     );
   }
 }
@@ -359,95 +396,137 @@ class _MessageBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final p = context.savy;
+    final utente = message.isUser;
+    const r = Radius.circular(20);
+    const piccolo = Radius.circular(6);
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        mainAxisAlignment:
-            message.isUser ? MainAxisAlignment.end : MainAxisAlignment.start,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (!message.isUser) ...[
-            CircleAvatar(
-              backgroundColor: theme.colorScheme.primary.withValues(alpha: 0.1),
-              child: Icon(Icons.psychology,
-                  color: theme.colorScheme.primary, size: 20),
+      child: Align(
+        alignment: utente ? Alignment.centerRight : Alignment.centerLeft,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: MediaQuery.sizeOf(context).width * 0.82,
+          ),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
+            decoration: BoxDecoration(
+              color: utente ? AppColors.primary : p.surface,
+              borderRadius: BorderRadius.only(
+                topLeft: r,
+                topRight: r,
+                bottomLeft: utente ? r : piccolo,
+                bottomRight: utente ? piccolo : r,
+              ),
+              border: utente ? null : Border.all(color: p.stroke),
+              boxShadow: utente
+                  ? SavyPalette.glow(AppColors.primary, alpha: 0.28)
+                  : p.cardShadow,
             ),
-            const SizedBox(width: 12),
-          ],
-          Flexible(
             child: Column(
-              crossAxisAlignment: message.isUser
-                  ? CrossAxisAlignment.end
-                  : CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: message.isUser
-                        ? theme.colorScheme.primary
-                        : theme.cardColor,
-                    borderRadius: BorderRadius.circular(16).copyWith(
-                      topLeft: message.isUser ? null : const Radius.circular(4),
-                      topRight:
-                          message.isUser ? const Radius.circular(4) : null,
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (message.decision != null) ...[
-                        _DecisionBadge(decision: message.decision!),
-                        const SizedBox(height: 8),
-                      ],
-                      Text(
-                        message.content,
-                        style: TextStyle(
-                          color: message.isUser
-                              ? theme.colorScheme.onPrimary
-                              : theme.colorScheme.onSurface,
-                          fontSize: 15,
-                          height: 1.4,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _formatTime(message.timestamp),
+                if (message.decision != null) ...[
+                  _DecisionBadge(decision: message.decision!),
+                  const SizedBox(height: 8),
+                ],
+                SelectableText(
+                  message.content,
                   style: TextStyle(
-                    fontSize: 11,
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                    color: utente ? Colors.white : p.ink,
+                    fontSize: 14.5,
+                    height: 1.48,
                   ),
                 ),
               ],
             ),
           ),
-          if (message.isUser) ...[
-            const SizedBox(width: 12),
-            CircleAvatar(
-              backgroundColor:
-                  theme.colorScheme.secondary.withValues(alpha: 0.2),
-              child: Icon(Icons.person,
-                  color: theme.colorScheme.secondary, size: 20),
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }
+}
 
-  String _formatTime(DateTime time) {
-    final now = DateTime.now();
-    final diff = now.difference(time);
+/// Tre puntini che pulsano mentre il coach prepara la risposta.
+class _StaPensando extends StatefulWidget {
+  const _StaPensando();
 
-    if (diff.inMinutes < 1) return AppStrings.get('timeNow');
-    if (diff.inHours < 1) {
-      return '${diff.inMinutes}m fa'; // Could be localized better but ok for now
-    }
-    if (diff.inDays < 1) return '${diff.inHours}h fa';
-    return '${time.day}/${time.month} ${time.hour}:${time.minute.toString().padLeft(2, '0')}';
+  @override
+  State<_StaPensando> createState() => _StaPensandoState();
+}
+
+class _StaPensandoState extends State<_StaPensando>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          color: p.surface,
+          borderRadius: const BorderRadius.only(
+            topLeft: Radius.circular(20),
+            topRight: Radius.circular(20),
+            bottomRight: Radius.circular(20),
+            bottomLeft: Radius.circular(6),
+          ),
+          border: Border.all(color: p.stroke),
+          boxShadow: p.cardShadow,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AnimatedBuilder(
+              animation: _controller,
+              builder: (context, _) => Row(
+                children: [
+                  for (var i = 0; i < 3; i++)
+                    Container(
+                      width: 7,
+                      height: 7,
+                      margin: const EdgeInsets.only(right: 5),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: p.ink3.withValues(
+                          alpha: 0.35 +
+                              0.65 *
+                                  (0.5 +
+                                      0.5 *
+                                          math.sin(2 *
+                                              math.pi *
+                                              (_controller.value - i * 0.16))),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                AppStrings.get('coachThinking'),
+                style: TextStyle(fontSize: 12.5, color: p.ink3),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -458,54 +537,13 @@ class _DecisionBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Color color;
-    IconData icon;
-    String labelKey;
-
-    switch (decision.toLowerCase()) {
-      case 'affordable':
-        color = Colors
-            .green; // Semantic colors usually hardcoded or from theme extension
-        icon = Icons.check_circle;
-        labelKey = 'decisionAffordable';
-        break;
-      case 'caution':
-        color = Colors.orange;
-        icon = Icons.warning_amber_rounded;
-        labelKey = 'decisionCaution';
-        break;
-      case 'not_affordable':
-        color = Colors.red;
-        icon = Icons.cancel;
-        labelKey = 'decisionNotAffordable';
-        break;
-      default:
-        color = Colors.grey;
-        icon = Icons.help_outline;
-        labelKey = 'decisionAnalysis';
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 16, color: color),
-          const SizedBox(width: 6),
-          Text(
-            AppStrings.get(labelKey),
-            style: TextStyle(
-              color: color,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
-    );
+    final p = context.savy;
+    final (colore, chiave) = switch (decision.toLowerCase()) {
+      'affordable' => (p.positive, 'decisionAffordable'),
+      'caution' => (p.warn, 'decisionCaution'),
+      'not_affordable' => (p.negative, 'decisionNotAffordable'),
+      _ => (p.ink3, 'decisionAnalysis'),
+    };
+    return SavyBadge(text: AppStrings.get(chiave), color: colore);
   }
 }

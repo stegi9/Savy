@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../../../core/theme/app_colors.dart';
-import '../../../../core/providers/auth_provider.dart';
-import '../../../../core/providers/app_providers.dart';
 
+import '../../../../core/providers/app_providers.dart';
+import '../../../../core/providers/auth_provider.dart';
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/savy_palette.dart';
+import '../../../../core/widgets/savy_widgets.dart';
+
+/// Accesso e registrazione nella stessa pagina.
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
@@ -12,78 +16,52 @@ class LoginScreen extends ConsumerStatefulWidget {
   ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends ConsumerState<LoginScreen>
-    with SingleTickerProviderStateMixin {
+class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _confermaController = TextEditingController();
+  final _nameController = TextEditingController();
   bool _isLoading = false;
   bool _isRegisterMode = false;
-  final _nameController = TextEditingController();
-  late AnimationController _animController;
-  late Animation<double> _fadeAnimation;
-  late Animation<Offset> _slideAnimation;
-
-  @override
-  void initState() {
-    super.initState();
-    _animController = AnimationController(
-      duration: const Duration(milliseconds: 800),
-      vsync: this,
-    );
-    _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _animController, curve: Curves.easeInOut),
-    );
-    _slideAnimation = Tween<Offset>(
-      begin: const Offset(0, 0.3),
-      end: Offset.zero,
-    ).animate(
-        CurvedAnimation(parent: _animController, curve: Curves.easeOutCubic));
-    _animController.forward();
-  }
+  bool _passwordVisibile = false;
 
   @override
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
+    _confermaController.dispose();
     _nameController.dispose();
-    _animController.dispose();
     super.dispose();
   }
 
   Future<void> _login() async {
     if (_emailController.text.isEmpty || _passwordController.text.isEmpty) {
-      _showSnackBar('Compila tutti i campi', isError: true);
+      savySnack(context, 'Compila tutti i campi', error: true);
       return;
     }
 
     setState(() => _isLoading = true);
 
     try {
-      final apiClient = ref.read(apiClientProvider);
-      final response = await apiClient.login(
-        _emailController.text,
-        _passwordController.text,
-      );
+      final response = await ref.read(apiClientProvider).login(
+            _emailController.text.trim(),
+            _passwordController.text,
+          );
 
       final token = response['access_token'] as String;
       final userId = response['user_id'] as String? ?? '';
       final refreshToken = response['refresh_token'] as String?;
 
-      // Update auth state (this also saves to secure storage)
+      // Aggiorna lo stato di autenticazione, che salva anche i token.
       await ref
           .read(authStateProvider.notifier)
           .login(token, userId, refreshToken: refreshToken);
 
-      // Invalidate providers to force refresh with new token
       ref.invalidate(dashboardDataProvider);
 
-      if (mounted) {
-        context.go('/dashboard');
-      }
+      if (mounted) context.go('/dashboard');
     } catch (e) {
-      if (mounted) {
-        _showSnackBar('Email o password errati', isError: true);
-      }
+      if (mounted) savySnack(context, 'Email o password errati', error: true);
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -93,37 +71,37 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     if (_emailController.text.isEmpty ||
         _passwordController.text.isEmpty ||
         _nameController.text.isEmpty) {
-      _showSnackBar('Compila tutti i campi', isError: true);
+      savySnack(context, 'Compila tutti i campi', error: true);
       return;
     }
-
     if (_passwordController.text.length < 6) {
-      _showSnackBar('Password troppo corta (min 6 caratteri)', isError: true);
+      savySnack(context, 'Password troppo corta (min 6 caratteri)',
+          error: true);
+      return;
+    }
+    if (_passwordController.text != _confermaController.text) {
+      savySnack(context, 'Le due password non coincidono', error: true);
       return;
     }
 
     setState(() => _isLoading = true);
 
     try {
-      final apiClient = ref.read(apiClientProvider);
-      final response = await apiClient.register(
-        _emailController.text,
-        _passwordController.text,
-        _nameController.text,
-      );
+      final response = await ref.read(apiClientProvider).register(
+            _emailController.text.trim(),
+            _passwordController.text,
+            _nameController.text.trim(),
+          );
 
       final token = response['access_token'] as String;
       final userId = response['user_id'] as String? ?? '';
       final refreshToken = response['refresh_token'] as String?;
 
-      // Update auth state (this also saves to secure storage)
       await ref
           .read(authStateProvider.notifier)
           .login(token, userId, refreshToken: refreshToken);
 
-      if (mounted) {
-        _showSnackBar('Account creato con successo!', isError: false);
-      }
+      if (mounted) savySnack(context, 'Account creato con successo!');
       // Lascia il tempo di leggere il messaggio prima di cambiare schermata.
       await Future.delayed(const Duration(milliseconds: 500));
       if (mounted) {
@@ -132,134 +110,242 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       }
     } catch (e) {
       if (mounted) {
-        _showSnackBar('Errore: ${e.toString()}', isError: true);
+        savySnack(
+          context,
+          savyErrorMessage(e, 'Registrazione non riuscita. Riprova.'),
+          error: true,
+        );
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
   }
 
-  void _showSnackBar(String message, {required bool isError}) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? AppColors.error : AppColors.success,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        margin: const EdgeInsets.all(16),
-      ),
-    );
+  void _cambiaModo(bool registrazione) {
+    if (_isRegisterMode == registrazione) return;
+    setState(() => _isRegisterMode = registrazione);
   }
 
   @override
   Widget build(BuildContext context) {
+    final p = context.savy;
+    final invio = _isRegisterMode ? _register : _login;
+
     return Scaffold(
-      body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              AppColors.primary,
-              AppColors.primary.withValues(alpha: 0.7),
-              AppColors.primaryDark,
-            ],
-          ),
-        ),
+      body: SavyBackground(
         child: SafeArea(
           child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: FadeTransition(
-                opacity: _fadeAnimation,
-                child: SlideTransition(
-                  position: _slideAnimation,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      // Logo & Title
-                      Container(
-                        padding: const EdgeInsets.all(20),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.2),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.account_balance_wallet_rounded,
-                          size: 64,
-                          color: Colors.white,
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      const Text(
-                        'SAVY',
-                        style: TextStyle(
-                          fontSize: 48,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                          letterSpacing: 2,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        _isRegisterMode
-                            ? 'Crea il tuo account'
-                            : 'Il tuo coach finanziario personale',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          color: Colors.white70,
-                        ),
-                      ),
-                      const SizedBox(height: 48),
-
-                      // Form Card
-                      Container(
-                        padding: const EdgeInsets.all(24),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(24),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.1),
-                              blurRadius: 20,
-                              offset: const Offset(0, 10),
-                            ),
-                          ],
-                        ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 430),
+              child: LayoutBuilder(
+                builder: (context, vincoli) => SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: vincoli.maxHeight),
+                    child: IntrinsicHeight(
+                      child: AutofillGroup(
                         child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            if (_isRegisterMode) ...[
-                              _buildTextField(
-                                controller: _nameController,
-                                label: 'Nome completo',
-                                icon: Icons.person_outline,
+                            const SizedBox(height: 40),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(20),
+                                  boxShadow: SavyPalette.glow(
+                                      AppColors.primaryDark,
+                                      alpha: 0.35),
+                                ),
+                                child: const SavyIconTile(
+                                  text: 'S',
+                                  size: 58,
+                                  radius: 20,
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [
+                                      AppColors.primary,
+                                      AppColors.primaryDark,
+                                    ],
+                                  ),
+                                ),
                               ),
-                              const SizedBox(height: 16),
-                            ],
-                            _buildTextField(
-                              controller: _emailController,
-                              label: 'Email',
-                              icon: Icons.email_outlined,
-                              keyboardType: TextInputType.emailAddress,
                             ),
-                            const SizedBox(height: 16),
-                            _buildTextField(
-                              controller: _passwordController,
-                              label: 'Password',
-                              icon: Icons.lock_outline,
-                              isPassword: true,
+                            const SizedBox(height: 22),
+                            Text(
+                              _isRegisterMode
+                                  ? 'Crea il tuo account Savy'
+                                  : 'Ciao di nuovo',
+                              style: TextStyle(
+                                fontSize: 30,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -1.05,
+                                height: 1.1,
+                                color: p.ink,
+                              ),
                             ),
-                            const SizedBox(height: 24),
-                            _buildActionButton(),
+                            const SizedBox(height: 6),
+                            Text(
+                              _isRegisterMode
+                                  ? 'Bastano trenta secondi: i conti li '
+                                      'aggiungi dopo, con calma.'
+                                  : 'Accedi per ritrovare i tuoi conti, i '
+                                      'budget e il coach.',
+                              style: TextStyle(
+                                fontSize: 15,
+                                height: 1.5,
+                                color: p.ink2,
+                              ),
+                            ),
+                            const SizedBox(height: 26),
+                            SavySegmented<bool>(
+                              value: _isRegisterMode,
+                              verticalPadding: 12,
+                              segments: const [
+                                SavySegment(false, 'Accedi'),
+                                SavySegment(true, 'Registrati'),
+                              ],
+                              onChanged: _cambiaModo,
+                            ),
+                            const SizedBox(height: 20),
+                            SavyCard(
+                              glass: true,
+                              radius: 24,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 16, vertical: 4),
+                              child: Column(
+                                children: [
+                                  if (_isRegisterMode) ...[
+                                    _campo(
+                                      etichetta: 'Nome',
+                                      controller: _nameController,
+                                      hint: 'Nome e cognome',
+                                      autofill: const [AutofillHints.name],
+                                      maiuscole: true,
+                                    ),
+                                    Divider(height: 1, color: p.stroke),
+                                  ],
+                                  _campo(
+                                    etichetta: 'Email',
+                                    controller: _emailController,
+                                    hint: 'nome@esempio.it',
+                                    tastiera: TextInputType.emailAddress,
+                                    autofill: const [AutofillHints.email],
+                                  ),
+                                  Divider(height: 1, color: p.stroke),
+                                  _campo(
+                                    etichetta: 'Password',
+                                    controller: _passwordController,
+                                    hint: '••••••••',
+                                    password: true,
+                                    autofill: [
+                                      _isRegisterMode
+                                          ? AutofillHints.newPassword
+                                          : AutofillHints.password,
+                                    ],
+                                    azione: _isRegisterMode
+                                        ? TextInputAction.next
+                                        : TextInputAction.done,
+                                    onInvio: _isRegisterMode ? null : invio,
+                                    coda: IconButton(
+                                      visualDensity: VisualDensity.compact,
+                                      tooltip: _passwordVisibile
+                                          ? 'Nascondi password'
+                                          : 'Mostra password',
+                                      onPressed: () => setState(() =>
+                                          _passwordVisibile =
+                                              !_passwordVisibile),
+                                      icon: Icon(
+                                        _passwordVisibile
+                                            ? Icons.visibility_off_outlined
+                                            : Icons.visibility_outlined,
+                                        size: 19,
+                                        color: p.ink3,
+                                      ),
+                                    ),
+                                  ),
+                                  if (_isRegisterMode) ...[
+                                    Divider(height: 1, color: p.stroke),
+                                    _campo(
+                                      etichetta: 'Conferma',
+                                      controller: _confermaController,
+                                      hint: '••••••••',
+                                      password: true,
+                                      autofill: const [
+                                        AutofillHints.newPassword
+                                      ],
+                                      azione: TextInputAction.done,
+                                      onInvio: invio,
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
                             // Solo in accesso: chi si sta registrando non ha
                             // ancora una password da recuperare.
-                            if (!_isRegisterMode) _buildForgotPasswordButton(),
-                            const SizedBox(height: 16),
-                            _buildSwitchModeButton(),
+                            if (!_isRegisterMode)
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: SavyLink(
+                                    label: 'Password dimenticata?',
+                                    onTap: _isLoading
+                                        ? null
+                                        : () => context.push('/reset-password'),
+                                  ),
+                                ),
+                              )
+                            else
+                              Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(2, 14, 2, 0),
+                                child: Text(
+                                  'Creando l\'account accetti i Termini di '
+                                  'servizio e l\'Informativa privacy.',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    height: 1.5,
+                                    color: p.ink3,
+                                  ),
+                                ),
+                              ),
+                            const SizedBox(height: 20),
+                            SavyPrimaryButton(
+                              label:
+                                  _isRegisterMode ? 'Crea account' : 'Accedi',
+                              loading: _isLoading,
+                              onPressed: invio,
+                            ),
+                            const Spacer(),
+                            Padding(
+                              padding:
+                                  const EdgeInsets.only(top: 32, bottom: 24),
+                              child: Wrap(
+                                alignment: WrapAlignment.center,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    _isRegisterMode
+                                        ? 'Hai già un account?'
+                                        : 'Non hai ancora un account?',
+                                    style: TextStyle(
+                                        fontSize: 13.5, color: p.ink2),
+                                  ),
+                                  SavyLink(
+                                    label: _isRegisterMode
+                                        ? 'Accedi'
+                                        : 'Registrati',
+                                    onTap: () => _cambiaModo(!_isRegisterMode),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ],
                         ),
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -270,117 +356,50 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     );
   }
 
-  Widget _buildTextField({
+  Widget _campo({
+    required String etichetta,
     required TextEditingController controller,
-    required String label,
-    required IconData icon,
-    bool isPassword = false,
-    TextInputType? keyboardType,
+    String? hint,
+    bool password = false,
+    bool maiuscole = false,
+    TextInputType? tastiera,
+    Iterable<String>? autofill,
+    TextInputAction azione = TextInputAction.next,
+    VoidCallback? onInvio,
+    Widget? coda,
   }) {
-    return TextField(
-      controller: controller,
-      decoration: InputDecoration(
-        labelText: label,
-        prefixIcon: Icon(icon, color: AppColors.primary),
-        filled: true,
-        fillColor: AppColors.surfaceVariant,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.primary, width: 2),
-        ),
-      ),
-      obscureText: isPassword,
-      keyboardType: keyboardType,
-      style: const TextStyle(
-          color: Colors.black87), // Force black text on white card
-    );
-  }
-
-  Widget _buildActionButton() {
-    return SizedBox(
-      width: double.infinity,
-      height: 56,
-      child: ElevatedButton(
-        onPressed: _isLoading ? null : (_isRegisterMode ? _register : _login),
-        style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.primary,
-          foregroundColor: Colors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          elevation: 0,
-        ),
-        child: _isLoading
-            ? const SizedBox(
-                height: 24,
-                width: 24,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: Colors.white,
-                ),
-              )
-            : Text(
-                _isRegisterMode ? 'Registrati' : 'Accedi',
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-      ),
-    );
-  }
-
-  /// Collegamento al recupero della password.
-  ///
-  /// Porta alla schermata di richiesta, che esisteva già ma non era
-  /// raggiungibile da nessuna parte dell'app.
-  Widget _buildForgotPasswordButton() {
-    return Align(
-      alignment: Alignment.centerRight,
-      child: TextButton(
-        onPressed: _isLoading ? null : () => context.push('/reset-password'),
-        child: const Text(
-          'Password dimenticata?',
-          style: TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSwitchModeButton() {
-    return TextButton(
-      onPressed: () {
-        setState(() {
-          _isRegisterMode = !_isRegisterMode;
-          _animController.reset();
-          _animController.forward();
-        });
-      },
-      child: RichText(
-        text: TextSpan(
-          style: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
-          children: [
-            TextSpan(
-              text: _isRegisterMode
-                  ? 'Hai già un account? '
-                  : 'Non hai un account? ',
+    final p = context.savy;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 52),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 78,
+            child: Text(
+              etichetta,
+              style: TextStyle(fontSize: 13.5, color: p.ink3),
             ),
-            TextSpan(
-              text: _isRegisterMode ? 'Accedi' : 'Registrati',
-              style: const TextStyle(
-                color: AppColors.primary,
-                fontWeight: FontWeight.bold,
-              ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: TextField(
+              controller: controller,
+              obscureText: password && !_passwordVisibile,
+              keyboardType: tastiera,
+              autofillHints: autofill,
+              textInputAction: azione,
+              textCapitalization: maiuscole
+                  ? TextCapitalization.words
+                  : TextCapitalization.none,
+              autocorrect: !password && tastiera != TextInputType.emailAddress,
+              enableSuggestions: !password,
+              onSubmitted: onInvio == null ? null : (_) => onInvio(),
+              style: TextStyle(fontSize: 15.5, color: p.ink),
+              decoration: savyBareInput(context, hint: hint),
             ),
-          ],
-        ),
+          ),
+          if (coda != null) coda,
+        ],
       ),
     );
   }
