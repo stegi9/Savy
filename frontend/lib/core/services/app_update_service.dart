@@ -17,7 +17,7 @@ class AppUpdateService {
   /// Origine da cui leggere `app/latest.json`. È la stessa della PWA.
   static const String baseUrl = String.fromEnvironment(
     'APP_UPDATE_URL',
-    defaultValue: 'https://savy.pages.dev',
+    defaultValue: 'https://savy.stefano-1806.workers.dev',
   );
 
   final Dio _dio;

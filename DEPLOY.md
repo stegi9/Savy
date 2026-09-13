@@ -82,7 +82,7 @@ Da fare una volta sola. Conta circa quaranta minuti, quasi tutti di attesa.
    Conta 4-6 minuti a build, perché l'SDK viene riscaricato ogni volta. Il
    limite del piano gratuito è 20 minuti, quindi c'è margine.
 
-4. Annota l'indirizzo, tipo `https://savy.pages.dev`.
+4. Annota l'indirizzo, tipo `https://savy.stefano-1806.workers.dev`.
 
 ### Le rotte interne dell'app
 
@@ -123,8 +123,8 @@ Torna su Render, **Environment**, e imposta:
 
 | Variabile | Valore |
 |---|---|
-| `CORS_ORIGINS` | `https://savy.pages.dev` |
-| `FRONTEND_URL` | `https://savy.pages.dev` |
+| `CORS_ORIGINS` | `https://savy.stefano-1806.workers.dev` |
+| `FRONTEND_URL` | `https://savy.stefano-1806.workers.dev` |
 
 Senza questo passaggio il browser blocca ogni chiamata dell'app al backend,
 e l'app sembra rotta senza dire perché. Render riavvia da solo.
@@ -165,7 +165,7 @@ cartella cancellandolo.
 
 Il primo APK va installato a mano: scaricalo dagli artefatti del workflow
 (**Actions → l'ultima esecuzione → apk**) oppure da
-`https://savy.pages.dev/app/savy.apk`. Da lì in poi si aggiorna da solo.
+`https://savy.stefano-1806.workers.dev/app/savy.apk`. Da lì in poi si aggiorna da solo.
 
 Per compilare in locale, con la stessa chiave:
 
