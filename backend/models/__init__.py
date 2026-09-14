@@ -8,6 +8,7 @@ from .transaction import Transaction
 from .recurring_bill import RecurringBill
 from .optimization_lead import OptimizationLead
 from .refresh_token import RefreshToken
+from .bank import BankAccountLink, BankAuthRequest, BankConnection
 
 __all__ = [
     "User",
@@ -17,4 +18,7 @@ __all__ = [
     "RecurringBill",
     "OptimizationLead",
     "RefreshToken",
+    "BankAuthRequest",
+    "BankConnection",
+    "BankAccountLink",
 ]

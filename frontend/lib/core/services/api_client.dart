@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:logger/logger.dart';
 
 import 'package:savy_frontend/core/services/ai_settings_service.dart';
+import 'package:savy_frontend/core/services/bank_settings_service.dart';
 import 'package:savy_frontend/features/accounts/data/models/account_model.dart';
 import 'package:savy_frontend/core/services/storage_helper.dart';
 
@@ -19,11 +20,15 @@ class ApiClient {
     // L'analisi dell'estratto conto usa il modello dell'utente per
     // riconoscere le colonne, leggere i PDF e proporre le categorie.
     '/transactions/import/analyze',
+    // I movimenti scaricati dalla banca si categorizzano come quelli di un
+    // estratto conto.
+    '/bank/sync',
   };
 
   final Dio _dio;
   final FlutterSecureStorage _storage;
   final AiSettingsService _aiSettings;
+  final BankSettingsService _bankSettings;
 
   /// Invocata quando la sessione non è più recuperabile.
   ///
@@ -46,9 +51,11 @@ class ApiClient {
     required String baseUrl,
     FlutterSecureStorage? storage,
     AiSettingsService? aiSettings,
+    BankSettingsService? bankSettings,
     this.onSessionExpired,
   })  : _storage = storage ?? StorageHelper.instance,
         _aiSettings = aiSettings ?? AiSettingsService(),
+        _bankSettings = bankSettings ?? BankSettingsService(),
         _dio = Dio(BaseOptions(
           baseUrl: baseUrl,
           // Il servizio gratuito di Render si ferma dopo un quarto d'ora di
@@ -95,6 +102,14 @@ class ApiClient {
         if (_aiPaths.contains(options.path)) {
           final settings = await _aiSettings.load();
           options.headers.addAll(AiSettingsService.headers(settings));
+        }
+
+        // ID e chiave della banca solo verso gli endpoint della banca, e
+        // senza sostituire quelli che la verifica manda prima di salvarli.
+        if (options.path.startsWith('/bank/') &&
+            !options.headers.containsKey(BankSettingsService.headerAppId)) {
+          final banca = await _bankSettings.load();
+          options.headers.addAll(BankSettingsService.headersFor(banca));
         }
 
         // Si registra il percorso, mai le intestazioni: conterrebbero sia il
@@ -647,6 +662,89 @@ class ApiClient {
     });
     return (response.data['data'] as Map).cast<String, dynamic>();
   }
+
+  // ============================================================================
+  // COLLEGAMENTO BANCA
+  // ============================================================================
+
+  Future<String> getBankRedirectUrl() async {
+    final response = await _dio.get('/bank/redirect-url');
+    return response.data['redirect_url'] as String;
+  }
+
+  /// Controlla un'applicazione Enable Banking prima di salvarla: risponde
+  /// con `ok` e, se qualcosa non va, i problemi da sistemare.
+  Future<Map<String, dynamic>> verifyBankApp({
+    required String appId,
+    required String privateKey,
+  }) async {
+    final response = await _dio.post(
+      '/bank/verify',
+      options: Options(headers: BankSettingsService.headers(appId, privateKey)),
+    );
+    return (response.data as Map).cast<String, dynamic>();
+  }
+
+  Future<List<Map<String, dynamic>>> getBankAspsps(
+      {String country = 'IT'}) async {
+    final response =
+        await _dio.get('/bank/aspsps', queryParameters: {'country': country});
+    return _mappe(response.data['aspsps']);
+  }
+
+  /// Apre l'autorizzazione: restituisce la pagina della banca e lo stato
+  /// con cui seguirne l'esito.
+  Future<Map<String, dynamic>> startBankAuth({
+    required String aspspName,
+    String country = 'IT',
+  }) async {
+    final response = await _dio.post('/bank/auth', data: {
+      'aspsp_name': aspspName,
+      'country': country,
+    });
+    return (response.data as Map).cast<String, dynamic>();
+  }
+
+  Future<Map<String, dynamic>> getBankAuthStatus(String state) async {
+    final response = await _dio.get('/bank/auth/$state');
+    return (response.data as Map).cast<String, dynamic>();
+  }
+
+  Future<Map<String, dynamic>> completeBankConnection(String state) async {
+    final response =
+        await _dio.post('/bank/connections', data: {'state': state});
+    return (response.data as Map).cast<String, dynamic>();
+  }
+
+  Future<List<Map<String, dynamic>>> getBankConnections() async {
+    final response = await _dio.get('/bank/connections');
+    return _mappe(response.data['connections']);
+  }
+
+  Future<void> updateBankLink(String linkId, String? accountId) async {
+    await _dio.put('/bank/links/$linkId', data: {'account_id': accountId});
+  }
+
+  /// Scarica i movimenti nuovi. `manual` dice alla banca che l'utente è
+  /// davanti all'app, e in quel caso il limite di letture non si applica.
+  Future<Map<String, dynamic>> syncBank({bool manual = false}) async {
+    final response = await _dio.post(
+      '/bank/sync',
+      queryParameters: {'manual': manual},
+      options: Options(receiveTimeout: const Duration(minutes: 4)),
+    );
+    return (response.data as Map).cast<String, dynamic>();
+  }
+
+  Future<void> deleteBankConnection(String connectionId) async {
+    await _dio.delete('/bank/connections/$connectionId');
+  }
+
+  static List<Map<String, dynamic>> _mappe(Object? elenco) =>
+      ((elenco as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => e.cast<String, dynamic>())
+          .toList();
 
   // ============================================================================
   // REGOLE DI CATEGORIZZAZIONE

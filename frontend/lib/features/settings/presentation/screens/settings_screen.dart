@@ -6,6 +6,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import '../../../../core/l10n/app_strings.dart';
 import '../../../../core/providers/ai_provider.dart';
 import '../../../../core/providers/app_providers.dart';
+import '../../../../core/providers/bank_provider.dart';
 import '../../../../core/providers/auth_provider.dart';
 import '../../../../core/providers/preferences_provider.dart';
 import '../../../../core/theme/savy_palette.dart';
@@ -151,6 +152,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ? 'Chiave configurata · coach attivo'
                   : 'Aggiungi la tua chiave per il coach',
               onTap: () => context.push('/settings/ai'),
+            ),
+            _Sezione(
+              icona: Icons.account_balance_rounded,
+              colore: const Color(0xFF0B3D91),
+              titolo: 'Collegamento banca',
+              dettaglio: ref.watch(bankConfiguredProvider)
+                  ? 'Movimenti scaricati dalla banca'
+                  : 'I movimenti arrivano da soli, senza file',
+              onTap: () => context.push('/settings/bank'),
             ),
             _Sezione(
               icona: Icons.trending_up_rounded,

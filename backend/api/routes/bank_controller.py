@@ -1,0 +1,675 @@
+"""
+Collegamento diretto alla banca tramite Enable Banking.
+
+Il percorso dell'utente:
+1. verifica: l'app manda ID e chiave; si controlla che l'applicazione sia
+   in Production, attiva, e che conosca il nostro indirizzo di ritorno;
+2. autorizzazione: scelta la banca, Enable Banking restituisce la pagina
+   da cui entrare nella banca; alla fine la banca rimanda a /bank/callback;
+3. collegamento: l'app, tornata in primo piano, scambia il codice con una
+   sessione e l'elenco dei conti, e ognuno si abbina a un conto di Savy;
+4. sincronizzazione: i movimenti contabilizzati passano dall'import, che
+   applica le regole e salta quelli già presenti.
+
+L'indirizzo di ritorno punta al backend e non all'app perché è l'unico
+raggiungibile allo stesso modo da APK, PWA e browser: su iPhone una PWA
+installata non riceve i link, che si aprono in Safari.
+
+Gli errori di Enable Banking non diventano mai un 401: l'app lo
+interpreterebbe come sessione di Savy scaduta e farebbe uscire l'utente.
+"""
+import secrets
+from datetime import date, datetime, timedelta, timezone
+from html import escape
+from typing import Optional
+
+import structlog
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from api.dependencies.auth import get_current_user
+from db.database import get_db
+from models.bank import BankAccountLink, BankAuthRequest, BankConnection
+from models.user import User
+from repositories.category_repository import CategoryRepository
+from repositories.merchant_rule_repository import MerchantRuleRepository
+from services.account_service import AccountService
+from services.ai.credentials import AiCredentials, ai_credentials
+from services.enable_banking import (
+    BankCredentials,
+    EnableBankingClient,
+    EnableBankingError,
+    bank_credentials,
+    optional_bank_credentials,
+    riga_da_transazione,
+)
+from services.import_service import ImportService
+from services.statement_ai import categorize_rows
+
+logger = structlog.get_logger()
+
+router = APIRouter(prefix="/bank", tags=["bank"])
+
+# La maggior parte delle banche concede 180 giorni; alcune meno, e in quel
+# caso vale il loro limite.
+CONSENSO_MAX_GIORNI = 180
+# Senza PSD2 "forte" le banche danno di solito gli ultimi 90 giorni.
+PRIMA_SYNC_GIORNI = 90
+# Un movimento può essere contabilizzato qualche giorno dopo la data che
+# riporta: si rilegge un tratto già letto, e l'import salta i doppioni.
+SOVRAPPOSIZIONE_GIORNI = 7
+ATTESA_MAX = timedelta(hours=1)
+
+
+def _errore(e: EnableBankingError) -> HTTPException:
+    if e.status_code == 429:
+        codice = 429
+    elif e.status_code >= 500:
+        codice = 502
+    else:
+        codice = 400
+    return HTTPException(status_code=codice, detail=e.message)
+
+
+def _indirizzo_ritorno(request: Request) -> str:
+    return str(request.url_for("bank_callback"))
+
+
+def _giorni(secondi) -> Optional[int]:
+    try:
+        return int(secondi) // 86400 or None
+    except (TypeError, ValueError):
+        return None
+
+
+def _utc_ingenua(testo: Optional[str]) -> Optional[datetime]:
+    if not testo:
+        return None
+    try:
+        valore = datetime.fromisoformat(str(testo).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if valore.tzinfo is not None:
+        valore = valore.astimezone(timezone.utc).replace(tzinfo=None)
+    return valore
+
+
+def _maschera(iban: Optional[str]) -> Optional[str]:
+    if not iban:
+        return None
+    return f"•••• {iban[-4:]}"
+
+
+def _connessione(c: BankConnection) -> dict:
+    adesso = datetime.utcnow()
+    return {
+        "id": c.id,
+        "aspsp_name": c.aspsp_name,
+        "aspsp_country": c.aspsp_country,
+        "valid_until": c.valid_until.isoformat(),
+        "expired": c.valid_until <= adesso,
+        "days_left": max(0, (c.valid_until - adesso).days),
+        "last_synced_at": c.last_synced_at.isoformat() if c.last_synced_at else None,
+        "accounts": [
+            {
+                "id": l.id,
+                "name": l.name,
+                "iban": _maschera(l.iban),
+                "currency": l.currency,
+                "account_id": l.account_id,
+                "last_synced_on": l.last_synced_on.isoformat() if l.last_synced_on else None,
+            }
+            for l in c.links
+        ],
+    }
+
+
+def _pulisci_attese(db: Session) -> None:
+    limite = datetime.utcnow() - ATTESA_MAX
+    db.query(BankAuthRequest).filter(BankAuthRequest.created_at < limite).delete()
+
+
+def _conti_da_sessione(sessione: dict) -> list:
+    # Le versioni precedenti dell'API davano solo gli uid in "accounts" e i
+    # dettagli in "accounts_data": si accettano entrambe le forme.
+    dettagli = {
+        d.get("uid"): d for d in (sessione.get("accounts_data") or []) if isinstance(d, dict)
+    }
+    conti = []
+    for voce in sessione.get("accounts") or []:
+        if isinstance(voce, str):
+            voce = dettagli.get(voce, {"uid": voce})
+        if not isinstance(voce, dict) or not voce.get("uid"):
+            continue
+        conti.append(
+            {
+                "uid": str(voce["uid"])[:64],
+                "iban": ((voce.get("account_id") or {}).get("iban") or None),
+                "name": (voce.get("name") or voce.get("product") or None),
+                "currency": voce.get("currency"),
+                "identification_hash": voce.get("identification_hash"),
+            }
+        )
+    return conti
+
+
+def _chiave_conto(link: BankAccountLink) -> str:
+    return link.identification_hash or link.iban or link.uid
+
+
+# ---------------------------------------------------------------------------
+# Configurazione
+# ---------------------------------------------------------------------------
+
+
+@router.get("/redirect-url")
+async def redirect_url(request: Request, current_user: User = Depends(get_current_user)):
+    """L'indirizzo da incollare fra gli «Allowed redirect URLs»."""
+    return {"redirect_url": _indirizzo_ritorno(request)}
+
+
+@router.post("/verify")
+async def verify(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    credentials: BankCredentials = Depends(bank_credentials),
+):
+    """
+    Controlla l'applicazione dell'utente prima di salvarla sul dispositivo.
+
+    Ogni problema è descritto con l'azione da fare nel pannello di Enable
+    Banking: sono gli errori che si fanno seguendo la guida, e scoprirli
+    qui costa meno che scoprirli a metà di un'autorizzazione.
+    """
+    ritorno = _indirizzo_ritorno(request)
+    try:
+        app = await EnableBankingClient(credentials).application()
+    except EnableBankingError as e:
+        return {"ok": False, "redirect_url": ritorno, "problems": [e.message]}
+
+    problemi = []
+    ambiente = str(app.get("environment") or "").upper()
+    if ambiente and ambiente != "PRODUCTION":
+        problemi.append(
+            "L'applicazione è in Sandbox, che usa banche finte. Registrane una "
+            "nuova scegliendo Production."
+        )
+    if app.get("active") is False:
+        problemi.append(
+            "L'applicazione non è ancora attiva: nel pannello di Enable Banking "
+            "premi «Activate by linking accounts» e collega il tuo conto."
+        )
+    if "redirect_urls" in app:
+        indirizzi = [str(u).strip().rstrip("/") for u in app.get("redirect_urls") or []]
+        if ritorno.rstrip("/") not in indirizzi:
+            problemi.append(
+                "Fra gli «Allowed redirect URLs» dell'applicazione manca "
+                f"{ritorno}. Aggiungilo esattamente così."
+            )
+
+    return {
+        "ok": not problemi,
+        "name": app.get("name"),
+        "environment": ambiente or None,
+        "active": app.get("active"),
+        "redirect_url": ritorno,
+        "problems": problemi,
+    }
+
+
+@router.get("/aspsps")
+async def aspsps(
+    country: str = "IT",
+    current_user: User = Depends(get_current_user),
+    credentials: BankCredentials = Depends(bank_credentials),
+):
+    """Le banche disponibili in un paese."""
+    try:
+        elenco = await EnableBankingClient(credentials).aspsps(country.upper()[:2])
+    except EnableBankingError as e:
+        raise _errore(e)
+    return {
+        "aspsps": [
+            {
+                "name": a.get("name"),
+                "country": a.get("country"),
+                "logo": a.get("logo"),
+                "max_consent_days": _giorni(a.get("maximum_consent_validity")),
+            }
+            for a in elenco
+            if a.get("name")
+        ]
+    }
+
+
+# ---------------------------------------------------------------------------
+# Autorizzazione
+# ---------------------------------------------------------------------------
+
+
+class AuthRequest(BaseModel):
+    aspsp_name: str = Field(..., min_length=1, max_length=100)
+    country: str = Field("IT", min_length=2, max_length=2)
+
+
+@router.post("/auth")
+async def start_auth(
+    body: AuthRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    credentials: BankCredentials = Depends(bank_credentials),
+):
+    """Apre l'autorizzazione e restituisce la pagina della banca."""
+    client = EnableBankingClient(credentials)
+    paese = body.country.upper()
+    try:
+        elenco = await client.aspsps(paese)
+    except EnableBankingError as e:
+        raise _errore(e)
+
+    banca = next((a for a in elenco if a.get("name") == body.aspsp_name), None)
+    if banca is None:
+        raise HTTPException(
+            status_code=404, detail="Questa banca non è fra quelle disponibili."
+        )
+
+    giorni = min(
+        CONSENSO_MAX_GIORNI,
+        _giorni(banca.get("maximum_consent_validity")) or CONSENSO_MAX_GIORNI,
+    )
+    # Qualche minuto di margine: una scadenza oltre il limite della banca,
+    # anche di un secondo, viene rifiutata.
+    scadenza = datetime.now(timezone.utc) + timedelta(days=giorni) - timedelta(minutes=10)
+    stato = secrets.token_urlsafe(24)
+
+    _pulisci_attese(db)
+    db.add(
+        BankAuthRequest(
+            state=stato,
+            user_id=current_user.id,
+            aspsp_name=banca["name"],
+            aspsp_country=paese,
+        )
+    )
+    db.commit()
+
+    try:
+        risposta = await client.start_auth(
+            aspsp_name=banca["name"],
+            country=paese,
+            redirect_url=_indirizzo_ritorno(request),
+            state=stato,
+            valid_until=scadenza,
+        )
+    except EnableBankingError as e:
+        raise _errore(e)
+
+    logger.info("bank_auth_started", user_id=current_user.id, aspsp=banca["name"])
+    return {"url": risposta.get("url"), "state": stato, "consent_days": giorni}
+
+
+def _pagina(titolo: str, testo: str, ok: bool) -> HTMLResponse:
+    colore = "#068559" if ok else "#C0392B"
+    simbolo = "✓" if ok else "!"
+    html = f"""<!doctype html>
+<html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Savy · {escape(titolo)}</title>
+<style>
+body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+background:#F5F5F7;color:#1D1D1F;padding:24px;box-sizing:border-box}}
+main{{max-width:380px;text-align:center}}
+.s{{width:64px;height:64px;border-radius:50%;margin:0 auto 18px;display:flex;
+align-items:center;justify-content:center;font-size:30px;color:#fff;background:{colore}}}
+h1{{font-size:22px;margin:0 0 10px}} p{{font-size:15px;line-height:1.5;color:#515154;margin:0}}
+</style></head>
+<body><main><div class="s">{simbolo}</div><h1>{escape(titolo)}</h1><p>{escape(testo)}</p></main></body></html>"""
+    return HTMLResponse(html)
+
+
+@router.get("/callback", name="bank_callback", response_class=HTMLResponse)
+async def callback(
+    state: Optional[str] = None,
+    code: Optional[str] = None,
+    error: Optional[str] = None,
+    error_description: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    """
+    Dove la banca rimanda l'utente. Non richiede login: ci arriva un
+    browser qualunque. Il codice da solo non serve a niente senza la
+    chiave privata, che il server non ha.
+    """
+    attesa = db.get(BankAuthRequest, state) if state else None
+    if attesa is None:
+        return _pagina(
+            "Collegamento non riconosciuto",
+            "Questo link non corrisponde a un collegamento in corso, o è scaduto. "
+            "Torna su Savy e riprova.",
+            ok=False,
+        )
+
+    if code:
+        attesa.code = code[:512]
+        attesa.error = None
+    else:
+        attesa.error = (error_description or error or "Autorizzazione annullata.")[:255]
+    db.commit()
+
+    if code:
+        return _pagina(
+            "Fatto, torna su Savy",
+            "La banca ha dato il consenso. Torna nell'app: il collegamento si "
+            "completa da solo. Puoi chiudere questa pagina.",
+            ok=True,
+        )
+    return _pagina(
+        "La banca non ha dato il consenso",
+        f"{attesa.error} Torna su Savy per riprovare.",
+        ok=False,
+    )
+
+
+@router.get("/auth/{state}")
+async def auth_status(
+    state: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """A che punto è un'autorizzazione: l'app lo chiede mentre aspetta."""
+    attesa = db.get(BankAuthRequest, state)
+    if attesa is None or attesa.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Collegamento scaduto. Riprova.")
+    if attesa.error:
+        return {"status": "error", "message": attesa.error}
+    return {"status": "authorized" if attesa.code else "waiting"}
+
+
+class ConnectRequest(BaseModel):
+    state: str = Field(..., min_length=1, max_length=64)
+
+
+@router.post("/connections")
+async def complete_connection(
+    body: ConnectRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    credentials: BankCredentials = Depends(bank_credentials),
+):
+    """Scambia il codice della banca con una sessione e l'elenco dei conti."""
+    attesa = db.get(BankAuthRequest, body.state)
+    if attesa is None or attesa.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Collegamento scaduto. Riprova.")
+    if attesa.error:
+        raise HTTPException(status_code=400, detail=attesa.error)
+    if not attesa.code:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "La banca non ha ancora confermato. Completa l'accesso nella "
+                "pagina della banca, poi torna qui."
+            ),
+        )
+
+    client = EnableBankingClient(credentials)
+    try:
+        sessione = await client.create_session(attesa.code)
+    except EnableBankingError as e:
+        raise _errore(e)
+
+    session_id = str(sessione.get("session_id") or "")
+    conti = _conti_da_sessione(sessione)
+    if not session_id or not conti:
+        if session_id:
+            await _chiudi_sessione(client, session_id)
+        db.delete(attesa)
+        db.commit()
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "La banca non ha condiviso nessun conto. Con l'uso gratuito, "
+                "Enable Banking dà accesso solo ai conti collegati nel suo "
+                "pannello («Activate by linking accounts»): collega lì questo "
+                "conto e riprova."
+            ),
+        )
+
+    scadenza = _utc_ingenua((sessione.get("access") or {}).get("valid_until")) or (
+        datetime.utcnow() + timedelta(days=PRIMA_SYNC_GIORNI)
+    )
+
+    # Rinnovare il consenso a una banca già collegata sostituisce il vecchio
+    # collegamento, ma ogni conto resta abbinato dove l'utente l'aveva messo.
+    vecchie = (
+        db.query(BankConnection)
+        .filter(
+            BankConnection.user_id == current_user.id,
+            BankConnection.aspsp_name == attesa.aspsp_name,
+            BankConnection.aspsp_country == attesa.aspsp_country,
+        )
+        .all()
+    )
+    abbinamenti = {}
+    for vecchia in vecchie:
+        for link in vecchia.links:
+            if link.account_id:
+                abbinamenti[_chiave_conto(link)] = (link.account_id, link.last_synced_on)
+        if vecchia.session_id != session_id:
+            await _chiudi_sessione(client, vecchia.session_id)
+        db.delete(vecchia)
+
+    connessione = BankConnection(
+        user_id=current_user.id,
+        session_id=session_id[:64],
+        aspsp_name=attesa.aspsp_name,
+        aspsp_country=attesa.aspsp_country,
+        valid_until=scadenza,
+    )
+    for conto in conti:
+        link = BankAccountLink(
+            user_id=current_user.id,
+            uid=conto["uid"],
+            iban=(conto["iban"] or None) and conto["iban"][:34],
+            name=(conto["name"] or None) and conto["name"][:140],
+            currency=(conto["currency"] or None) and str(conto["currency"])[:3],
+            identification_hash=(conto["identification_hash"] or None)
+            and str(conto["identification_hash"])[:255],
+        )
+        precedente = abbinamenti.get(_chiave_conto(link))
+        if precedente:
+            link.account_id, link.last_synced_on = precedente
+        connessione.links.append(link)
+
+    db.add(connessione)
+    db.delete(attesa)
+    db.commit()
+    db.refresh(connessione)
+
+    logger.info(
+        "bank_connected",
+        user_id=current_user.id,
+        aspsp=connessione.aspsp_name,
+        accounts=len(conti),
+    )
+    return _connessione(connessione)
+
+
+async def _chiudi_sessione(client: EnableBankingClient, session_id: str) -> None:
+    # Chiudere la sessione presso la banca è cortesia: se non riesce, il
+    # consenso scade comunque da solo.
+    try:
+        await client.delete_session(session_id)
+    except EnableBankingError:
+        pass
+
+
+# ---------------------------------------------------------------------------
+# Collegamenti e sincronizzazione
+# ---------------------------------------------------------------------------
+
+
+@router.get("/connections")
+async def list_connections(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    connessioni = (
+        db.query(BankConnection)
+        .filter(BankConnection.user_id == current_user.id)
+        .order_by(BankConnection.created_at)
+        .all()
+    )
+    return {"connections": [_connessione(c) for c in connessioni]}
+
+
+class LinkUpdate(BaseModel):
+    account_id: Optional[str] = None
+
+
+@router.put("/links/{link_id}")
+async def update_link(
+    link_id: str,
+    body: LinkUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Abbina un conto della banca a un conto di Savy, o lo scollega."""
+    link = (
+        db.query(BankAccountLink)
+        .filter(BankAccountLink.id == link_id, BankAccountLink.user_id == current_user.id)
+        .first()
+    )
+    if link is None:
+        raise HTTPException(status_code=404, detail="Conto della banca non trovato")
+
+    nuovo = body.account_id or None
+    if nuovo and AccountService(db).repo.get(nuovo, current_user.id) is None:
+        raise HTTPException(status_code=404, detail="Conto non trovato")
+
+    if nuovo != link.account_id:
+        link.account_id = nuovo
+        # Su un conto diverso si riparte dai 90 giorni, come la prima volta.
+        link.last_synced_on = None
+    db.commit()
+    db.refresh(link)
+    return _connessione(link.connection)
+
+
+@router.post("/sync")
+async def sync(
+    request: Request,
+    manual: bool = False,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    credentials: BankCredentials = Depends(bank_credentials),
+    ai: AiCredentials | None = Depends(ai_credentials),
+):
+    """
+    Scarica i movimenti nuovi di tutti i conti abbinati.
+
+    Un conto che dà errore non ferma gli altri: l'esito elenca cosa è
+    entrato, quali consensi sono scaduti e cosa non ha funzionato.
+    """
+    client = EnableBankingClient(credentials)
+    # Solo quando l'ha chiesto l'utente: l'aggiornamento automatico non ha
+    # nessuno davanti, e dichiararlo presente sarebbe falso.
+    psu = None
+    if manual and request.client:
+        psu = {
+            "Psu-Ip-Address": request.client.host,
+            "Psu-User-Agent": request.headers.get("user-agent", "")[:255],
+        }
+    conti_savy = AccountService(db).repo
+    importer = ImportService(db)
+    categorie = CategoryRepository(db).get_user_categories(current_user.id)
+    regole = MerchantRuleRepository(db)
+
+    oggi = date.today()
+    adesso = datetime.utcnow()
+    totale = {"imported": 0, "skipped_duplicates": 0, "needs_review": 0}
+    per_conto, scadute, errori = [], [], []
+
+    connessioni = (
+        db.query(BankConnection).filter(BankConnection.user_id == current_user.id).all()
+    )
+    for connessione in connessioni:
+        if connessione.valid_until <= adesso:
+            scadute.append(connessione.aspsp_name)
+            continue
+
+        for link in connessione.links:
+            if not link.account_id or conti_savy.get(link.account_id, current_user.id) is None:
+                continue
+
+            dal = (
+                link.last_synced_on - timedelta(days=SOVRAPPOSIZIONE_GIORNI)
+                if link.last_synced_on
+                else oggi - timedelta(days=PRIMA_SYNC_GIORNI)
+            )
+            try:
+                transazioni = await client.transactions(link.uid, dal, psu)
+            except EnableBankingError as e:
+                errori.append(f"{connessione.aspsp_name}: {e.message}")
+                continue
+
+            righe = [r for r in map(riga_da_transazione, transazioni) if r is not None]
+            esito = {"imported": 0, "skipped_duplicates": 0, "needs_review": 0}
+            if righe:
+                assegnate = await categorize_rows(
+                    righe,
+                    categorie,
+                    rules=regole,
+                    user_id=current_user.id,
+                    credentials=ai,
+                )
+                for riga, categoria in zip(righe, assegnate):
+                    riga.category_id = categoria
+                esito = importer.import_rows(current_user.id, link.account_id, righe)
+
+            link.last_synced_on = oggi
+            for chiave in totale:
+                totale[chiave] += esito[chiave]
+            per_conto.append(
+                {"bank": connessione.aspsp_name, "name": link.name, **esito}
+            )
+        connessione.last_synced_at = adesso
+
+    db.commit()
+    logger.info(
+        "bank_synced",
+        user_id=current_user.id,
+        errors=len(errori),
+        expired=len(scadute),
+        **totale,
+    )
+    return {**totale, "accounts": per_conto, "expired": scadute, "errors": errori}
+
+
+@router.delete("/connections/{connection_id}")
+async def delete_connection(
+    connection_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    credentials: Optional[BankCredentials] = Depends(optional_bank_credentials),
+):
+    """Scollega una banca. I movimenti già importati restano."""
+    connessione = (
+        db.query(BankConnection)
+        .filter(
+            BankConnection.id == connection_id,
+            BankConnection.user_id == current_user.id,
+        )
+        .first()
+    )
+    if connessione is None:
+        raise HTTPException(status_code=404, detail="Collegamento non trovato")
+
+    if credentials is not None:
+        await _chiudi_sessione(EnableBankingClient(credentials), connessione.session_id)
+    db.delete(connessione)
+    db.commit()
+    return {"deleted": True}

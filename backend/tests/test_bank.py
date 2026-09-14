@@ -1,0 +1,339 @@
+"""
+Collegamento alla banca con Enable Banking, contro un'API finta.
+
+La finta verifica il JWT con la chiave pubblica, come fa quella vera: un
+errore nella firma o nelle intestazioni fa fallire i test invece di
+scoprirsi al primo tentativo reale.
+"""
+import base64
+import json
+from datetime import date, datetime, timedelta
+
+import httpx
+import jwt
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+import services.enable_banking as eb
+
+APP_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+RITORNO = "http://testserver/api/v1/bank/callback"
+
+
+@pytest.fixture(scope="module")
+def chiave():
+    privata = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = privata.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode()
+    return privata, pem
+
+
+def _tx(importo, verso, giorno, controparte=None, causale=None, stato="BOOK"):
+    t = {
+        "transaction_amount": {"amount": importo, "currency": "EUR"},
+        "credit_debit_indicator": verso,
+        "booking_date": giorno,
+        "status": stato,
+    }
+    if controparte:
+        t["creditor" if verso == "DBDT" else "debtor"] = {"name": controparte}
+    if causale:
+        t["remittance_information"] = [causale]
+    return t
+
+
+@pytest.fixture
+def banca(monkeypatch, chiave):
+    """Enable Banking finto: registra le chiamate e risponde come l'API."""
+    oggi = date.today()
+    stato = {
+        "chiamate": [],
+        "errore": None,
+        "application": {
+            "name": "Savy personale",
+            "environment": "PRODUCTION",
+            "active": True,
+            "redirect_urls": [RITORNO],
+        },
+        "conti": [
+            {
+                "uid": "uid-corrente",
+                "account_id": {"iban": "IT60X0542811101000000123456"},
+                "name": "Conto corrente",
+                "currency": "EUR",
+                "identification_hash": "hash-corrente",
+            }
+        ],
+        # Due pagine, per verificare che si segua continuation_key.
+        "transazioni": [
+            [
+                _tx("62.40", "DBDT", (oggi - timedelta(days=3)).isoformat(), "ESSELUNGA"),
+                _tx("2150.00", "CRDT", (oggi - timedelta(days=2)).isoformat(), "ACME SPA",
+                    "Stipendio settembre"),
+            ],
+            [
+                _tx("19.90", "DBDT", (oggi - timedelta(days=1)).isoformat(),
+                    causale="PAGAMENTO POS TRENITALIA"),
+                _tx("5.00", "DBDT", oggi.isoformat(), "BAR", stato="PDNG"),
+            ],
+        ],
+    }
+
+    def gestore(request: httpx.Request) -> httpx.Response:
+        token = request.headers["Authorization"].split(" ", 1)[1]
+        assert jwt.get_unverified_header(token)["kid"] == APP_ID
+        jwt.decode(
+            token,
+            chiave[0].public_key(),
+            algorithms=["RS256"],
+            audience="api.enablebanking.com",
+            issuer="enablebanking.com",
+        )
+        corpo = json.loads(request.content) if request.content else None
+        stato["chiamate"].append(
+            (request.method, request.url.path, dict(request.url.params), corpo)
+        )
+        if stato["errore"]:
+            return httpx.Response(stato["errore"], json={"message": "rifiutato"})
+
+        percorso = request.url.path
+        if percorso == "/application":
+            return httpx.Response(200, json=stato["application"])
+        if percorso == "/aspsps":
+            return httpx.Response(200, json={"aspsps": [{
+                "name": "Intesa Sanpaolo",
+                "country": "IT",
+                "logo": "https://example.com/intesa.png",
+                "maximum_consent_validity": 180 * 86400,
+            }]})
+        if percorso == "/auth":
+            return httpx.Response(200, json={
+                "url": "https://auth.enablebanking.com/ais/start?sessionid=x",
+                "authorization_id": "auth-1",
+            })
+        if percorso == "/sessions" and request.method == "POST":
+            scadenza = datetime.utcnow() + timedelta(days=180)
+            return httpx.Response(200, json={
+                "session_id": "sessione-1",
+                "accounts": stato["conti"],
+                "access": {"valid_until": scadenza.isoformat() + "+00:00"},
+            })
+        if percorso.startswith("/sessions/"):
+            return httpx.Response(200, json={})
+        if percorso.startswith("/accounts/"):
+            indice = int(request.url.params.get("continuation_key") or 0)
+            pagine = stato["transazioni"]
+            return httpx.Response(200, json={
+                "transactions": pagine[indice],
+                "continuation_key": str(indice + 1) if indice + 1 < len(pagine) else None,
+            })
+        return httpx.Response(404, json={"message": "sconosciuto"})
+
+    monkeypatch.setattr(eb, "transport", httpx.MockTransport(gestore))
+    return stato
+
+
+@pytest.fixture
+def intestazioni(auth_headers, chiave):
+    return {
+        **auth_headers,
+        eb.HEADER_APP_ID: APP_ID,
+        eb.HEADER_KEY: base64.b64encode(chiave[1].encode()).decode(),
+    }
+
+
+def _conto(client, headers):
+    return client.get("/api/v1/accounts", headers=headers).json()["accounts"][0]["id"]
+
+
+def _collega(client, headers):
+    avvio = client.post(
+        "/api/v1/bank/auth", json={"aspsp_name": "Intesa Sanpaolo"}, headers=headers
+    )
+    assert avvio.status_code == 200, avvio.text
+    stato = avvio.json()["state"]
+    pagina = client.get("/api/v1/bank/callback", params={"state": stato, "code": "codice-1"})
+    assert pagina.status_code == 200 and "torna su Savy" in pagina.text
+    collegamento = client.post(
+        "/api/v1/bank/connections", json={"state": stato}, headers=headers
+    )
+    assert collegamento.status_code == 200, collegamento.text
+    return collegamento.json()
+
+
+# ---------------------------------------------------------------------------
+
+
+def test_verifica_applicazione_pronta(test_client, intestazioni, banca):
+    r = test_client.post("/api/v1/bank/verify", headers=intestazioni)
+    assert r.status_code == 200, r.text
+    assert r.json()["ok"] is True
+    assert r.json()["redirect_url"] == RITORNO
+
+
+def test_verifica_spiega_cosa_manca(test_client, intestazioni, banca):
+    banca["application"].update(environment="SANDBOX", active=False, redirect_urls=[])
+    esito = test_client.post("/api/v1/bank/verify", headers=intestazioni).json()
+    assert esito["ok"] is False
+    testo = " ".join(esito["problems"])
+    assert "Sandbox" in testo
+    assert "Activate by linking accounts" in testo
+    assert RITORNO in testo
+
+
+def test_chiave_non_valida(test_client, auth_headers):
+    r = test_client.post(
+        "/api/v1/bank/verify",
+        headers={
+            **auth_headers,
+            eb.HEADER_APP_ID: APP_ID,
+            eb.HEADER_KEY: base64.b64encode(b"non una chiave").decode(),
+        },
+    )
+    assert r.status_code == 400
+    assert ".pem" in r.json()["detail"]
+
+
+def test_un_401_di_enable_banking_non_disconnette_da_savy(test_client, intestazioni, banca):
+    """L'app tratta ogni 401 come sessione di Savy scaduta."""
+    banca["errore"] = 401
+    r = test_client.get("/api/v1/bank/aspsps", headers=intestazioni)
+    assert r.status_code == 400
+    assert "credenziali" in r.json()["detail"]
+
+
+def test_flusso_completo_e_sincronizzazione(test_client, intestazioni, banca):
+    collegamento = _collega(test_client, intestazioni)
+    assert collegamento["aspsp_name"] == "Intesa Sanpaolo"
+    assert collegamento["days_left"] >= 179
+    [conto_banca] = collegamento["accounts"]
+    assert conto_banca["iban"] == "•••• 3456"
+    assert conto_banca["account_id"] is None
+
+    # Senza abbinamento non entra niente.
+    vuota = test_client.post("/api/v1/bank/sync", headers=intestazioni).json()
+    assert vuota["imported"] == 0 and vuota["accounts"] == []
+
+    conto = _conto(test_client, intestazioni)
+    r = test_client.put(
+        f"/api/v1/bank/links/{conto_banca['id']}",
+        json={"account_id": conto},
+        headers=intestazioni,
+    )
+    assert r.status_code == 200, r.text
+
+    esito = test_client.post("/api/v1/bank/sync", headers=intestazioni).json()
+    # Tre contabilizzati su due pagine; quello in attesa si salta.
+    assert esito["imported"] == 3, esito
+    assert esito["errors"] == [] and esito["expired"] == []
+
+    movimenti = test_client.get(
+        "/api/v1/transactions/", headers=intestazioni
+    ).json()["data"]["transactions"]
+    per_esercente = {m["merchant"]: m for m in movimenti}
+    assert per_esercente["ESSELUNGA"]["transaction_type"] == "expense"
+    assert per_esercente["ESSELUNGA"]["amount"] == 62.4
+    assert per_esercente["ACME SPA"]["transaction_type"] == "income"
+    assert per_esercente["ACME SPA"]["description"] == "Stipendio settembre"
+    # Senza controparte, l'esercente è la causale.
+    assert "PAGAMENTO POS TRENITALIA" in per_esercente
+
+    prima = [c for c in banca["chiamate"] if c[1].startswith("/accounts/")][0]
+    assert prima[2]["date_from"] == (date.today() - timedelta(days=90)).isoformat()
+
+    # La seconda volta si rilegge solo l'ultima settimana, senza doppioni.
+    banca["chiamate"].clear()
+    di_nuovo = test_client.post("/api/v1/bank/sync", headers=intestazioni).json()
+    assert di_nuovo["imported"] == 0
+    assert di_nuovo["skipped_duplicates"] == 3
+    seconda = [c for c in banca["chiamate"] if c[1].startswith("/accounts/")][0]
+    assert seconda[2]["date_from"] == (date.today() - timedelta(days=7)).isoformat()
+
+
+def test_rinnovo_del_consenso_mantiene_abbinamento(test_client, intestazioni, banca):
+    collegamento = _collega(test_client, intestazioni)
+    conto = _conto(test_client, intestazioni)
+    test_client.put(
+        f"/api/v1/bank/links/{collegamento['accounts'][0]['id']}",
+        json={"account_id": conto},
+        headers=intestazioni,
+    )
+
+    # La nuova sessione dà un uid diverso allo stesso conto.
+    banca["conti"][0]["uid"] = "uid-nuovo"
+    rinnovato = _collega(test_client, intestazioni)
+
+    elenco = test_client.get("/api/v1/bank/connections", headers=intestazioni).json()
+    assert len(elenco["connections"]) == 1
+    assert rinnovato["accounts"][0]["account_id"] == conto
+
+
+def test_consenso_scaduto_non_chiama_la_banca(test_client, intestazioni, banca, db_session):
+    from models.bank import BankConnection
+
+    _collega(test_client, intestazioni)
+    riga = db_session.query(BankConnection).one()
+    riga.valid_until = datetime.utcnow() - timedelta(days=1)
+    db_session.commit()
+
+    banca["chiamate"].clear()
+    esito = test_client.post("/api/v1/bank/sync", headers=intestazioni).json()
+    assert esito["expired"] == ["Intesa Sanpaolo"]
+    assert banca["chiamate"] == []
+
+
+def test_la_banca_nega_il_consenso(test_client, intestazioni, banca):
+    stato = test_client.post(
+        "/api/v1/bank/auth", json={"aspsp_name": "Intesa Sanpaolo"}, headers=intestazioni
+    ).json()["state"]
+    pagina = test_client.get(
+        "/api/v1/bank/callback",
+        params={"state": stato, "error": "access_denied", "error_description": "Annullato."},
+    )
+    assert "non ha dato il consenso" in pagina.text
+
+    r = test_client.get(f"/api/v1/bank/auth/{stato}", headers=intestazioni)
+    assert r.json() == {"status": "error", "message": "Annullato."}
+
+
+def test_richiamata_sconosciuta(test_client):
+    pagina = test_client.get("/api/v1/bank/callback", params={"state": "inventato", "code": "x"})
+    assert pagina.status_code == 200
+    assert "non riconosciuto" in pagina.text
+
+
+def test_un_altro_utente_non_tocca_il_collegamento(test_client, intestazioni, banca):
+    collegamento = _collega(test_client, intestazioni)
+
+    registrazione = test_client.post(
+        "/api/v1/auth/register",
+        json={"email": "altro@example.com", "password": "AltraPass123!", "full_name": "Altro"},
+    )
+    assert registrazione.status_code == 201, registrazione.text
+    altro = {"Authorization": f"Bearer {registrazione.json()['access_token']}"}
+
+    assert test_client.get("/api/v1/bank/connections", headers=altro).json() == {
+        "connections": []
+    }
+    r = test_client.put(
+        f"/api/v1/bank/links/{collegamento['accounts'][0]['id']}",
+        json={"account_id": None},
+        headers=altro,
+    )
+    assert r.status_code == 404
+    r = test_client.delete(
+        f"/api/v1/bank/connections/{collegamento['id']}", headers=altro
+    )
+    assert r.status_code == 404
+
+
+def test_riga_da_transazione_segno_senza_indicatore():
+    riga = eb.riga_da_transazione(
+        {"transaction_amount": {"amount": "-12.50"}, "value_date": "2026-09-01"}
+    )
+    assert riga.amount == -12.5
+    assert riga.merchant == "Movimento bancario"

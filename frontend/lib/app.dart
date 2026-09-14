@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/theme/app_theme.dart';
+import 'core/widgets/bank_auto_sync.dart';
 import 'core/widgets/lock_gate.dart';
 import 'core/widgets/savy_shell.dart';
 import 'features/auth/presentation/screens/login_screen.dart';
@@ -16,6 +17,7 @@ import 'features/bills/presentation/screens/bills_screen.dart';
 import 'features/settings/presentation/screens/settings_screen.dart';
 import 'features/accounts/presentation/screens/accounts_screen.dart';
 import 'features/settings/presentation/screens/ai_settings_screen.dart';
+import 'features/settings/presentation/screens/bank_screen.dart';
 import 'features/settings/presentation/screens/rules_screen.dart';
 import 'features/reports/presentation/screens/spending_report_screen.dart';
 import 'features/chat/presentation/screens/chat_screen.dart';
@@ -136,8 +138,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         ),
       ),
       ShellRoute(
-        builder: (context, state, child) =>
-            SavyShell(location: state.uri.path, child: child),
+        builder: (context, state, child) => BankAutoSync(
+          child: SavyShell(location: state.uri.path, child: child),
+        ),
         routes: [
           GoRoute(
             path: '/dashboard',
@@ -180,6 +183,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/settings/ai',
             builder: (context, state) => const AiSettingsScreen(),
+          ),
+          GoRoute(
+            path: '/settings/bank',
+            builder: (context, state) => const BankScreen(),
           ),
           GoRoute(
             path: '/transactions/import',

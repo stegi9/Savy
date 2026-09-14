@@ -24,6 +24,7 @@ PUBBLICHE = {
     "/api/v1/auth/verify-email": "idem",
     "/api/v1/auth/resend-verification": "serve prima di poter accedere",
     "/api/v1/ai/providers": "catalogo pubblico, non contiene dati né chiavi",
+    "/api/v1/bank/callback": "ci arriva il browser rimandato dalla banca; il codice non serve senza la chiave dell'utente",
     "/health": "l'hosting lo interroga senza credenziali",
     "/health/detailed": "idem",
     "/": "informazioni sull'API",
