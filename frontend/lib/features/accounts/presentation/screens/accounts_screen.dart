@@ -424,6 +424,17 @@ class _ModuloConto extends ConsumerStatefulWidget {
   ConsumerState<_ModuloConto> createState() => _ModuloContoState();
 }
 
+/// Il saldo di partenza che fa risultare [saldoAttuale] come saldo di oggi.
+///
+/// Il modulo chiede quanto c'è adesso sul conto, ma Savy memorizza il saldo
+/// di partenza e ci somma i movimenti. Salvare la cifra così com'era
+/// spostava il saldo di tutto il totale dei movimenti: su un conto con la
+/// banca collegata, 5.802,46 € scritti diventavano 3.955,02 € mostrati.
+double saldoDiPartenzaPer(Account conto, double saldoAttuale) {
+  final movimenti = conto.currentBalance - conto.initialBalance;
+  return ((saldoAttuale - movimenti) * 100).round() / 100;
+}
+
 class _ModuloContoState extends ConsumerState<_ModuloConto> {
   late final TextEditingController _nome;
   late final TextEditingController _saldo;
@@ -441,7 +452,7 @@ class _ModuloContoState extends ConsumerState<_ModuloConto> {
     _nome = TextEditingController(text: c?.name ?? '');
     _saldo = TextEditingController(
       text: c != null
-          ? c.initialBalance.toStringAsFixed(2).replaceAll('.', ',')
+          ? c.currentBalance.toStringAsFixed(2).replaceAll('.', ',')
           : '',
     );
     _tipo = c?.accountType ?? 'checking';
@@ -476,7 +487,7 @@ class _ModuloContoState extends ConsumerState<_ModuloConto> {
           widget.conto!.id,
           name: nome,
           accountType: _tipo,
-          initialBalance: _saldoNumerico,
+          initialBalance: saldoDiPartenzaPer(widget.conto!, _saldoNumerico),
           color: Fmt.hex(_colore),
         );
       } else {
@@ -631,8 +642,11 @@ class _ModuloContoState extends ConsumerState<_ModuloConto> {
         ),
         const SizedBox(height: 6),
         Text(
-          'Quanto c\'è adesso sul conto: i movimenti che registrerai '
-          'partiranno da qui.',
+          _modifica
+              ? 'Quanto c\'è oggi sul conto, come lo vedi nell\'app della '
+                  'banca. I movimenti già registrati sono compresi.'
+              : 'Quanto c\'è adesso sul conto: i movimenti che registrerai '
+                  'partiranno da qui.',
           style: TextStyle(fontSize: 12, color: p.ink3, height: 1.4),
         ),
         const SizedBox(height: 16),
