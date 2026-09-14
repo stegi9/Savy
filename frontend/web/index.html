@@ -125,6 +125,15 @@
 
     #installa.visibile { display: flex; }
 
+    /*
+      Il banner sta sopra l'app, che disegna i suoi pulsanti principali
+      proprio in basso: «Avanti», «Accedi». Se intercettasse i tocchi,
+      quei pulsanti sembrerebbero rotti. Il testo lascia passare il dito;
+      solo i pulsanti del banner lo trattengono.
+    */
+    #installa { pointer-events: none; }
+    #installa button { pointer-events: auto; }
+
     #installa .testo { flex: 1; }
     #installa .testo b { display: block; margin-bottom: 2px; }
     #installa .condividi {
@@ -237,10 +246,21 @@
         banner.classList.add('visibile');
       }
 
-      chiudi.addEventListener('click', function () {
+      function nascondi() {
+        if (!banner.classList.contains('visibile')) return;
         banner.classList.remove('visibile');
         try { localStorage.setItem(CHIAVE, String(Date.now())); } catch (e) {}
-      });
+      }
+
+      chiudi.addEventListener('click', nascondi);
+
+      // Al primo tocco sull'app il suggerimento ha fatto il suo tempo: se
+      // restasse, coprirebbe il prossimo pulsante in basso. La fase di
+      // cattura lo toglie senza fermare il tocco, che arriva all'app.
+      document.addEventListener('pointerdown', function (e) {
+        if (banner.contains(e.target)) return;
+        nascondi();
+      }, true);
 
       azione.addEventListener('click', function () {
         if (!promptRinviato) return;
@@ -273,6 +293,10 @@
             '&laquo;Aggiungi alla schermata Home&raquo;.',
             false
           );
+          // E comunque se ne va da solo: è un consiglio, non un ostacolo.
+          setTimeout(function () {
+            banner.classList.remove('visibile');
+          }, 12000);
         }, 2500);
       }
     })();
