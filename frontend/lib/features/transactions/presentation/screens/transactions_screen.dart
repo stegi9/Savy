@@ -603,6 +603,27 @@ class _RigaMovimento extends StatelessWidget {
                             ),
                           ),
                         ],
+                        // Da dove è arrivato: con banca, file e movimenti a
+                        // mano sullo stesso conto, è l'unico modo di capire
+                        // quale di due righe simili è quella vera.
+                        if (t.source == 'bank' || t.source == 'file') ...[
+                          const SizedBox(width: 6),
+                          Tooltip(
+                            message: t.source == 'bank'
+                                ? 'Arrivato dalla banca'
+                                : 'Importato da un estratto conto',
+                            child: Icon(
+                              t.source == 'bank'
+                                  ? Icons.account_balance_rounded
+                                  : Icons.description_outlined,
+                              size: 12,
+                              color: p.ink3,
+                              semanticLabel: t.source == 'bank'
+                                  ? 'dalla banca'
+                                  : 'da estratto conto',
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ],

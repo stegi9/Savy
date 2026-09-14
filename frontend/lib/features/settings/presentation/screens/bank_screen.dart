@@ -759,6 +759,33 @@ class _Esito extends StatelessWidget {
 
   const _Esito({required this.esito});
 
+  static String _periodo(Map<String, dynamic> c) {
+    String data(Object? iso) {
+      final d = DateTime.tryParse(iso?.toString() ?? '');
+      if (d == null) return '?';
+      String due(int n) => n.toString().padLeft(2, '0');
+      return '${due(d.day)}/${due(d.month)}/${d.year}';
+    }
+
+    final nome = [c['bank'], c['name']].whereType<String>().join(' · ');
+    final ricevuti = (c['received'] as num?)?.toInt() ?? 0;
+    final attesa = (c['pending'] as num?)?.toInt() ?? 0;
+    final ripetuti = (c['repeated'] as num?)?.toInt() ?? 0;
+    return [
+      if (ricevuti == 0)
+        '$nome: la banca non ha mandato movimenti dal '
+            '${data(c['requested_from'])}.'
+      else
+        '$nome: la banca ha mandato $ricevuti movimenti, dal '
+            '${data(c['first_date'])} al ${data(c['last_date'])} (chiesti '
+            'dal ${data(c['requested_from'])}).',
+      if (attesa > 0)
+        '$attesa ancora da contabilizzare: arriveranno quando la banca li '
+            'conferma.',
+      if (ripetuti > 0) '$ripetuti ripetuti dalla banca, contati una volta.',
+    ].join(' ');
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.savy;
@@ -767,6 +794,10 @@ class _Esito extends StatelessWidget {
     final daRivedere = (esito['needs_review'] as num?)?.toInt() ?? 0;
     final scaduti = ((esito['expired'] as List?) ?? const []).cast<String>();
     final errori = ((esito['errors'] as List?) ?? const []).cast<String>();
+    final conti = ((esito['accounts'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => e.cast<String, dynamic>())
+        .toList();
 
     Widget riga(String etichetta, int n, Color colore) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 7),
@@ -803,6 +834,16 @@ class _Esito extends StatelessWidget {
             ],
           ),
         ),
+        // Cosa ha mandato la banca per ogni conto: dice se i 90 giorni sono
+        // arrivati davvero, o se la banca ne concede meno.
+        for (final conto in conti) ...[
+          const SizedBox(height: 10),
+          _Nota(
+            icona: Icons.account_balance_outlined,
+            colore: _coloreBanca,
+            testo: _periodo(conto),
+          ),
+        ],
         for (final banca in scaduti) ...[
           const SizedBox(height: 10),
           _Nota(

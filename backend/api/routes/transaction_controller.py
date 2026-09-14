@@ -16,7 +16,7 @@ from repositories.merchant_rule_repository import MerchantRuleRepository
 from services.llm_service import categorize_with_ai
 from services.ai.credentials import AiCredentials, ai_credentials
 from services.account_service import AccountService
-from services.import_service import ImportService
+from services.import_service import ImportService, origine_movimento
 from services.statement_ai import (
     ai_guess_mapping,
     ai_rows_from_text,
@@ -552,6 +552,8 @@ async def get_user_transactions(
                 # L'app mostra su quale conto è registrato ogni movimento.
                 "account_id": t.account_id,
                 "transfer_account_id": t.transfer_account_id,
+                # «bank», «file» o «manual»: da dove è arrivato.
+                "source": origine_movimento(t.provider_transaction_id),
             })
         
         logger.info(

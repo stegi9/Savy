@@ -1,10 +1,11 @@
 """
-Import di movimenti da un estratto conto.
+Import di movimenti da un estratto conto o dalla banca.
 
-L'app legge il CSV e lo traduce in righe con data, importo ed esercente:
-qui si decide cosa entra davvero. Un file reimportato non deve raddoppiare
-i movimenti, e ogni riga passa dalle regole di categorizzazione
-dell'utente, così quello che è già noto arriva già a posto.
+L'app legge il file, o la banca manda i movimenti, e tutto arriva qui come
+righe con data, importo ed esercente: qui si decide cosa entra davvero.
+Rileggere lo stesso periodo non deve raddoppiare i movimenti, e ogni riga
+passa dalle regole di categorizzazione dell'utente, così quello che è già
+noto arriva già a posto.
 """
 import hashlib
 from collections import Counter
@@ -12,18 +13,54 @@ from datetime import date
 from decimal import Decimal
 from typing import Iterable, Optional
 
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
+from models.bank import BankAccountLink
 from models.transaction import Transaction
 from repositories.merchant_rule_repository import MerchantRuleRepository
 from repositories.category_repository import CategoryRepository
 
+# Il prefisso dell'impronta dice da dove arriva un movimento: serve a
+# mostrarlo all'utente e ad annullare gli import senza toccare quelli scritti
+# a mano. I movimenti scaricati dalla banca prima che esistesse «bank:»
+# portano «csv:» e risultano arrivati da un estratto conto.
+PREFISSO_FILE = "csv"
+PREFISSO_BANCA = "bank"
 
-def fingerprint(account_id: str, giorno: date, importo: Decimal, esercente: str) -> str:
+
+def fingerprint(
+    account_id: str,
+    giorno: date,
+    importo: Decimal,
+    esercente: str,
+    prefisso: str = PREFISSO_FILE,
+) -> str:
     """Impronta di una riga: stessa data, importo ed esercente sullo stesso
     conto sono lo stesso movimento, da qualunque file arrivino."""
     base = f"{account_id}|{giorno.isoformat()}|{abs(importo):.2f}|{esercente.strip().lower()}"
-    return "csv:" + hashlib.sha1(base.encode("utf-8")).hexdigest()
+    return f"{prefisso}:" + hashlib.sha1(base.encode("utf-8")).hexdigest()
+
+
+def bank_fingerprint(account_id: str, riferimento: str) -> str:
+    """
+    Impronta di un movimento che la banca identifica con un proprio codice.
+
+    Più affidabile del contenuto: fra una lettura e l'altra la banca può
+    cambiare la descrizione di un movimento, e con l'impronta sul testo
+    diventerebbe un movimento nuovo.
+    """
+    base = f"{account_id}|{riferimento}"
+    return f"{PREFISSO_BANCA}:" + hashlib.sha1(base.encode("utf-8")).hexdigest()
+
+
+def origine_movimento(provider_transaction_id: Optional[str]) -> str:
+    """«bank», «file» o «manual»: da dove arriva un movimento."""
+    if not provider_transaction_id:
+        return "manual"
+    if provider_transaction_id.startswith(f"{PREFISSO_BANCA}:"):
+        return "bank"
+    return "file"
 
 
 class ImportService:
@@ -32,40 +69,44 @@ class ImportService:
         self.rules = MerchantRuleRepository(db)
         self.categories = CategoryRepository(db)
 
-    def import_rows(self, user_id: str, account_id: str, rows: Iterable) -> dict:
+    def import_rows(
+        self,
+        user_id: str,
+        account_id: str,
+        rows: Iterable,
+        prefisso: str = PREFISSO_FILE,
+        extra: Optional[dict] = None,
+    ) -> dict:
         """
         Inserisce le righe che non esistono già. Restituisce quante sono
         entrate, quante erano doppie e quante restano da categorizzare.
+
+        Una riga può portare la propria `impronta` (i movimenti della banca
+        che hanno un codice); le altre la ricevono dal contenuto.
         """
         categorie = {c.id: c for c in self.categories.get_user_categories(user_id)}
 
-        righe = list(rows)
+        righe = []
+        for r in rows:
+            importo = Decimal(str(r.amount))
+            if importo == 0:
+                continue
+            esercente = (r.merchant or "").strip() or "Movimento importato"
+            impronta = getattr(r, "impronta", None) or fingerprint(
+                account_id, r.date, importo, esercente, prefisso
+            )
+            righe.append((r, importo, esercente, impronta))
 
         # Due caffè da un euro nello stesso bar lo stesso giorno sono due
         # movimenti veri, non un doppione: dal file si conta quante copie
         # esistono, e si accetta di arrivare a quel numero.
-        copie = Counter(
-            fingerprint(
-                account_id,
-                r.date,
-                Decimal(str(r.amount)),
-                (r.merchant or "").strip() or "Movimento importato",
-            )
-            for r in righe
-            if Decimal(str(r.amount)) != 0
-        )
+        copie = Counter(impronta for _, _, _, impronta in righe)
 
         imported = skipped = needs_review = 0
         inserite: Counter = Counter()
         nuovi: list[Transaction] = []
 
-        for r in righe:
-            importo = Decimal(str(r.amount))
-            if importo == 0:
-                continue
-            esercente = (r.merchant or "").strip() or "Movimento importato"
-            impronta = fingerprint(account_id, r.date, importo, esercente)
-
+        for r, importo, esercente, impronta in righe:
             if impronta not in inserite:
                 inserite[impronta] = self._quanti_esistono(
                     user_id, account_id, r.date, importo, esercente, impronta
@@ -97,6 +138,7 @@ class ImportService:
                 category=categoria.name if categoria else None,
                 needs_review=da_rivedere,
                 provider_transaction_id=impronta,
+                extra_data=dict(extra) if extra else None,
             ))
             imported += 1
 
@@ -111,23 +153,41 @@ class ImportService:
         }
 
     def count_imported(self, user_id: str, account_id: Optional[str] = None) -> int:
-        """Quanti movimenti portano l'impronta di un import."""
+        """Quanti movimenti arrivano da un file o dalla banca."""
         return self._query_imported(user_id, account_id).count()
 
     def delete_imported(self, user_id: str, account_id: Optional[str] = None) -> int:
-        """Cancella i movimenti importati, lasciando quelli scritti a mano."""
+        """
+        Cancella i movimenti arrivati da un file o dalla banca, lasciando
+        quelli scritti a mano.
+
+        I conti collegati alla banca ripartono da capo: senza, la prossima
+        sincronizzazione rileggerebbe solo l'ultima settimana e i movimenti
+        appena cancellati non tornerebbero più.
+        """
         righe = self._query_imported(user_id, account_id).all()
         for riga in righe:
             self.db.delete(riga)
+
+        collegamenti = self.db.query(BankAccountLink).filter(
+            BankAccountLink.user_id == user_id
+        )
+        if account_id:
+            collegamenti = collegamenti.filter(BankAccountLink.account_id == account_id)
+        collegamenti.update(
+            {BankAccountLink.last_synced_on: None}, synchronize_session=False
+        )
+
         self.db.commit()
         return len(righe)
 
     def _query_imported(self, user_id: str, account_id: Optional[str]):
-        # L'impronta degli import comincia per "csv:", qualunque sia il
-        # formato del file di partenza.
         q = self.db.query(Transaction).filter(
             Transaction.user_id == user_id,
-            Transaction.provider_transaction_id.like("csv:%"),
+            or_(
+                Transaction.provider_transaction_id.like(f"{PREFISSO_FILE}:%"),
+                Transaction.provider_transaction_id.like(f"{PREFISSO_BANCA}:%"),
+            ),
         )
         if account_id:
             q = q.filter(Transaction.account_id == account_id)
@@ -139,11 +199,10 @@ class ImportService:
         """
         Quanti movimenti identici a questo ci sono già.
 
-        Per impronta si riconoscono i file già importati; per contenuto,
-        i movimenti scritti a mano prima dell'import.
+        Per impronta si riconoscono i file già importati e i movimenti della
+        banca già scaricati; per contenuto, i movimenti scritti a mano prima
+        dell'import o arrivati da un'altra fonte con lo stesso esercente.
         """
-        from sqlalchemy import func, or_
-
         return (
             self.db.query(Transaction.id)
             .filter(

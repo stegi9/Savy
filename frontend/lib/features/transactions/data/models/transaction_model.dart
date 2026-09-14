@@ -18,6 +18,9 @@ class TransactionModel {
   /// Conto di destinazione, solo per i trasferimenti.
   final String? transferAccountId;
 
+  /// Da dove è arrivato: 'bank', 'file' o 'manual'.
+  final String? source;
+
   TransactionModel({
     required this.id,
     required this.userId,
@@ -33,6 +36,7 @@ class TransactionModel {
     this.needsReview = false,
     this.accountId,
     this.transferAccountId,
+    this.source,
   });
 
   factory TransactionModel.fromJson(Map<String, dynamic> json) {
@@ -55,6 +59,7 @@ class TransactionModel {
       needsReview: json['needs_review'] as bool? ?? false,
       accountId: json['account_id'] as String?,
       transferAccountId: json['transfer_account_id'] as String?,
+      source: json['source'] as String?,
     );
   }
 

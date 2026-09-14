@@ -280,6 +280,9 @@ class RigaBanca:
     merchant: str
     description: Optional[str] = None
     category_id: Optional[str] = None
+    # Il codice con cui la banca identifica il movimento, se lo dà.
+    riferimento: Optional[str] = None
+    impronta: Optional[str] = None
 
 
 def riga_da_transazione(t: dict) -> Optional[RigaBanca]:
@@ -328,9 +331,11 @@ def riga_da_transazione(t: dict) -> Optional[RigaBanca]:
     descrizione = causale[:1000] if controparte and causale else None
 
     importo = float(abs(grezzo))
+    riferimento = str(t.get("entry_reference") or t.get("transaction_id") or "").strip()
     return RigaBanca(
         date=giorno,
         amount=-importo if uscita else importo,
         merchant=esercente,
         description=descrizione,
+        riferimento=riferimento or None,
     )

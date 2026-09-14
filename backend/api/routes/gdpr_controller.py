@@ -16,6 +16,7 @@ from repositories.user_repository import UserRepository
 from repositories.transaction_repository import TransactionRepository
 from repositories.category_repository import CategoryRepository
 from repositories.recurring_bill_repository import RecurringBillRepository
+from services.import_service import origine_movimento
 from services.email_service import get_email_service
 import structlog
 
@@ -74,7 +75,7 @@ async def export_user_data(
                 "name": cat.name,
                 "icon": cat.icon,
                 "color": cat.color,
-                "type": cat.type,
+                "type": cat.category_type,
                 "budget_monthly": float(cat.budget_monthly) if cat.budget_monthly else None,
                 "created_at": cat.created_at.isoformat() if hasattr(cat, 'created_at') and cat.created_at else None,
             })
@@ -87,23 +88,26 @@ async def export_user_data(
                 "amount": float(txn.amount),
                 "description": txn.description,
                 "transaction_date": txn.transaction_date.isoformat() if txn.transaction_date else None,
-                "type": txn.type,
+                "type": txn.transaction_type,
+                "account_id": txn.account_id,
+                # Da dove arriva: «bank», «file» o «manual».
+                "source": origine_movimento(txn.provider_transaction_id),
                 "category_id": txn.category_id,
                 "merchant": txn.merchant if hasattr(txn, 'merchant') else None,
                 "created_at": txn.created_at.isoformat() if hasattr(txn, 'created_at') and txn.created_at else None,
             })
         
         # Recurring Bills
-        bills = bill_repo.get_user_bills(current_user.id)
+        bills = bill_repo.get_by_user(current_user.id)
         for bill in bills:
             user_data["recurring_bills"].append({
                 "id": bill.id,
                 "name": bill.name,
                 "amount": float(bill.amount),
-                "frequency": bill.frequency,
-                "next_due_date": bill.next_due_date.isoformat() if bill.next_due_date else None,
-                "provider": bill.provider if hasattr(bill, 'provider') else None,
-                "is_active": bill.is_active if hasattr(bill, 'is_active') else None,
+                "due_day": bill.due_day,
+                "category": bill.category,
+                "provider": bill.provider,
+                "is_active": bill.is_active,
             })
         
         # Convert to JSON

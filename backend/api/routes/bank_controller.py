@@ -45,7 +45,7 @@ from services.enable_banking import (
     optional_bank_credentials,
     riga_da_transazione,
 )
-from services.import_service import ImportService
+from services.import_service import PREFISSO_BANCA, ImportService, bank_fingerprint
 from services.statement_ai import categorize_rows
 
 logger = structlog.get_logger()
@@ -646,7 +646,30 @@ async def sync(
                 errori.append(f"{connessione.aspsp_name}: {e.message}")
                 continue
 
-            righe = [r for r in map(riga_da_transazione, transazioni) if r is not None]
+            righe, gia_viste = [], set()
+            in_attesa = ripetute = 0
+            for transazione in transazioni:
+                riga = riga_da_transazione(transazione)
+                if riga is None:
+                    if (transazione.get("status") or "BOOK").upper() != "BOOK":
+                        in_attesa += 1
+                    continue
+                if riga.riferimento:
+                    # Codice, data e importo insieme: un codice da solo non è
+                    # garantito unico, e unire due spese vere sarebbe peggio
+                    # di un doppione.
+                    riga.impronta = bank_fingerprint(
+                        link.account_id,
+                        f"{riga.riferimento}|{riga.date.isoformat()}|{riga.amount:.2f}",
+                    )
+                    # La stessa voce ripetuta dalla banca, per esempio a
+                    # cavallo fra due pagine, è un movimento solo.
+                    if riga.impronta in gia_viste:
+                        ripetute += 1
+                        continue
+                    gia_viste.add(riga.impronta)
+                righe.append(riga)
+
             esito = {"imported": 0, "skipped_duplicates": 0, "needs_review": 0}
             if righe:
                 assegnate = await categorize_rows(
@@ -658,13 +681,32 @@ async def sync(
                 )
                 for riga, categoria in zip(righe, assegnate):
                     riga.category_id = categoria
-                esito = importer.import_rows(current_user.id, link.account_id, righe)
+                esito = importer.import_rows(
+                    current_user.id,
+                    link.account_id,
+                    righe,
+                    prefisso=PREFISSO_BANCA,
+                    extra={"source": "bank", "bank": connessione.aspsp_name},
+                )
 
             link.last_synced_on = oggi
             for chiave in totale:
                 totale[chiave] += esito[chiave]
+            date_ricevute = [r.date for r in righe]
+            # Quello che la banca ha mandato davvero: senza, l'utente non può
+            # capire se «90 giorni» sono arrivati o se la banca ne dà meno.
             per_conto.append(
-                {"bank": connessione.aspsp_name, "name": link.name, **esito}
+                {
+                    "bank": connessione.aspsp_name,
+                    "name": link.name,
+                    **esito,
+                    "requested_from": dal.isoformat(),
+                    "received": len(righe),
+                    "pending": in_attesa,
+                    "repeated": ripetute,
+                    "first_date": min(date_ricevute).isoformat() if date_ricevute else None,
+                    "last_date": max(date_ricevute).isoformat() if date_ricevute else None,
+                }
             )
         connessione.last_synced_at = adesso
 

@@ -411,6 +411,90 @@ def test_nessun_conto_condiviso_resta_leggibile(test_client, intestazioni, banca
     assert "Activate by linking accounts" in esito["message"]
 
 
+def _abbina(client, headers, collegamento):
+    conto = _conto(client, headers)
+    r = client.put(
+        f"/api/v1/bank/links/{collegamento['accounts'][0]['id']}",
+        json={"account_id": conto},
+        headers=headers,
+    )
+    assert r.status_code == 200, r.text
+    return conto
+
+
+def _sincronizza(client, headers):
+    r = client.post("/api/v1/bank/sync", headers=headers)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_la_stessa_voce_ripetuta_dalla_banca_entra_una_volta(
+    test_client, intestazioni, banca
+):
+    voce = {**_tx("12.00", "DBDT", date.today().isoformat(), "FARMACIA"),
+            "entry_reference": "E-1"}
+    # A cavallo fra due pagine la banca ripete la stessa voce.
+    banca["transazioni"] = [[voce], [dict(voce)]]
+    _abbina(test_client, intestazioni, _collega(test_client, intestazioni))
+
+    esito = _sincronizza(test_client, intestazioni)
+    assert esito["imported"] == 1
+    [conto] = esito["accounts"]
+    assert conto["received"] == 1 and conto["repeated"] == 1
+
+
+def test_esito_dice_periodo_e_origine(test_client, intestazioni, banca):
+    _abbina(test_client, intestazioni, _collega(test_client, intestazioni))
+    oggi = date.today()
+
+    [conto] = _sincronizza(test_client, intestazioni)["accounts"]
+    assert conto["requested_from"] == (oggi - timedelta(days=90)).isoformat()
+    assert conto["first_date"] == (oggi - timedelta(days=3)).isoformat()
+    assert conto["last_date"] == (oggi - timedelta(days=1)).isoformat()
+    assert conto["received"] == 3 and conto["pending"] == 1
+
+    movimenti = test_client.get(
+        "/api/v1/transactions/", headers=intestazioni
+    ).json()["data"]["transactions"]
+    assert {m["source"] for m in movimenti} == {"bank"}
+
+
+def test_descrizione_cambiata_con_lo_stesso_codice_non_raddoppia(
+    test_client, intestazioni, banca
+):
+    ieri = (date.today() - timedelta(days=1)).isoformat()
+    banca["transazioni"] = [[{
+        **_tx("30.00", "DBDT", ieri, causale="PAGAMENTO POS 1234 ESSELUNGA"),
+        "entry_reference": "R-9",
+    }]]
+    _abbina(test_client, intestazioni, _collega(test_client, intestazioni))
+    assert _sincronizza(test_client, intestazioni)["imported"] == 1
+
+    # Alla lettura dopo, la banca ha riscritto la causale.
+    banca["transazioni"] = [[{
+        **_tx("30.00", "DBDT", ieri, causale="ESSELUNGA SPA MILANO"),
+        "entry_reference": "R-9",
+    }]]
+    di_nuovo = _sincronizza(test_client, intestazioni)
+    assert di_nuovo["imported"] == 0
+    assert di_nuovo["skipped_duplicates"] == 1
+
+
+def test_eliminare_gli_importati_fa_riscaricare_i_90_giorni(
+    test_client, intestazioni, banca
+):
+    _abbina(test_client, intestazioni, _collega(test_client, intestazioni))
+    assert _sincronizza(test_client, intestazioni)["imported"] == 3
+
+    r = test_client.delete("/api/v1/transactions/imported", headers=intestazioni)
+    assert r.json()["data"]["deleted"] == 3
+
+    banca["chiamate"].clear()
+    assert _sincronizza(test_client, intestazioni)["imported"] == 3
+    lettura = [c for c in banca["chiamate"] if c[1].startswith("/accounts/")][0]
+    assert lettura[2]["date_from"] == (date.today() - timedelta(days=90)).isoformat()
+
+
 def test_riga_da_transazione_segno_senza_indicatore():
     riga = eb.riga_da_transazione(
         {"transaction_amount": {"amount": "-12.50"}, "value_date": "2026-09-01"}

@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../../../core/providers/app_providers.dart';
 import '../../../../core/providers/auth_provider.dart';
+import '../../../../core/providers/bank_provider.dart';
 import '../../../../core/theme/savy_palette.dart';
 import '../../../../core/widgets/savy_widgets.dart';
 import '../../../accounts/presentation/providers/accounts_provider.dart';
@@ -72,8 +73,9 @@ class _MyDataSheetState extends ConsumerState<MyDataSheet> {
       context,
       title: 'Eliminare i movimenti importati?',
       message: 'Spariscono i $quanti movimenti arrivati da un estratto '
-          'conto. Quelli che hai scritto a mano restano. Potrai reimportare '
-          'lo stesso file quando vuoi.',
+          'conto o dalla banca. Quelli che hai scritto a mano restano. '
+          'Potrai reimportare i file quando vuoi, e dalla banca, alla '
+          'prossima sincronizzazione, tornano gli ultimi 90 giorni.',
       confirmLabel: 'Elimina',
       destructive: true,
     );
@@ -83,6 +85,7 @@ class _MyDataSheetState extends ConsumerState<MyDataSheet> {
       final eliminati =
           await ref.read(apiClientProvider).deleteImportedTransactions();
       ref.invalidate(importedCountProvider);
+      ref.invalidate(bankConnectionsProvider);
       ref.invalidate(transactionsProvider);
       ref.invalidate(dashboardDataProvider);
       ref.invalidate(spendingReportProvider);
