@@ -61,6 +61,10 @@ PRIMA_SYNC_GIORNI = 90
 # riporta: si rilegge un tratto già letto, e l'import salta i doppioni.
 SOVRAPPOSIZIONE_GIORNI = 7
 ATTESA_MAX = timedelta(hours=1)
+SCADUTO = (
+    "Questo tentativo di collegamento non è più valido: dura un'ora. "
+    "Tocca «Collega una banca» e riprova."
+)
 
 
 def _errore(e: EnableBankingError) -> HTTPException:
@@ -356,11 +360,16 @@ async def callback(
     if code:
         attesa.code = code[:512]
         attesa.error = None
+    elif attesa.code or attesa.connection_id:
+        # La pagina della banca aperta due volte: il primo giro ha dato il
+        # consenso, il secondo, lasciato a metà, torna con un errore. Quel
+        # rifiuto non deve cancellare il consenso già ricevuto.
+        pass
     else:
         attesa.error = (error_description or error or "Autorizzazione annullata.")[:255]
     db.commit()
 
-    if code:
+    if code or attesa.code or attesa.connection_id:
         return _pagina(
             "Fatto, torna su Savy",
             "La banca ha dato il consenso. Torna nell'app: il collegamento si "
@@ -383,10 +392,14 @@ async def auth_status(
     """A che punto è un'autorizzazione: l'app lo chiede mentre aspetta."""
     attesa = db.get(BankAuthRequest, state)
     if attesa is None or attesa.user_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Collegamento scaduto. Riprova.")
+        raise HTTPException(status_code=404, detail=SCADUTO)
+    if attesa.connection_id:
+        return {"status": "connected"}
+    if attesa.code:
+        return {"status": "authorized"}
     if attesa.error:
         return {"status": "error", "message": attesa.error}
-    return {"status": "authorized" if attesa.code else "waiting"}
+    return {"status": "waiting"}
 
 
 class ConnectRequest(BaseModel):
@@ -403,10 +416,17 @@ async def complete_connection(
     """Scambia il codice della banca con una sessione e l'elenco dei conti."""
     attesa = db.get(BankAuthRequest, body.state)
     if attesa is None or attesa.user_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Collegamento scaduto. Riprova.")
-    if attesa.error:
-        raise HTTPException(status_code=400, detail=attesa.error)
+        raise HTTPException(status_code=404, detail=SCADUTO)
+    if attesa.connection_id:
+        # Già completato da una richiesta precedente dell'app, per esempio
+        # prima che il sistema la chiudesse: si restituisce quello.
+        gia = db.get(BankConnection, attesa.connection_id)
+        if gia is not None and gia.user_id == current_user.id:
+            return _connessione(gia)
+        raise HTTPException(status_code=404, detail=SCADUTO)
     if not attesa.code:
+        if attesa.error:
+            raise HTTPException(status_code=400, detail=attesa.error)
         raise HTTPException(
             status_code=409,
             detail=(
@@ -419,6 +439,9 @@ async def complete_connection(
     try:
         sessione = await client.create_session(attesa.code)
     except EnableBankingError as e:
+        # Il codice vale una volta sola: dopo un rifiuto non si riprova con
+        # lo stesso, e chi chiede l'esito deve leggere questo messaggio.
+        _fallita(db, attesa, e.message)
         raise _errore(e)
 
     session_id = str(sessione.get("session_id") or "")
@@ -426,17 +449,14 @@ async def complete_connection(
     if not session_id or not conti:
         if session_id:
             await _chiudi_sessione(client, session_id)
-        db.delete(attesa)
-        db.commit()
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "La banca non ha condiviso nessun conto. Con l'uso gratuito, "
-                "Enable Banking dà accesso solo ai conti collegati nel suo "
-                "pannello («Activate by linking accounts»): collega lì questo "
-                "conto e riprova."
-            ),
+        messaggio = (
+            "La banca non ha condiviso nessun conto. Con l'uso gratuito, "
+            "Enable Banking dà accesso solo ai conti collegati nel suo "
+            "pannello («Activate by linking accounts»): collega lì questo "
+            "conto e riprova."
         )
+        _fallita(db, attesa, messaggio)
+        raise HTTPException(status_code=400, detail=messaggio)
 
     scadenza = _utc_ingenua((sessione.get("access") or {}).get("valid_until")) or (
         datetime.utcnow() + timedelta(days=PRIMA_SYNC_GIORNI)
@@ -485,7 +505,11 @@ async def complete_connection(
         connessione.links.append(link)
 
     db.add(connessione)
-    db.delete(attesa)
+    db.flush()
+    # La riga resta, con il collegamento prodotto: una seconda richiesta
+    # dell'esito deve trovarlo, non sentirsi dire «scaduto».
+    attesa.connection_id = connessione.id
+    attesa.code = None
     db.commit()
     db.refresh(connessione)
 
@@ -496,6 +520,12 @@ async def complete_connection(
         accounts=len(conti),
     )
     return _connessione(connessione)
+
+
+def _fallita(db: Session, attesa: BankAuthRequest, messaggio: str) -> None:
+    attesa.code = None
+    attesa.error = messaggio[:255]
+    db.commit()
 
 
 async def _chiudi_sessione(client: EnableBankingClient, session_id: str) -> None:

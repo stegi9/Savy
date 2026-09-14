@@ -17,8 +17,11 @@ from typing import Any, Optional
 
 import httpx
 import jwt
+import structlog
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from fastapi import Header, HTTPException
+
+logger = structlog.get_logger()
 
 API_URL = "https://api.enablebanking.com"
 
@@ -184,6 +187,16 @@ class EnableBankingClient:
                     502, "Enable Banking non risponde. Riprova tra qualche minuto."
                 )
         if risposta.status_code >= 400:
+            # Senza questa riga, un rifiuto si vede solo come il messaggio
+            # tradotto per l'utente. Il corpo di Enable Banking non contiene
+            # la chiave né il token, che viaggiano solo nella richiesta.
+            logger.warning(
+                "enable_banking_error",
+                method=metodo,
+                path=percorso.split("/")[1] if "/" in percorso else percorso,
+                status=risposta.status_code,
+                body=risposta.text[:500],
+            )
             raise EnableBankingError(risposta.status_code, _messaggio(risposta))
         return risposta.json() if risposta.content else None
 

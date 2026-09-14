@@ -932,6 +932,7 @@ class _AttesaBancaState extends ConsumerState<_AttesaBanca>
   Timer? _timer;
   bool _controllo = false;
   bool _aperta = false;
+  bool _suggerimento = false;
   String? _errore;
 
   @override
@@ -962,15 +963,21 @@ class _AttesaBancaState extends ConsumerState<_AttesaBanca>
     );
   }
 
-  Future<void> _controlla() async {
-    if (_controllo || _errore != null) return;
+  /// Chiede al server a che punto è l'autorizzazione e, se la banca ha dato
+  /// il consenso, completa il collegamento. Restituisce lo stato letto.
+  Future<String?> _controlla() async {
+    if (_controllo || _errore != null) return null;
     _controllo = true;
     final api = ref.read(apiClientProvider);
     try {
       final stato = await api.getBankAuthStatus(widget.attesa.state);
-      if (!mounted) return;
-      switch (stato['status']) {
-        case 'authorized':
+      if (!mounted) return null;
+      final valore = stato['status'] as String?;
+      switch (valore) {
+        // «connected»: già completato da una richiesta precedente, per
+        // esempio prima che il sistema chiudesse l'app. Il server restituisce
+        // lo stesso collegamento.
+        case 'authorized' || 'connected':
           _timer?.cancel();
           final collegamento =
               await api.completeBankConnection(widget.attesa.state);
@@ -984,6 +991,7 @@ class _AttesaBancaState extends ConsumerState<_AttesaBanca>
                 'La banca non ha dato il consenso.');
           }
       }
+      return valore;
     } catch (e) {
       // Un errore di rete durante l'attesa non chiude il foglio: si
       // riprova al giro successivo. Un 4xx invece è definitivo.
@@ -993,9 +1001,15 @@ class _AttesaBancaState extends ConsumerState<_AttesaBanca>
         await BankPendingStore.clear();
         if (mounted) setState(() => _errore = savyErrorMessage(e));
       }
+      return null;
     } finally {
       _controllo = false;
     }
+  }
+
+  Future<void> _hoFinito() async {
+    final stato = await _controlla();
+    if (mounted && stato == 'waiting') setState(() => _suggerimento = true);
   }
 
   Future<void> _annulla() async {
@@ -1032,12 +1046,14 @@ class _AttesaBancaState extends ConsumerState<_AttesaBanca>
           ),
           const _Passo(
             n: 2,
-            testo: 'Autorizza la lettura dei conti.',
+            testo: 'Autorizza la lettura dei conti. Se confermi nell\'app '
+                'della banca, poi torna al browser.',
           ),
           const _Passo(
             n: 3,
-            testo: 'Quando vedi «Fatto, torna su Savy», rientra qui: il '
-                'collegamento si completa da solo.',
+            testo: 'Aspetta la pagina «Fatto, torna su Savy»: solo allora il '
+                'consenso arriva a Savy. Poi rientra qui, il collegamento si '
+                'completa da solo.',
           ),
           const SizedBox(height: 16),
           SavyPrimaryButton(
@@ -1046,6 +1062,15 @@ class _AttesaBancaState extends ConsumerState<_AttesaBanca>
                 : 'Apri la pagina della banca',
             onPressed: widget.attesa.url.isEmpty ? null : _apriBanca,
           ),
+          if (_aperta) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Riaprila solo se l\'hai chiusa prima di finire: ogni volta la '
+              'banca ricomincia da capo.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12.5, color: p.ink3),
+            ),
+          ],
           const SizedBox(height: 16),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -1060,14 +1085,30 @@ class _AttesaBancaState extends ConsumerState<_AttesaBanca>
                   style: TextStyle(fontSize: 13.5, color: p.ink3)),
             ],
           ),
-          const SizedBox(height: 10),
-          Center(
-            child: SavyLink(
-              label: 'Annulla',
-              color: p.ink3,
-              fontSize: 14,
-              onTap: _annulla,
+          if (_suggerimento) ...[
+            const SizedBox(height: 12),
+            _Nota(
+              icona: Icons.info_outline_rounded,
+              colore: p.warn,
+              testo: 'La banca non ha ancora rimandato a Savy. Torna nella '
+                  'scheda del browser: se è ferma su una pagina che si '
+                  'carica, aspetta «Fatto, torna su Savy». Se il server di '
+                  'Savy era inattivo può volerci fino a un minuto.',
             ),
+          ],
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              SavyLink(label: 'Ho finito', fontSize: 14, onTap: _hoFinito),
+              const SizedBox(width: 28),
+              SavyLink(
+                label: 'Annulla',
+                color: p.ink3,
+                fontSize: 14,
+                onTap: _annulla,
+              ),
+            ],
           ),
         ],
       ],

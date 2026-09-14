@@ -34,6 +34,13 @@ class BankAuthRequest(Base):
     aspsp_country = Column(String(2), nullable=False)
     code = Column(String(512), nullable=True)
     error = Column(String(255), nullable=True)
+    # Valorizzato quando il collegamento è stato completato. La riga resta
+    # (sparisce da sola dopo un'ora) perché l'app può chiedere l'esito più
+    # di una volta: dopo un riavvio, o da due controlli ravvicinati. Se la
+    # riga venisse cancellata, la seconda richiesta risponderebbe «scaduto»
+    # a un collegamento riuscito. Niente chiave esterna: il collegamento
+    # può essere sostituito da un rinnovo, e questa riga non deve impedirlo.
+    connection_id = Column(String(36), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
 

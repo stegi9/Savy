@@ -331,6 +331,86 @@ def test_un_altro_utente_non_tocca_il_collegamento(test_client, intestazioni, ba
     assert r.status_code == 404
 
 
+def _autorizza(client, headers):
+    avvio = client.post(
+        "/api/v1/bank/auth", json={"aspsp_name": "Intesa Sanpaolo"}, headers=headers
+    )
+    assert avvio.status_code == 200, avvio.text
+    return avvio.json()["state"]
+
+
+def test_un_rifiuto_dopo_il_consenso_non_lo_cancella(test_client, intestazioni, banca):
+    """La pagina della banca aperta due volte: il primo giro dà il consenso,
+    il secondo, lasciato a metà, torna indietro con un errore. Il consenso
+    già ricevuto deve restare valido."""
+    stato = _autorizza(test_client, intestazioni)
+    test_client.get("/api/v1/bank/callback", params={"state": stato, "code": "codice-1"})
+    pagina = test_client.get(
+        "/api/v1/bank/callback",
+        params={"state": stato, "error": "access_denied", "error_description": "Annullato."},
+    )
+    assert "torna su Savy" in pagina.text
+
+    assert test_client.get(f"/api/v1/bank/auth/{stato}", headers=intestazioni).json() == {
+        "status": "authorized"
+    }
+    r = test_client.post("/api/v1/bank/connections", json={"state": stato}, headers=intestazioni)
+    assert r.status_code == 200, r.text
+
+
+def test_completare_due_volte_restituisce_lo_stesso_collegamento(
+    test_client, intestazioni, banca
+):
+    stato = _autorizza(test_client, intestazioni)
+    test_client.get("/api/v1/bank/callback", params={"state": stato, "code": "codice-1"})
+
+    primo = test_client.post(
+        "/api/v1/bank/connections", json={"state": stato}, headers=intestazioni
+    )
+    assert primo.status_code == 200, primo.text
+
+    # L'app, riaperta, chiede di nuovo: niente «scaduto», né una seconda
+    # chiamata alla banca con un codice che vale una volta sola.
+    sessioni_prima = [c for c in banca["chiamate"] if c[1] == "/sessions"]
+    stato_dopo = test_client.get(f"/api/v1/bank/auth/{stato}", headers=intestazioni).json()
+    assert stato_dopo == {"status": "connected"}
+    secondo = test_client.post(
+        "/api/v1/bank/connections", json={"state": stato}, headers=intestazioni
+    )
+    assert secondo.status_code == 200, secondo.text
+    assert secondo.json()["id"] == primo.json()["id"]
+    assert [c for c in banca["chiamate"] if c[1] == "/sessions"] == sessioni_prima
+
+
+def test_errore_della_banca_resta_leggibile(test_client, intestazioni, banca):
+    """Se Enable Banking rifiuta la sessione, chi richiede l'esito dopo deve
+    leggere quel messaggio, non «collegamento scaduto»."""
+    stato = _autorizza(test_client, intestazioni)
+    test_client.get("/api/v1/bank/callback", params={"state": stato, "code": "codice-1"})
+
+    banca["errore"] = 403
+    r = test_client.post("/api/v1/bank/connections", json={"state": stato}, headers=intestazioni)
+    assert r.status_code == 400
+    messaggio = r.json()["detail"]
+    assert "rifiutato" in messaggio
+
+    banca["errore"] = None
+    esito = test_client.get(f"/api/v1/bank/auth/{stato}", headers=intestazioni).json()
+    assert esito == {"status": "error", "message": messaggio}
+
+
+def test_nessun_conto_condiviso_resta_leggibile(test_client, intestazioni, banca):
+    banca["conti"] = []
+    stato = _autorizza(test_client, intestazioni)
+    test_client.get("/api/v1/bank/callback", params={"state": stato, "code": "codice-1"})
+
+    r = test_client.post("/api/v1/bank/connections", json={"state": stato}, headers=intestazioni)
+    assert r.status_code == 400
+    esito = test_client.get(f"/api/v1/bank/auth/{stato}", headers=intestazioni).json()
+    assert esito["status"] == "error"
+    assert "Activate by linking accounts" in esito["message"]
+
+
 def test_riga_da_transazione_segno_senza_indicatore():
     riga = eb.riga_da_transazione(
         {"transaction_amount": {"amount": "-12.50"}, "value_date": "2026-09-01"}
