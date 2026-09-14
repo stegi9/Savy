@@ -303,11 +303,15 @@ def riga_da_transazione(t: dict) -> Optional[RigaBanca]:
     if grezzo == 0:
         return None
 
-    indicatore = (t.get("credit_debit_indicator") or "").upper()
-    if indicatore == "DBDT":
-        uscita = True
-    elif indicatore == "CRDT":
+    indicatore = (t.get("credit_debit_indicator") or "").strip().upper()
+    if indicatore.startswith("CR"):
         uscita = False
+    elif indicatore.startswith("D"):
+        # ISO 20022 scrive «DBIT», ma se ne trovano varianti: con un confronto
+        # esatto su una sola sigla ogni spesa diventava un'entrata, perché la
+        # banca manda l'importo sempre positivo. Ciò che non è un accredito e
+        # comincia per D è un addebito.
+        uscita = True
     else:
         # Qualche banca non indica il verso e lo mette nel segno.
         uscita = grezzo < 0

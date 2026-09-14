@@ -516,6 +516,9 @@ async def get_user_transactions(
     - **end_date**: Filter params for date range (YYYY-MM-DD)
     """
     try:
+        # Un tetto, perché l'app chiede tutto il periodo: con la banca
+        # collegata sono centinaia di movimenti, non più una manciata.
+        limit = max(1, min(limit, 5000))
         logger.info(
             "get_transactions_request",
             user_id=current_user.id,

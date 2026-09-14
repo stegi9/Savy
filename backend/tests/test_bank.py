@@ -40,7 +40,7 @@ def _tx(importo, verso, giorno, controparte=None, causale=None, stato="BOOK"):
         "status": stato,
     }
     if controparte:
-        t["creditor" if verso == "DBDT" else "debtor"] = {"name": controparte}
+        t["creditor" if verso == "DBIT" else "debtor"] = {"name": controparte}
     if causale:
         t["remittance_information"] = [causale]
     return t
@@ -71,14 +71,14 @@ def banca(monkeypatch, chiave):
         # Due pagine, per verificare che si segua continuation_key.
         "transazioni": [
             [
-                _tx("62.40", "DBDT", (oggi - timedelta(days=3)).isoformat(), "ESSELUNGA"),
+                _tx("62.40", "DBIT", (oggi - timedelta(days=3)).isoformat(), "ESSELUNGA"),
                 _tx("2150.00", "CRDT", (oggi - timedelta(days=2)).isoformat(), "ACME SPA",
                     "Stipendio settembre"),
             ],
             [
-                _tx("19.90", "DBDT", (oggi - timedelta(days=1)).isoformat(),
+                _tx("19.90", "DBIT", (oggi - timedelta(days=1)).isoformat(),
                     causale="PAGAMENTO POS TRENITALIA"),
-                _tx("5.00", "DBDT", oggi.isoformat(), "BAR", stato="PDNG"),
+                _tx("5.00", "DBIT", oggi.isoformat(), "BAR", stato="PDNG"),
             ],
         ],
     }
@@ -431,7 +431,7 @@ def _sincronizza(client, headers):
 def test_la_stessa_voce_ripetuta_dalla_banca_entra_una_volta(
     test_client, intestazioni, banca
 ):
-    voce = {**_tx("12.00", "DBDT", date.today().isoformat(), "FARMACIA"),
+    voce = {**_tx("12.00", "DBIT", date.today().isoformat(), "FARMACIA"),
             "entry_reference": "E-1"}
     # A cavallo fra due pagine la banca ripete la stessa voce.
     banca["transazioni"] = [[voce], [dict(voce)]]
@@ -464,7 +464,7 @@ def test_descrizione_cambiata_con_lo_stesso_codice_non_raddoppia(
 ):
     ieri = (date.today() - timedelta(days=1)).isoformat()
     banca["transazioni"] = [[{
-        **_tx("30.00", "DBDT", ieri, causale="PAGAMENTO POS 1234 ESSELUNGA"),
+        **_tx("30.00", "DBIT", ieri, causale="PAGAMENTO POS 1234 ESSELUNGA"),
         "entry_reference": "R-9",
     }]]
     _abbina(test_client, intestazioni, _collega(test_client, intestazioni))
@@ -472,7 +472,7 @@ def test_descrizione_cambiata_con_lo_stesso_codice_non_raddoppia(
 
     # Alla lettura dopo, la banca ha riscritto la causale.
     banca["transazioni"] = [[{
-        **_tx("30.00", "DBDT", ieri, causale="ESSELUNGA SPA MILANO"),
+        **_tx("30.00", "DBIT", ieri, causale="ESSELUNGA SPA MILANO"),
         "entry_reference": "R-9",
     }]]
     di_nuovo = _sincronizza(test_client, intestazioni)
@@ -493,6 +493,30 @@ def test_eliminare_gli_importati_fa_riscaricare_i_90_giorni(
     assert _sincronizza(test_client, intestazioni)["imported"] == 3
     lettura = [c for c in banca["chiamate"] if c[1].startswith("/accounts/")][0]
     assert lettura[2]["date_from"] == (date.today() - timedelta(days=90)).isoformat()
+
+
+@pytest.mark.parametrize("indicatore", ["DBIT", "DRWT", "DBDT", "dbit"])
+def test_ogni_addebito_e_un_uscita(indicatore):
+    """L'importo arriva sempre positivo: il verso lo dà solo l'indicatore.
+    Riconoscerne una sola sigla trasformava ogni spesa in un'entrata."""
+    riga = eb.riga_da_transazione({
+        "transaction_amount": {"amount": "12.50"},
+        "credit_debit_indicator": indicatore,
+        "booking_date": "2026-09-01",
+        "creditor": {"name": "FARMACIA"},
+    })
+    assert riga.amount == -12.5
+    assert riga.merchant == "FARMACIA"
+
+
+def test_accredito_e_un_entrata():
+    riga = eb.riga_da_transazione({
+        "transaction_amount": {"amount": "1500.00"},
+        "credit_debit_indicator": "CRDT",
+        "booking_date": "2026-09-01",
+        "debtor": {"name": "ACME"},
+    })
+    assert riga.amount == 1500.0
 
 
 def test_riga_da_transazione_segno_senza_indicatore():

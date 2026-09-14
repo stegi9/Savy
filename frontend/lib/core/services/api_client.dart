@@ -354,6 +354,9 @@ class ApiClient {
     final response = await _dio.get('/transactions/', queryParameters: {
       if (categoryId != null) 'category_id': categoryId,
       if (accountId != null) 'account_id': accountId,
+      // Senza, il server ne restituisce 50: con la banca collegata erano
+      // solo gli ultimi giorni, e la lista sembrava incompleta.
+      'limit': 2000,
     });
     // Backend returns {success: true, data: {transactions: [...], count: N}}
     final data = response.data['data'];
