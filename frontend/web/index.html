@@ -8,13 +8,15 @@
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
 
   <!--
-    viewport-fit=cover estende la pagina sotto il notch e la barra inferiore
-    dell'iPhone: senza, l'app installata mostra due fasce bianche.
-    user-scalable=no evita lo zoom accidentale con due dita, che in una web
-    app installata sembra un difetto.
+    Deve essere identico, parola per parola, a quello che Flutter mette al
+    suo posto quando parte: Flutter toglie questo tag e ne scrive uno suo.
+    Se i due fossero diversi (prima c'era viewport-fit=cover), l'iPhone
+    impaginerebbe la pagina due volte con geometrie diverse mentre carica,
+    e nell'app aggiunta alla Home i tocchi finirebbero fuori posto: si
+    scorre, ma i pulsanti non rispondono.
   -->
   <meta name="viewport"
-        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 
   <meta name="description"
         content="Tieni traccia delle spese e ricevi consigli su misura dal tuo coach finanziario.">
@@ -22,16 +24,18 @@
   <!--
     Installazione sulla schermata Home di iPhone. Safari ignora il manifest
     per queste impostazioni e legge solo questi meta tag.
-    black-translucent fa passare l'app sotto la barra di stato, che è ciò che
-    la fa sembrare un'app vera e non una pagina web.
+    La barra di stato resta sopra l'app, non sopra i suoi contenuti:
+    Flutter web non conosce l'altezza della barra, e con black-translucent
+    i pulsanti in alto («Salta») finivano sotto l'orologio, dove iOS tiene
+    i tocchi per sé. L'app si apre comunque a schermo intero, senza Safari.
   -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Savy">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
-  <meta name="theme-color" content="#0A84FF" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#F5F5F7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 
   <link rel="icon" type="image/png" href="favicon.png"/>
