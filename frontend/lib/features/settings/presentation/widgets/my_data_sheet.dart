@@ -24,6 +24,11 @@ class MyDataSheet extends ConsumerStatefulWidget {
   ConsumerState<MyDataSheet> createState() => _MyDataSheetState();
 }
 
+/// Quanti movimenti provengono da un import di estratto conto.
+final importedCountProvider = FutureProvider.autoDispose<int>((ref) async {
+  return ref.read(apiClientProvider).countImportedTransactions();
+});
+
 class _MyDataSheetState extends ConsumerState<MyDataSheet> {
   bool _esportazione = false;
 
@@ -59,6 +64,39 @@ class _MyDataSheetState extends ConsumerState<MyDataSheet> {
       }
     } finally {
       if (mounted) setState(() => _esportazione = false);
+    }
+  }
+
+  Future<void> _eliminaImportati(int quanti) async {
+    final conferma = await savyConfirm(
+      context,
+      title: 'Eliminare i movimenti importati?',
+      message: 'Spariscono i $quanti movimenti arrivati da un estratto '
+          'conto. Quelli che hai scritto a mano restano. Potrai reimportare '
+          'lo stesso file quando vuoi.',
+      confirmLabel: 'Elimina',
+      destructive: true,
+    );
+    if (!conferma) return;
+
+    try {
+      final eliminati =
+          await ref.read(apiClientProvider).deleteImportedTransactions();
+      ref.invalidate(importedCountProvider);
+      ref.invalidate(transactionsProvider);
+      ref.invalidate(dashboardDataProvider);
+      ref.invalidate(spendingReportProvider);
+      ref.read(accountsProvider.notifier).refresh();
+      if (mounted) {
+        savySnack(
+          context,
+          eliminati == 1
+              ? '1 movimento eliminato'
+              : '$eliminati movimenti eliminati',
+        );
+      }
+    } catch (e) {
+      if (mounted) savySnack(context, savyErrorMessage(e), error: true);
     }
   }
 
@@ -109,6 +147,19 @@ class _MyDataSheetState extends ConsumerState<MyDataSheet> {
           label: _esportazione ? 'Preparo il file…' : 'Esporta tutto (JSON)',
           onTap: _esportazione ? () {} : _esporta,
         ),
+        // Compare solo se c'è qualcosa da annullare.
+        ...ref.watch(importedCountProvider).maybeWhen(
+              data: (quanti) => quanti == 0
+                  ? const <Widget>[]
+                  : <Widget>[
+                      SavySheetAction(
+                        icon: Icons.undo_rounded,
+                        label: 'Elimina i $quanti movimenti importati',
+                        onTap: () => _eliminaImportati(quanti),
+                      ),
+                    ],
+              orElse: () => const <Widget>[],
+            ),
         SavySheetAction(
           icon: Icons.delete_forever_outlined,
           label: 'Elimina l\'account',

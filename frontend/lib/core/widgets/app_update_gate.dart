@@ -5,46 +5,91 @@ import '../theme/app_colors.dart';
 import '../theme/savy_palette.dart';
 import 'savy_widgets.dart';
 
-/// Controlla una volta per avvio se esiste una versione più recente
-/// dell'APK e, se sì, la propone in un foglio dal basso.
+/// Controlla se esiste una versione più recente dell'APK e, se sì, la
+/// propone in un foglio dal basso.
+///
+/// Il controllo si ripete quando l'app torna in primo piano dopo un po':
+/// su Android il processo resta vivo per giorni, quindi «una volta per
+/// avvio» significava, in pratica, una volta e basta.
 class AppUpdateGate extends StatefulWidget {
   final Widget child;
 
   const AppUpdateGate({super.key, required this.child});
 
-  /// Una sola verifica per processo: la schermata che ospita il controllo
-  /// viene ricostruita a ogni cambio di scheda.
-  static bool _giaControllato = false;
+  /// Quando è stato fatto l'ultimo controllo, per non ripeterlo a ogni
+  /// cambio di scheda.
+  static DateTime? _ultimoControllo;
+
+  /// Un foglio per volta: la barra di navigazione ricostruisce il gate a
+  /// ogni navigazione.
+  static bool _inCorso = false;
+
+  static const _intervallo = Duration(minutes: 20);
+
+  static bool get _eOra {
+    final ultimo = _ultimoControllo;
+    return ultimo == null || DateTime.now().difference(ultimo) > _intervallo;
+  }
 
   @override
   State<AppUpdateGate> createState() => _AppUpdateGateState();
 }
 
-class _AppUpdateGateState extends State<AppUpdateGate> {
+class _AppUpdateGateState extends State<AppUpdateGate>
+    with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    if (AppUpdateGate._giaControllato || !AppUpdateService.supported) return;
-    AppUpdateGate._giaControllato = true;
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _controlla());
   }
 
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState stato) {
+    if (stato == AppLifecycleState.resumed) _controlla();
+  }
+
   Future<void> _controlla() async {
-    final servizio = AppUpdateService();
-    final aggiornamento = await servizio.check();
-    if (aggiornamento == null || !mounted) return;
-    await showSavySheet<void>(
-      context,
-      scrollable: false,
-      builder: (_) => _FoglioAggiornamento(
-        aggiornamento: aggiornamento,
-        servizio: servizio,
-      ),
-    );
+    if (!AppUpdateService.supported) return;
+    if (AppUpdateGate._inCorso || !AppUpdateGate._eOra) return;
+
+    AppUpdateGate._inCorso = true;
+    AppUpdateGate._ultimoControllo = DateTime.now();
+    try {
+      final servizio = AppUpdateService();
+      final aggiornamento = await servizio.check();
+      if (aggiornamento == null || !mounted) return;
+      await mostraAggiornamento(context, aggiornamento, servizio);
+    } finally {
+      AppUpdateGate._inCorso = false;
+    }
   }
 
   @override
   Widget build(BuildContext context) => widget.child;
+}
+
+/// Propone l'aggiornamento. Usata anche dal controllo manuale in
+/// Impostazioni.
+Future<void> mostraAggiornamento(
+  BuildContext context,
+  AppUpdate aggiornamento,
+  AppUpdateService servizio,
+) {
+  return showSavySheet<void>(
+    context,
+    scrollable: false,
+    builder: (_) => _FoglioAggiornamento(
+      aggiornamento: aggiornamento,
+      servizio: servizio,
+    ),
+  );
 }
 
 class _FoglioAggiornamento extends StatefulWidget {

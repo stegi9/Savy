@@ -16,6 +16,7 @@ from repositories.merchant_rule_repository import MerchantRuleRepository
 from services.llm_service import categorize_with_ai
 from services.ai.credentials import AiCredentials, ai_credentials
 from services.account_service import AccountService
+from services.import_service import ImportService
 from services.statement_ai import (
     ai_guess_mapping,
     ai_rows_from_text,
@@ -327,6 +328,35 @@ class ImportRequest(BaseModel):
     rows: List[ImportRow] = Field(..., min_length=1, max_length=5000)
 
 
+@router.get("/imported", response_model=StandardResponse)
+async def count_imported(
+    account_id: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Quanti movimenti arrivano da un import di estratto conto."""
+    n = ImportService(db).count_imported(current_user.id, account_id)
+    return {"success": True, "data": {"count": n}}
+
+
+@router.delete("/imported", response_model=StandardResponse)
+async def delete_imported(
+    account_id: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Cancella i movimenti arrivati da un import.
+
+    Serve quando un file è stato letto male, o si è importato il conto
+    sbagliato: senza, l'unica strada sarebbe cancellarli uno per uno. I
+    movimenti scritti a mano non vengono toccati.
+    """
+    n = ImportService(db).delete_imported(current_user.id, account_id)
+    logger.info("imported_transactions_deleted", user_id=current_user.id, count=n)
+    return {"success": True, "data": {"deleted": n}}
+
+
 @router.post("/import/analyze", response_model=StandardResponse)
 async def analyze_statement(
     file: UploadFile = File(...),
@@ -454,8 +484,6 @@ async def import_transactions(
     niente. Le regole di categorizzazione si applicano subito; il resto
     resta da categorizzare, senza chiamare l'AI riga per riga.
     """
-    from services.import_service import ImportService
-
     account = AccountService(db).repo.get(request.account_id, current_user.id)
     if not account:
         raise HTTPException(status_code=404, detail="Conto non trovato")

@@ -597,6 +597,19 @@ class ApiClient {
     await _dio.delete('/accounts/$accountId');
   }
 
+  /// Quanti movimenti provengono da un import di estratto conto.
+  Future<int> countImportedTransactions() async {
+    final response = await _dio.get('/transactions/imported');
+    return (response.data['data']['count'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Cancella i movimenti arrivati da un import, lasciando quelli scritti
+  /// a mano. Restituisce quanti ne ha eliminati.
+  Future<int> deleteImportedTransactions() async {
+    final response = await _dio.delete('/transactions/imported');
+    return (response.data['data']['deleted'] as num?)?.toInt() ?? 0;
+  }
+
   /// Manda l'estratto conto al server, che lo legge e restituisce i
   /// movimenti già categorizzati dove ha potuto.
   ///

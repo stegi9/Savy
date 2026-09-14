@@ -358,3 +358,66 @@ def test_una_categoria_di_un_altro_utente_viene_ignorata(test_client, auth_heade
         "/api/v1/transactions/", headers=auth_headers
     ).json()["data"]["transactions"][0]
     assert tx["category_id"] is None
+
+
+# =============================================================================
+# ANNULLARE UN IMPORT
+# =============================================================================
+
+def test_cancella_i_movimenti_importati(test_client, auth_headers):
+    conto = _conto(test_client, auth_headers)
+    righe = _analizza(
+        test_client, auth_headers, "estratto.csv", CSV.encode("utf-8")
+    ).json()["data"]["rows"]
+    test_client.post(
+        "/api/v1/transactions/import",
+        json={"account_id": conto, "rows": righe},
+        headers=auth_headers,
+    )
+    # Un movimento scritto a mano, che non deve sparire.
+    test_client.post(
+        "/api/v1/transactions/",
+        json={"merchant": "Scritto a mano", "amount": 5.0, "date": "2026-09-14",
+              "account_id": conto, "auto_categorize": False},
+        headers=auth_headers,
+    )
+
+    conteggio = test_client.get("/api/v1/transactions/imported", headers=auth_headers)
+    assert conteggio.json()["data"]["count"] == 3
+
+    r = test_client.delete("/api/v1/transactions/imported", headers=auth_headers)
+    assert r.status_code == 200
+    assert r.json()["data"]["deleted"] == 3
+
+    rimasti = test_client.get(
+        "/api/v1/transactions/", headers=auth_headers
+    ).json()["data"]["transactions"]
+    assert [t["merchant"] for t in rimasti] == ["Scritto a mano"]
+    assert test_client.get(
+        "/api/v1/transactions/imported", headers=auth_headers
+    ).json()["data"]["count"] == 0
+
+
+def test_cancella_solo_i_propri(test_client, auth_headers):
+    conto = _conto(test_client, auth_headers)
+    righe = _analizza(
+        test_client, auth_headers, "estratto.csv", CSV.encode("utf-8")
+    ).json()["data"]["rows"]
+    test_client.post(
+        "/api/v1/transactions/import",
+        json={"account_id": conto, "rows": righe},
+        headers=auth_headers,
+    )
+
+    r = test_client.post(
+        "/api/v1/auth/register",
+        json={"email": "altro@example.com", "password": "TestPass123!",
+              "full_name": "Altro"},
+    )
+    altri = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    assert test_client.delete(
+        "/api/v1/transactions/imported", headers=altri
+    ).json()["data"]["deleted"] == 0
+    assert test_client.get(
+        "/api/v1/transactions/imported", headers=auth_headers
+    ).json()["data"]["count"] == 3

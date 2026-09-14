@@ -90,6 +90,29 @@ class ImportService:
             "needs_review": needs_review,
         }
 
+    def count_imported(self, user_id: str, account_id: Optional[str] = None) -> int:
+        """Quanti movimenti portano l'impronta di un import."""
+        return self._query_imported(user_id, account_id).count()
+
+    def delete_imported(self, user_id: str, account_id: Optional[str] = None) -> int:
+        """Cancella i movimenti importati, lasciando quelli scritti a mano."""
+        righe = self._query_imported(user_id, account_id).all()
+        for riga in righe:
+            self.db.delete(riga)
+        self.db.commit()
+        return len(righe)
+
+    def _query_imported(self, user_id: str, account_id: Optional[str]):
+        # L'impronta degli import comincia per "csv:", qualunque sia il
+        # formato del file di partenza.
+        q = self.db.query(Transaction).filter(
+            Transaction.user_id == user_id,
+            Transaction.provider_transaction_id.like("csv:%"),
+        )
+        if account_id:
+            q = q.filter(Transaction.account_id == account_id)
+        return q
+
     def _esiste(self, user_id, account_id, giorno, importo, esercente, impronta) -> bool:
         q = self.db.query(Transaction.id).filter(
             Transaction.user_id == user_id,

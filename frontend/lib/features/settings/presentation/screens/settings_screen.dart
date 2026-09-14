@@ -13,6 +13,8 @@ import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/savy_widgets.dart';
 import '../../../accounts/presentation/providers/accounts_provider.dart';
 import '../../../../core/providers/app_lock_provider.dart';
+import '../../../../core/services/app_update_service.dart';
+import '../../../../core/widgets/app_update_gate.dart';
 import '../../../../core/services/biometric_auth_service.dart';
 import '../widgets/my_data_sheet.dart';
 import '../widgets/sessions_sheet.dart';
@@ -30,6 +32,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   /// Valori delle notifiche appena cambiati, in attesa che il server li
   /// confermi: l'interruttore risponde subito invece di aspettare la rete.
   final Map<String, bool> _notifiche = {};
+
+  bool _cercaAggiornamenti = false;
 
   double _num(dynamic v) =>
       v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
@@ -297,10 +301,37 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 style: TextStyle(fontSize: 11.5, color: p.ink3),
               ),
             ),
+            if (AppUpdateService.supported)
+              Center(
+                child: SavyLink(
+                  label: _cercaAggiornamenti
+                      ? 'Controllo…'
+                      : 'Cerca aggiornamenti',
+                  color: p.ink3,
+                  fontSize: 12.5,
+                  onTap: _cercaAggiornamenti ? null : _controllaAggiornamenti,
+                ),
+              ),
           ],
         ),
       ),
     );
+  }
+
+  /// Controllo manuale della versione: l'automatico c'è, ma quando si
+  /// aspetta un aggiornamento appena pubblicato serve poterlo chiedere.
+  Future<void> _controllaAggiornamenti() async {
+    setState(() => _cercaAggiornamenti = true);
+    final servizio = AppUpdateService();
+    final aggiornamento = await servizio.check();
+    if (!mounted) return;
+    setState(() => _cercaAggiornamenti = false);
+
+    if (aggiornamento == null) {
+      savySnack(context, 'Savy è già aggiornata');
+      return;
+    }
+    await mostraAggiornamento(context, aggiornamento, servizio);
   }
 
   Future<void> _aggiorna(String chiave, bool valore) async {
