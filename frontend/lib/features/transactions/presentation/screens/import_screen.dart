@@ -56,8 +56,10 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
     final file = risultato?.files.firstOrNull;
     if (file == null) return;
     final nome = file.name.toLowerCase();
-    if (nome.endsWith('.xlsx') || nome.endsWith('.xls') || nome.endsWith('.pdf')) {
-      setState(() => _errore = 'Serve un file CSV: nell'export della banca '
+    if (nome.endsWith('.xlsx') ||
+        nome.endsWith('.xls') ||
+        nome.endsWith('.pdf')) {
+      setState(() => _errore = 'Serve un file CSV: quando esporti dalla banca '
           'scegli «CSV» invece di Excel o PDF.');
       return;
     }
