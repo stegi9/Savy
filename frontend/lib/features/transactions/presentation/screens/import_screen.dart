@@ -1,22 +1,23 @@
-import 'dart:convert';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/providers/ai_provider.dart';
 import '../../../../core/providers/app_providers.dart';
-import '../../../../core/providers/preferences_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/savy_palette.dart';
-import '../../../../core/utils/csv_statement.dart';
+import '../../../../core/utils/category_icons.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/savy_widgets.dart';
 import '../../../accounts/presentation/providers/accounts_provider.dart';
 
-/// Import di un estratto conto CSV, in tre passi: file e conto, colonne,
-/// esito. La mappatura delle colonne viene ricordata per banca, così la
-/// seconda volta il passo di mezzo è già compilato.
+/// Import di un estratto conto: CSV, Excel o PDF.
+///
+/// Il file lo legge il server, che riconosce le colonne dalle intestazioni
+/// e, dove non bastano — o quando è un PDF — lo fa leggere al modello
+/// dell'utente. Qui si sceglie il file, si guarda l'anteprima e si
+/// conferma: nessuna colonna da indicare a mano.
 class ImportScreen extends ConsumerStatefulWidget {
   const ImportScreen({super.key});
 
@@ -27,15 +28,16 @@ class ImportScreen extends ConsumerStatefulWidget {
 class _ImportScreenState extends ConsumerState<ImportScreen> {
   int _passo = 0;
   String? _nomeFile;
-  CsvTable? _tabella;
-  CsvMapping? _mappatura;
   String? _conto;
+  bool _analisi = false;
   bool _invio = false;
   String? _errore;
-  Map<String, dynamic>? _esito;
-  List<String> _scarti = const [];
 
-  static String _chiaveMappatura(String firma) => 'csv_mapping:$firma';
+  /// Movimenti proposti dal server, con la categoria già scelta dove è
+  /// stato possibile. L'utente può correggerla prima di importare.
+  List<Map<String, dynamic>> _righe = [];
+  Map<String, dynamic> _analisiInfo = const {};
+  Map<String, dynamic>? _esito;
 
   @override
   void initState() {
@@ -46,75 +48,87 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
 
   Future<void> _scegliFile() async {
     setState(() => _errore = null);
-    // Nessun filtro per tipo: Android lo applica sul MIME, e i CSV delle
-    // banche arrivano spesso come text/plain o vnd.ms-excel, quindi con
-    // il filtro «csv» restavano grigi e non si potevano scegliere.
+    // Nessun filtro per tipo: Android lo applica sul MIME, e i file delle
+    // banche arrivano con le etichette più varie.
     final risultato = await FilePicker.pickFiles(
       type: FileType.any,
       withData: true,
     );
     final file = risultato?.files.firstOrNull;
     if (file == null) return;
-    final nome = file.name.toLowerCase();
-    if (nome.endsWith('.xlsx') ||
-        nome.endsWith('.xls') ||
-        nome.endsWith('.pdf')) {
-      setState(() => _errore = 'Serve un file CSV: quando esporti dalla banca '
-          'scegli «CSV» invece di Excel o PDF.');
-      return;
-    }
+
     final byte = file.bytes;
     if (byte == null) {
       setState(() => _errore = 'Non sono riuscito a leggere il file.');
       return;
     }
 
-    final tabella = CsvStatement.parse(byte);
-    if (tabella.isEmpty) {
-      setState(() => _errore = 'Il file è vuoto, o non è un CSV.');
-      return;
-    }
-
-    // Prima la mappatura ricordata per questa banca, poi un'ipotesi dai
-    // nomi delle colonne, altrimenti si parte da zero.
-    final salvata = ref
-        .read(sharedPreferencesProvider)
-        .getString(_chiaveMappatura(tabella.signature));
-    CsvMapping? mappatura;
-    if (salvata != null) {
-      try {
-        mappatura = CsvMapping.fromJson(
-            (jsonDecode(salvata) as Map).cast<String, dynamic>());
-      } catch (_) {
-        mappatura = null;
-      }
-    }
-    mappatura ??= CsvStatement.guessMapping(tabella);
-
     setState(() {
       _nomeFile = file.name;
-      _tabella = tabella;
-      _mappatura = mappatura ?? const CsvMapping(date: -1, merchant: -1);
+      _analisi = true;
+      _errore = null;
       _passo = 1;
+    });
+
+    try {
+      final analisi = await ref.read(apiClientProvider).analyzeStatement(
+            filename: file.name,
+            bytes: byte,
+          );
+      if (!mounted) return;
+      setState(() {
+        _righe = ((analisi['rows'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((r) => r.cast<String, dynamic>())
+            .toList();
+        _analisiInfo = analisi;
+        _analisi = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _analisi = false;
+        _passo = 0;
+        _errore = savyErrorMessage(
+          e,
+          'Non sono riuscito a leggere il file. Riprova, oppure esporta '
+          'dalla banca un altro formato.',
+        );
+      });
+    }
+  }
+
+  Future<void> _cambiaCategoria(int indice) async {
+    final riga = _righe[indice];
+    final entrata = (riga['amount'] as num) > 0;
+    final categorie = (ref.read(categoriesProvider).valueOrNull ?? const [])
+        .whereType<Map>()
+        .map((c) => c.cast<String, dynamic>())
+        .where((c) =>
+            (c['category_type'] ?? 'expense') ==
+            (entrata ? 'income' : 'expense'))
+        .toList(growable: false);
+
+    final scelta = await showSavySheet<Map<String, dynamic>>(
+      context,
+      builder: (sheetContext) => _SceltaCategoria(
+        categorie: categorie,
+        attuale: riga['category_id'] as String?,
+      ),
+    );
+    if (scelta == null || !mounted) return;
+
+    setState(() {
+      riga['category_id'] = scelta['id'];
+      riga['category_name'] = scelta['name'];
+      riga['category_color'] = scelta['color'];
+      riga['category_icon'] = scelta['icon'];
     });
   }
 
-  ({List<StatementRow> righe, List<String> scarti})? get _anteprima {
-    final t = _tabella;
-    final m = _mappatura;
-    if (t == null || m == null || !m.isComplete) return null;
-    return CsvStatement.apply(t, m);
-  }
-
   Future<void> _importa() async {
-    final anteprima = _anteprima;
     final conto = _conto;
-    if (anteprima == null || conto == null) return;
-    if (anteprima.righe.isEmpty) {
-      setState(() => _errore = 'Con queste colonne non esce nessuna riga '
-          'leggibile: controlla data e importo.');
-      return;
-    }
+    if (conto == null || _righe.isEmpty) return;
 
     setState(() {
       _invio = true;
@@ -123,11 +137,17 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
     try {
       final esito = await ref.read(apiClientProvider).importTransactions(
             accountId: conto,
-            rows: anteprima.righe.map((r) => r.toJson()).toList(),
-          );
-      await ref.read(sharedPreferencesProvider).setString(
-            _chiaveMappatura(_tabella!.signature),
-            jsonEncode(_mappatura!.toJson()),
+            rows: _righe
+                .map((r) => {
+                      'date': r['date'],
+                      'amount': r['amount'],
+                      'merchant': r['merchant'],
+                      if (r['description'] != null)
+                        'description': r['description'],
+                      if (r['category_id'] != null)
+                        'category_id': r['category_id'],
+                    })
+                .toList(),
           );
       ref.invalidate(transactionsProvider);
       ref.invalidate(dashboardDataProvider);
@@ -136,7 +156,6 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
       if (mounted) {
         setState(() {
           _esito = esito;
-          _scarti = anteprima.scarti;
           _passo = 2;
           _invio = false;
         });
@@ -150,6 +169,17 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
         });
       }
     }
+  }
+
+  void _ricomincia() {
+    setState(() {
+      _passo = 0;
+      _righe = [];
+      _analisiInfo = const {};
+      _esito = null;
+      _errore = null;
+      _nomeFile = null;
+    });
   }
 
   @override
@@ -174,7 +204,7 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
             const SizedBox(height: 18),
             switch (_passo) {
               0 => _passoFile(p),
-              1 => _passoColonne(p),
+              1 => _passoAnteprima(p),
               _ => _passoEsito(p),
             },
             if (_errore != null) ...[
@@ -189,12 +219,15 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
 
   Widget _passoFile(SavyPalette p) {
     final conti = ref.watch(activeAccountsProvider);
+    final aiConfigurata = ref.watch(aiConfiguredProvider);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Esporta i movimenti dalla tua banca in formato CSV e caricali '
-          'qui. I movimenti già presenti non vengono duplicati.',
+          'Esporta i movimenti dalla tua banca e caricali qui: CSV, Excel '
+          'o PDF. Ci penso io a capire come è fatto il file e a proporre '
+          'le categorie; i movimenti già presenti non vengono duplicati.',
           style: TextStyle(fontSize: 14, height: 1.45, color: p.ink2),
         ),
         const SizedBox(height: 18),
@@ -216,11 +249,24 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
           const SizedBox(height: 18),
         ],
         SavyDashedButton(
-          title: 'Scegli il file CSV',
-          subtitle: 'Dal telefono, dal cloud o dalla cartella Download',
+          title: 'Scegli il file',
+          subtitle: 'CSV, Excel o PDF',
           onTap: _scegliFile,
         ),
         const SizedBox(height: 22),
+        _Nota(
+          icona: aiConfigurata
+              ? Icons.auto_awesome_rounded
+              : Icons.lightbulb_outline_rounded,
+          colore: aiConfigurata ? AppColors.primaryAccent : p.ink3,
+          testo: aiConfigurata
+              ? 'Il tuo modello AI leggerà i file meno ordinati e i PDF, e '
+                  'proporrà una categoria per ogni movimento.'
+              : 'I file con intestazioni chiare li leggo da solo. Per i PDF '
+                  'e per i tracciati insoliti serve una chiave AI: la '
+                  'aggiungi in Impostazioni › Intelligenza artificiale.',
+        ),
+        const SizedBox(height: 14),
         Text(
           'Come esportare',
           style: TextStyle(
@@ -228,141 +274,92 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
         ),
         const SizedBox(height: 6),
         Text(
-          'Quasi tutte le banche hanno un pulsante «Esporta» o «Scarica» '
-          'nella lista dei movimenti, sull\'app o sul sito. Scegli CSV (o '
-          'Excel CSV). Se ti propone un periodo, prendi l\'ultimo mese: '
-          'la prossima volta potrai riesportare tutto senza doppioni.',
+          'Quasi tutte le banche hanno «Esporta» o «Scarica» nella lista dei '
+          'movimenti, sull\'app o sul sito. Se puoi scegliere, preferisci '
+          'CSV o Excel: sono più precisi del PDF. Se ti propone un periodo, '
+          'prendi l\'ultimo mese: la prossima volta potrai riesportare tutto '
+          'senza doppioni.',
           style: TextStyle(fontSize: 13, height: 1.5, color: p.ink3),
         ),
       ],
     );
   }
 
-  Widget _passoColonne(SavyPalette p) {
-    final t = _tabella!;
-    final m = _mappatura!;
-    final anteprima = _anteprima;
-    final dueColonne = m.amount == null;
-
-    Widget scelta(String etichetta, int? valore, ValueChanged<int?> onScelta,
-        {bool opzionale = false}) {
+  Widget _passoAnteprima(SavyPalette p) {
+    if (_analisi) {
       return Padding(
-        padding: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.symmetric(vertical: 40),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SavyFieldLabel(etichetta),
-            DropdownButtonFormField<int>(
-              initialValue: (valore ?? -1) >= 0 ? valore : null,
-              isExpanded: true,
-              hint: Text(opzionale ? 'Nessuna' : 'Scegli la colonna'),
-              items: [
-                if (opzionale)
-                  const DropdownMenuItem(value: -1, child: Text('Nessuna')),
-                for (var i = 0; i < t.headers.length; i++)
-                  DropdownMenuItem(
-                    value: i,
-                    child: Text(
-                      '${t.headers[i]}  ·  es. ${t.rows.first[i]}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-              ],
-              onChanged: (v) => onScelta(v == null || v < 0 ? null : v),
+            const CircularProgressIndicator(strokeWidth: 2.5),
+            const SizedBox(height: 18),
+            Text(
+              'Sto leggendo ${_nomeFile ?? 'il file'}…',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: p.ink,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Riconosco i movimenti e propongo le categorie. Per un PDF '
+              'può volerci qualche decina di secondi.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, height: 1.45, color: p.ink3),
             ),
           ],
         ),
       );
     }
 
+    final categorizzati = _righe.where((r) => r['category_id'] != null).length;
+    final scarti = ((_analisiInfo['skipped'] as List?) ?? const []).length;
+    final conAi = _analisiInfo['ai_used'] == true;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          '$_nomeFile · ${t.rows.length} righe',
+          '$_nomeFile · ${_righe.length} movimenti'
+          '${scarti > 0 ? ' · $scarti righe saltate' : ''}',
           style: TextStyle(fontSize: 13, color: p.ink3),
         ),
-        const SizedBox(height: 14),
-        scelta('Data', m.date,
-            (v) => setState(() => _mappatura = m.copyWith(date: v ?? -1))),
-        scelta('Descrizione / esercente', m.merchant,
-            (v) => setState(() => _mappatura = m.copyWith(merchant: v ?? -1))),
-        SavySegmented<bool>(
-          value: dueColonne,
-          segments: const [
-            SavySegment(false, 'Importo con segno'),
-            SavySegment(true, 'Uscite e entrate separate'),
-          ],
-          onChanged: (due) => setState(() => _mappatura = due
-              ? m.copyWith(amount: null, debit: m.debit ?? -1)
-              : m.copyWith(amount: m.amount ?? -1, debit: null, credit: null)),
-        ),
         const SizedBox(height: 12),
-        if (!dueColonne) ...[
-          scelta('Importo', m.amount,
-              (v) => setState(() => _mappatura = m.copyWith(amount: v ?? -1))),
-          Row(
+        _Nota(
+          icona: conAi
+              ? Icons.auto_awesome_rounded
+              : Icons.check_circle_outline_rounded,
+          colore: conAi ? AppColors.primaryAccent : p.positive,
+          testo: conAi
+              ? 'Letto dal tuo modello AI. $categorizzati movimenti su '
+                  '${_righe.length} hanno già una categoria: tocca una riga '
+                  'per cambiarla.'
+              : 'Riconosciuto dalle intestazioni. $categorizzati movimenti '
+                  'su ${_righe.length} hanno già una categoria: tocca una '
+                  'riga per cambiarla.',
+        ),
+        const SizedBox(height: 16),
+        SavyCard(
+          padding: EdgeInsets.zero,
+          child: Column(
             children: [
-              Expanded(
-                child: Text(
-                  'Le uscite nel file sono positive',
-                  style: TextStyle(fontSize: 13.5, color: p.ink2),
+              for (var i = 0; i < _righe.length; i++) ...[
+                if (i > 0) Divider(height: 1, color: p.stroke),
+                _RigaAnteprima(
+                  riga: _righe[i],
+                  onTap: () => _cambiaCategoria(i),
                 ),
-              ),
-              SavyToggle(
-                value: m.invertSign,
-                onChanged: (v) =>
-                    setState(() => _mappatura = m.copyWith(invertSign: v)),
-              ),
+              ],
             ],
           ),
-          const SizedBox(height: 12),
-        ] else ...[
-          scelta('Uscite (dare)', m.debit,
-              (v) => setState(() => _mappatura = m.copyWith(debit: v ?? -1))),
-          scelta('Entrate (avere)', m.credit,
-              (v) => setState(() => _mappatura = m.copyWith(credit: v)),
-              opzionale: true),
-        ],
-        scelta('Note', m.description,
-            (v) => setState(() => _mappatura = m.copyWith(description: v)),
-            opzionale: true),
-        const SizedBox(height: 6),
-        if (anteprima != null) ...[
-          SavySectionLabel(
-            'Anteprima · ${anteprima.righe.length} movimenti'
-            '${anteprima.scarti.isEmpty ? '' : ' · ${anteprima.scarti.length} righe scartate'}',
-            padding: const EdgeInsets.fromLTRB(0, 8, 0, 10),
-          ),
-          SavyCard(
-            padding: EdgeInsets.zero,
-            child: Column(
-              children: [
-                for (var i = 0; i < anteprima.righe.take(5).length; i++) ...[
-                  if (i > 0) Divider(height: 1, color: p.stroke),
-                  _RigaAnteprima(riga: anteprima.righe[i]),
-                ],
-                if (anteprima.righe.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(
-                      'Nessuna riga leggibile con queste colonne.',
-                      style: TextStyle(fontSize: 13.5, color: p.ink3),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
+        ),
         const SizedBox(height: 22),
         SavyPrimaryButton(
-          label: anteprima == null
-              ? 'Scegli le colonne'
-              : 'Importa ${anteprima.righe.length} movimenti',
+          label: 'Importa ${_righe.length} movimenti',
           loading: _invio,
-          onPressed:
-              anteprima == null || anteprima.righe.isEmpty ? null : _importa,
+          onPressed: _righe.isEmpty ? null : _importa,
         ),
         const SizedBox(height: 6),
         Center(
@@ -370,12 +367,7 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
             label: 'Scegli un altro file',
             color: p.ink3,
             fontSize: 14,
-            onTap: () => setState(() {
-              _passo = 0;
-              _tabella = null;
-              _mappatura = null;
-              _errore = null;
-            }),
+            onTap: _ricomincia,
           ),
         ),
       ],
@@ -428,20 +420,9 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
               riga('Già presenti, saltati', doppi, p.ink3),
               Divider(height: 1, color: p.stroke),
               riga('Da categorizzare', daRivedere, p.warn),
-              if (_scarti.isNotEmpty) ...[
-                Divider(height: 1, color: p.stroke),
-                riga('Righe illeggibili', _scarti.length, p.negative),
-              ],
             ],
           ),
         ),
-        if (_scarti.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          Text(
-            _scarti.take(3).join('\n'),
-            style: TextStyle(fontSize: 12, color: p.ink3, height: 1.5),
-          ),
-        ],
         const SizedBox(height: 22),
         SavyPrimaryButton(
           label: 'Vai ai movimenti',
@@ -453,13 +434,7 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
             label: 'Importa un altro file',
             color: p.ink3,
             fontSize: 14,
-            onTap: () => setState(() {
-              _passo = 0;
-              _tabella = null;
-              _mappatura = null;
-              _esito = null;
-              _scarti = const [];
-            }),
+            onTap: _ricomincia,
           ),
         ),
       ],
@@ -475,7 +450,7 @@ class _Passi extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.savy;
-    const nomi = ['File', 'Colonne', 'Esito'];
+    const nomi = ['File', 'Anteprima', 'Esito'];
     return Row(
       children: [
         for (var i = 0; i < nomi.length; i++) ...[
@@ -523,44 +498,169 @@ class _Passi extends StatelessWidget {
   }
 }
 
-class _RigaAnteprima extends StatelessWidget {
-  final StatementRow riga;
+/// Riquadro con un'avvertenza breve.
+class _Nota extends StatelessWidget {
+  final IconData icona;
+  final Color colore;
+  final String testo;
 
-  const _RigaAnteprima({required this.riga});
+  const _Nota({
+    required this.icona,
+    required this.colore,
+    required this.testo,
+  });
 
   @override
   Widget build(BuildContext context) {
     final p = context.savy;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: colore.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: colore.withValues(alpha: 0.25)),
+      ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 48,
-            child: Text(
-              '${riga.date.day}/${riga.date.month}',
-              style: TextStyle(fontSize: 12.5, color: p.ink3),
-            ),
-          ),
+          Icon(icona, size: 18, color: colore),
+          const SizedBox(width: 10),
           Expanded(
             child: Text(
-              riga.merchant,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 14, color: p.ink),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            Fmt.euro(riga.amount, signed: true, mask: false),
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: riga.amount > 0 ? p.positive : p.ink,
+              testo,
+              style: TextStyle(fontSize: 13, height: 1.45, color: p.ink2),
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _RigaAnteprima extends StatelessWidget {
+  final Map<String, dynamic> riga;
+  final VoidCallback onTap;
+
+  const _RigaAnteprima({required this.riga, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    final importo = (riga['amount'] as num).toDouble();
+    final data = DateTime.tryParse(riga['date']?.toString() ?? '');
+    final categoria = riga['category_name']?.toString();
+    final colore =
+        Fmt.hexColor(riga['category_color'] as String?, fallback: p.ink3);
+
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        child: Row(
+          children: [
+            SavyIconTile(
+              icon: categoria == null
+                  ? Icons.help_outline_rounded
+                  : CategoryIcons.of(riga['category_icon'] as String?),
+              color: categoria == null ? p.chip : colore,
+              foreground: categoria == null ? p.ink3 : Colors.white,
+              size: 36,
+              radius: 12,
+              iconSize: 18,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    riga['merchant']?.toString() ?? '',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 14, color: p.ink),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${data == null ? '' : '${data.day}/${data.month} · '}'
+                    '${categoria ?? 'Da categorizzare'}',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight:
+                          categoria == null ? FontWeight.w600 : FontWeight.w400,
+                      color: categoria == null ? p.warn : p.ink3,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              Fmt.euro(importo, signed: true, mask: false),
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: importo > 0 ? p.positive : p.ink,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SceltaCategoria extends StatelessWidget {
+  final List<Map<String, dynamic>> categorie;
+  final String? attuale;
+
+  const _SceltaCategoria({required this.categorie, required this.attuale});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SavySheetHeader(title: 'Categoria'),
+        if (categorie.isEmpty)
+          Text(
+            'Non hai categorie di questo tipo.',
+            style: TextStyle(fontSize: 14.5, color: p.ink2),
+          )
+        else
+          for (final c in categorie)
+            InkWell(
+              onTap: () => Navigator.pop(context, c),
+              borderRadius: BorderRadius.circular(14),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                child: Row(
+                  children: [
+                    SavyIconTile(
+                      icon: CategoryIcons.of(c['icon'] as String?),
+                      color: Fmt.hexColor(c['color'] as String?,
+                          fallback: AppColors.primary),
+                      size: 38,
+                      radius: 12,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        c['name']?.toString() ?? '',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: p.ink,
+                        ),
+                      ),
+                    ),
+                    if (c['id'] == attuale)
+                      const Icon(Icons.check_rounded, color: AppColors.primary),
+                  ],
+                ),
+              ),
+            ),
+      ],
     );
   }
 }

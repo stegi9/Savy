@@ -12,7 +12,14 @@ class ApiClient {
   /// Percorsi le cui richieste possono usare l'intelligenza artificiale.
   /// Solo a questi viene allegata la chiave dell'utente: non ha senso, e non
   /// sarebbe prudente, spedirla anche alle chiamate che non la useranno.
-  static const _aiPaths = {'/chat', '/transactions/', '/transactions'};
+  static const _aiPaths = {
+    '/chat',
+    '/transactions/',
+    '/transactions',
+    // L'analisi dell'estratto conto usa il modello dell'utente per
+    // riconoscere le colonne, leggere i PDF e proporre le categorie.
+    '/transactions/import/analyze',
+  };
 
   final Dio _dio;
   final FlutterSecureStorage _storage;
@@ -588,6 +595,31 @@ class ApiClient {
   /// risponde 409 e va archiviato invece che cancellato.
   Future<void> deleteAccount(String accountId) async {
     await _dio.delete('/accounts/$accountId');
+  }
+
+  /// Manda l'estratto conto al server, che lo legge e restituisce i
+  /// movimenti già categorizzati dove ha potuto.
+  ///
+  /// Il file lo interpreta il backend: là ci sono le librerie per Excel e
+  /// PDF, e soprattutto è là che vive l'AI dell'utente.
+  Future<Map<String, dynamic>> analyzeStatement({
+    required String filename,
+    required List<int> bytes,
+  }) async {
+    final form = FormData.fromMap({
+      'file': MultipartFile.fromBytes(bytes, filename: filename),
+    });
+    final response = await _dio.post(
+      '/transactions/import/analyze',
+      data: form,
+      options: Options(
+        // Un PDF di più pagine letto dal modello richiede parecchie
+        // chiamate: qui l'attesa normale non basta.
+        receiveTimeout: const Duration(minutes: 4),
+        sendTimeout: const Duration(minutes: 2),
+      ),
+    );
+    return (response.data['data'] as Map).cast<String, dynamic>();
   }
 
   /// Importa righe di un estratto conto. Risponde con quante sono entrate,

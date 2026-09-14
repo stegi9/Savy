@@ -56,7 +56,11 @@ class ImportService:
             visti.add(impronta)
 
             tipo = "income" if importo > 0 else "expense"
-            categoria = self._categoria_da_regola(user_id, esercente, tipo, categorie)
+            # La categoria decisa in fase di analisi ha la precedenza: è
+            # quella che l'utente ha visto nell'anteprima.
+            categoria = self._categoria_scelta(getattr(r, "category_id", None), tipo, categorie)
+            if categoria is None:
+                categoria = self._categoria_da_regola(user_id, esercente, tipo, categorie)
             da_rivedere = categoria is None
             if da_rivedere:
                 needs_review += 1
@@ -101,6 +105,15 @@ class ImportService:
             Transaction.amount == abs(importo),
             func.lower(Transaction.merchant) == esercente.lower(),
         ).first() is not None
+
+    def _categoria_scelta(self, category_id, tipo, categorie) -> Optional[object]:
+        """La categoria indicata dall'app, se esiste ed è del tipo giusto."""
+        if not category_id:
+            return None
+        cat = categorie.get(category_id)
+        if cat is None or (cat.category_type or "expense") != tipo:
+            return None
+        return cat
 
     def _categoria_da_regola(self, user_id, esercente, tipo, categorie) -> Optional[object]:
         regola = self.rules.find_rule(user_id, esercente)

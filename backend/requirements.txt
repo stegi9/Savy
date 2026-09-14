@@ -31,6 +31,10 @@ structlog==24.4.0
 # Client HTTP
 httpx>=0.28.1
 
+# Lettura degli estratti conto
+openpyxl>=3.1.5          # Excel
+pypdf>=5.1.0             # PDF: solo testo, nessuna dipendenza nativa
+
 # Date
 python-dateutil==2.9.0.post0
 

@@ -1,7 +1,7 @@
 """
 Controller (API Router) for transactions.
 """
-from fastapi import APIRouter, Depends, HTTPException, Body
+from fastapi import APIRouter, Body, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
 from typing import Optional, List
@@ -16,6 +16,18 @@ from repositories.merchant_rule_repository import MerchantRuleRepository
 from services.llm_service import categorize_with_ai
 from services.ai.credentials import AiCredentials, ai_credentials
 from services.account_service import AccountService
+from services.statement_ai import (
+    ai_guess_mapping,
+    ai_rows_from_text,
+    categorize_rows,
+)
+from services.statement_parser import (
+    StatementError,
+    apply_mapping,
+    guess_mapping,
+    parse_file,
+    rows_from_text,
+)
 from utils.exceptions import SavyException
 from schemas import StandardResponse
 from api.dependencies.auth import get_current_user
@@ -306,11 +318,126 @@ class ImportRow(BaseModel):
     amount: float
     merchant: str = Field(..., max_length=255)
     description: Optional[str] = Field(None, max_length=1000)
+    # Scelta in fase di analisi, eventualmente corretta dall'utente.
+    category_id: Optional[str] = None
 
 
 class ImportRequest(BaseModel):
     account_id: str
     rows: List[ImportRow] = Field(..., min_length=1, max_length=5000)
+
+
+@router.post("/import/analyze", response_model=StandardResponse)
+async def analyze_statement(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    credentials: AiCredentials | None = Depends(ai_credentials),
+):
+    """
+    Legge un estratto conto (CSV, Excel o PDF) e restituisce i movimenti
+    che contiene, già categorizzati dove possibile.
+
+    L'utente non deve dire quale colonna è cosa: si prova a capirlo dalle
+    intestazioni, e quando non bastano — o quando il file è un PDF — se ne
+    occupa il modello dell'utente, se ne ha configurato uno.
+    """
+    contenuto = await file.read()
+
+    try:
+        parsed = parse_file(file.filename or "", contenuto)
+    except StatementError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    righe: list = []
+    scarti: list[str] = []
+    ai_usata = False
+    metodo = "intestazioni"
+
+    if parsed.has_table:
+        mapping = guess_mapping(parsed)
+        if mapping is None and credentials is not None:
+            mapping = await ai_guess_mapping(parsed, credentials)
+            ai_usata = mapping is not None
+            metodo = "ai" if mapping else metodo
+        if mapping is None:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "Non riconosco le colonne di questo file. Configura una "
+                    "chiave AI in Impostazioni per farlo leggere al modello, "
+                    "oppure esporta dalla banca un CSV con le intestazioni."
+                ),
+            )
+        righe, scarti = apply_mapping(parsed, mapping)
+    else:
+        # PDF: prima il tentativo a regole, che è gratuito; se non trova
+        # abbastanza, ci prova il modello.
+        righe, scarti = rows_from_text(parsed.text)
+        if len(righe) < 3 and credentials is not None:
+            ai_righe, ai_scarti = await ai_rows_from_text(parsed.text, credentials)
+            if len(ai_righe) > len(righe):
+                righe, scarti = ai_righe, ai_scarti
+                ai_usata = True
+                metodo = "ai"
+        elif not righe:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "Non riesco a leggere i movimenti da questo PDF. "
+                    "Configura una chiave AI in Impostazioni, oppure scarica "
+                    "dalla banca la versione CSV o Excel."
+                ),
+            )
+
+    if not righe:
+        raise HTTPException(
+            status_code=422,
+            detail="Non ho trovato movimenti in questo file.",
+        )
+
+    categorie = CategoryRepository(db).get_user_categories(current_user.id)
+    assegnate = await categorize_rows(
+        righe,
+        categorie,
+        rules=MerchantRuleRepository(db),
+        user_id=current_user.id,
+        credentials=credentials,
+    )
+    if credentials is not None and any(assegnate):
+        ai_usata = True
+
+    per_id = {c.id: c for c in categorie}
+    dati = []
+    for riga, categoria_id in zip(righe, assegnate):
+        voce = riga.as_dict()
+        categoria = per_id.get(categoria_id) if categoria_id else None
+        voce["category_id"] = categoria.id if categoria else None
+        voce["category_name"] = categoria.name if categoria else None
+        voce["category_color"] = categoria.color if categoria else None
+        voce["category_icon"] = categoria.icon if categoria else None
+        dati.append(voce)
+
+    logger.info(
+        "statement_analyzed",
+        user_id=current_user.id,
+        kind=parsed.kind,
+        rows=len(dati),
+        method=metodo,
+        ai=ai_usata,
+    )
+
+    return {
+        "success": True,
+        "data": {
+            "kind": parsed.kind,
+            "method": metodo,
+            "ai_used": ai_usata,
+            "rows": dati,
+            "skipped": scarti[:10],
+            "categorized": sum(1 for d in dati if d["category_id"]),
+        },
+    }
 
 
 @router.post("/import", response_model=StandardResponse)
