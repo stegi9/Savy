@@ -44,8 +44,13 @@ class ApiClient {
         _aiSettings = aiSettings ?? AiSettingsService(),
         _dio = Dio(BaseOptions(
           baseUrl: baseUrl,
-          connectTimeout: const Duration(seconds: 10),
-          receiveTimeout: const Duration(seconds: 10),
+          // Il servizio gratuito di Render si ferma dopo un quarto d'ora di
+          // inattività e il primo che apre l'app aspetta il riavvio: con
+          // dieci secondi ogni prima richiesta della giornata falliva, e
+          // l'app diceva di non essere connessa mentre il server stava
+          // solo tornando su.
+          connectTimeout: const Duration(seconds: 20),
+          receiveTimeout: const Duration(seconds: 70),
           headers: {
             'Content-Type': 'application/json',
             'Accept': 'application/json',
@@ -144,8 +149,8 @@ class ApiClient {
       // rientrare nella gestione dell'errore.
       final client = Dio(BaseOptions(
         baseUrl: _dio.options.baseUrl,
-        connectTimeout: const Duration(seconds: 10),
-        receiveTimeout: const Duration(seconds: 10),
+        connectTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(seconds: 70),
         headers: {'Content-Type': 'application/json'},
       ));
 

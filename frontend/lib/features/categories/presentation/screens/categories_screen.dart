@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/providers/app_providers.dart';
+import '../../../../core/providers/privacy_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/savy_palette.dart';
 import '../../../../core/utils/category_icons.dart';
@@ -23,6 +24,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(privacyProvider);
     final p = context.savy;
     final categorieAsync = ref.watch(categoriesProvider);
     // Speso del mese per categoria, dal report.

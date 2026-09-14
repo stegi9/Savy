@@ -552,7 +552,7 @@ class _RigaAnteprima extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Text(
-            Fmt.euro(riga.amount, signed: true),
+            Fmt.euro(riga.amount, signed: true, mask: false),
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w600,

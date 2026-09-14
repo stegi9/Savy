@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:dio/dio.dart';
@@ -1476,26 +1477,87 @@ class SavyEmptyState extends StatelessWidget {
   }
 }
 
-class SavyErrorState extends StatelessWidget {
+/// Errore di caricamento che riprova da solo.
+///
+/// Il backend gratuito si addormenta dopo un quarto d'ora e impiega fino
+/// a un minuto a ripartire: la prima richiesta va in timeout. Invece di
+/// dire «non connesso» e aspettare un tocco, si ritenta ogni pochi secondi
+/// spiegando cosa sta succedendo; il pulsante resta per chi ha fretta.
+class SavyErrorState extends StatefulWidget {
   final String message;
   final VoidCallback onRetry;
+  final bool autoRetry;
 
   const SavyErrorState({
     super.key,
     required this.onRetry,
     this.message = 'Non riesco a caricare i dati. Controlla la connessione.',
+    this.autoRetry = true,
   });
 
   @override
+  State<SavyErrorState> createState() => _SavyErrorStateState();
+}
+
+class _SavyErrorStateState extends State<SavyErrorState> {
+  static const _intervallo = Duration(seconds: 6);
+  static const _tentativiMassimi = 12;
+  Timer? _timer;
+  int _tentativi = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.autoRetry) {
+      _timer = Timer.periodic(_intervallo, (_) {
+        if (++_tentativi > _tentativiMassimi) {
+          _timer?.cancel();
+          if (mounted) setState(() {});
+          return;
+        }
+        widget.onRetry();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final p = context.savy;
+    final inAttesa = widget.autoRetry && _tentativi <= _tentativiMassimi;
     return Center(
       child: SavyEmptyState(
-        icon: Icons.cloud_off_rounded,
-        title: 'Qualcosa non va',
-        message: message,
-        action: SizedBox(
-          width: 180,
-          child: SavyPrimaryButton(label: 'Riprova', onPressed: onRetry),
+        icon: inAttesa ? Icons.hourglass_top_rounded : Icons.cloud_off_rounded,
+        title: inAttesa ? 'Un attimo…' : 'Qualcosa non va',
+        message: inAttesa
+            ? 'Il server si sta svegliando: dopo un po\' di inattività '
+                'impiega fino a un minuto. Riprovo da solo.'
+            : widget.message,
+        action: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (inAttesa) ...[
+              const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2.2),
+              ),
+              const SizedBox(height: 14),
+            ],
+            SizedBox(
+              width: 180,
+              child: SavyPrimaryButton(
+                label: 'Riprova ora',
+                onPressed: widget.onRetry,
+                color: inAttesa ? p.ink3 : AppColors.primary,
+              ),
+            ),
+          ],
         ),
       ),
     );

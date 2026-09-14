@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/providers/app_providers.dart';
 import '../../../../core/providers/preferences_provider.dart';
+import '../../../../core/providers/privacy_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/savy_palette.dart';
 import '../../../../core/utils/bill_schedule.dart';
@@ -46,6 +47,7 @@ class _Contenuto extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(privacyProvider);
     final profilo = (dati['profile'] as Map?) ?? const {};
     final settings = (dati['settings'] as Map?) ?? const {};
     final nome = (profilo['full_name'] as String?)?.trim() ?? '';
@@ -161,6 +163,7 @@ class _Intestazione extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.savy;
     final scuro = Theme.of(context).brightness == Brightness.dark;
+    final nascosti = ref.watch(privacyProvider);
     final primoNome = nome.split(RegExp(r'\s+')).first;
 
     return Padding(
@@ -195,6 +198,15 @@ class _Intestazione extends ConsumerWidget {
               ],
             ),
           ),
+          SavyCircleButton(
+            icon: nascosti
+                ? Icons.visibility_off_outlined
+                : Icons.visibility_outlined,
+            size: 38,
+            tooltip: nascosti ? 'Mostra gli importi' : 'Nascondi gli importi',
+            onTap: () => ref.read(privacyProvider.notifier).toggle(),
+          ),
+          const SizedBox(width: 8),
           SavyCircleButton(
             icon: scuro ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
             size: 38,

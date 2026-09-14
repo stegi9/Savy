@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/providers/app_providers.dart';
+import '../../../../core/providers/privacy_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/savy_palette.dart';
 import '../../../../core/utils/formatters.dart';
@@ -21,6 +22,7 @@ class SpendingReportScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(privacyProvider);
     final reportAsync = ref.watch(spendingReportProvider);
     final conto = ref.watch(currentAccountProvider);
     final adesso = DateTime.now();

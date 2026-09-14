@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:savy_frontend/core/providers/preferences_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:savy_frontend/core/theme/app_theme.dart';
 import 'package:savy_frontend/features/accounts/data/models/account_model.dart';
 import 'package:savy_frontend/features/accounts/presentation/providers/accounts_provider.dart';
@@ -73,6 +75,8 @@ Widget testApp(
   return ProviderScope(
     overrides: [
       accountsProvider.overrideWith(() => FakeAccounts(conti)),
+      // Letto solo al primo uso, quando pumpWidgetApp lo ha già preparato.
+      sharedPreferencesProvider.overrideWith((ref) => _prefs!),
       ...overrides,
     ],
     child: MaterialApp.router(
@@ -85,7 +89,11 @@ Widget testApp(
 /// Le schermate sono liste: con la finestra predefinita dei test (800×600)
 /// quello che sta sotto la piega non viene nemmeno costruito. Si usa la
 /// forma di un telefono, ma alto, così ogni sezione è presente.
+SharedPreferences? _prefs;
+
 Future<void> pumpWidgetApp(WidgetTester tester, Widget app) async {
+  SharedPreferences.setMockInitialValues({});
+  _prefs = await SharedPreferences.getInstance();
   tester.view.physicalSize = const Size(430, 1800);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);

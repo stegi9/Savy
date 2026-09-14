@@ -347,7 +347,7 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
         ],
         const SizedBox(height: 18),
         SavyPrimaryButton(
-          label: 'Salva $nomeTipo · ${Fmt.euro(_importo)}',
+          label: 'Salva $nomeTipo · ${Fmt.euro(_importo, mask: false)}',
           loading: _salvataggio,
           onPressed: _salva,
         ),

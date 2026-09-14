@@ -98,6 +98,8 @@ void main() {
             .overrideWith((ref) => Future<Map<String, dynamic>>.error('x')),
       ],
     );
-    expect(find.text('Riprova'), findsOneWidget);
+    expect(find.text('Riprova ora'), findsOneWidget);
+    // Smonta la schermata: lo stato d'errore ha un timer che riprova.
+    await tester.pumpWidget(const SizedBox());
   });
 }

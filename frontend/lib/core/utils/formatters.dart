@@ -15,7 +15,15 @@ class Fmt {
 
   /// «1.234,56 €». Il segno meno è quello tipografico, più leggibile del
   /// trattino accanto alle cifre.
-  static String euro(double value, {bool signed = false, bool round = false}) {
+  /// Quando è vero gli importi escono mascherati: lo imposta il provider
+  /// della privacy, e le schermate con cifre lo osservano.
+  static bool hideAmounts = false;
+
+  /// Con [mask] falso l'importo si vede anche in modalità privacy: serve
+  /// dove lo si sta scrivendo.
+  static String euro(double value,
+      {bool signed = false, bool round = false, bool mask = true}) {
+    if (hideAmounts && mask) return '•••• €';
     final formatter = round ? _euroTondi : _euro;
     final testo = formatter.format(value.abs()).replaceAll(' ', ' ');
     if (value < 0) return '−$testo';
