@@ -4,7 +4,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/providers/app_providers.dart';
 import '../../../../core/providers/auth_provider.dart';
-import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/savy_palette.dart';
 import '../../../../core/widgets/savy_widgets.dart';
 
@@ -154,22 +153,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 decoration: BoxDecoration(
                                   borderRadius: BorderRadius.circular(20),
                                   boxShadow: SavyPalette.glow(
-                                      AppColors.primaryDark,
+                                      SavyLogo.sfondoChiaro,
                                       alpha: 0.35),
                                 ),
-                                child: const SavyIconTile(
-                                  text: 'S',
-                                  size: 58,
-                                  radius: 20,
-                                  gradient: LinearGradient(
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
-                                    colors: [
-                                      AppColors.primary,
-                                      AppColors.primaryDark,
-                                    ],
-                                  ),
-                                ),
+                                child: const SavyLogo(),
                               ),
                             ),
                             const SizedBox(height: 22),

@@ -303,6 +303,35 @@ class SavyIconTile extends StatelessWidget {
   }
 }
 
+/// Il marchio di Savy: lo stesso simbolo e lo stesso blu notte dell'icona
+/// dell'app, così chi la apre dalla Home ritrova ciò che ha appena toccato.
+class SavyLogo extends StatelessWidget {
+  final double size;
+
+  const SavyLogo({super.key, this.size = 58});
+
+  static const Color sfondoChiaro = Color(0xFF071B48);
+  static const Color sfondoScuro = Color(0xFF030A24);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      padding: EdgeInsets.all(size * 0.17),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+          colors: [sfondoChiaro, sfondoScuro],
+        ),
+        borderRadius: BorderRadius.circular(size * 0.345),
+      ),
+      child: Image.asset('assets/icon/simbolo.png', semanticLabel: 'Savy'),
+    );
+  }
+}
+
 /// Avatar rotondo con l'iniziale del nome.
 class SavyAvatar extends StatelessWidget {
   final String name;

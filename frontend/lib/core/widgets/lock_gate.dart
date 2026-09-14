@@ -148,16 +148,7 @@ class _LockScreenState extends ConsumerState<LockScreen> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const SavyIconTile(
-                      text: 'S',
-                      size: 58,
-                      radius: 20,
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [AppColors.primary, AppColors.primaryDark],
-                      ),
-                    ),
+                    const SavyLogo(),
                     const SizedBox(height: 22),
                     Text(
                       'Inserisci il PIN',
