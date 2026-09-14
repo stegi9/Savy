@@ -46,13 +46,21 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
 
   Future<void> _scegliFile() async {
     setState(() => _errore = null);
+    // Nessun filtro per tipo: Android lo applica sul MIME, e i CSV delle
+    // banche arrivano spesso come text/plain o vnd.ms-excel, quindi con
+    // il filtro «csv» restavano grigi e non si potevano scegliere.
     final risultato = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: const ['csv', 'txt'],
+      type: FileType.any,
       withData: true,
     );
     final file = risultato?.files.firstOrNull;
     if (file == null) return;
+    final nome = file.name.toLowerCase();
+    if (nome.endsWith('.xlsx') || nome.endsWith('.xls') || nome.endsWith('.pdf')) {
+      setState(() => _errore = 'Serve un file CSV: nell'export della banca '
+          'scegli «CSV» invece di Excel o PDF.');
+      return;
+    }
     final byte = file.bytes;
     if (byte == null) {
       setState(() => _errore = 'Non sono riuscito a leggere il file.');
