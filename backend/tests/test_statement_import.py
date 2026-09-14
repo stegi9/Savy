@@ -421,3 +421,77 @@ def test_cancella_solo_i_propri(test_client, auth_headers):
     assert test_client.get(
         "/api/v1/transactions/imported", headers=auth_headers
     ).json()["data"]["count"] == 3
+
+
+# =============================================================================
+# FORMATO DELLE DATE E COLONNE SENZA NOMI RICONOSCIBILI
+# =============================================================================
+
+CSV_AMERICANO = (
+    "Data;Operazione;Importo\n"
+    "9/13/2026;Nuova Sidap;-7,19\n"
+    "9/12/2026;Gelateria Della Palma;-3,80\n"
+    "9/3/2026;Kafeehaus Bistrot;-1,00\n"
+)
+
+CSV_ITALIANO = (
+    "Data;Operazione;Importo\n"
+    "13/09/2026;Nuova Sidap;-7,19\n"
+    "12/09/2026;Gelateria Della Palma;-3,80\n"
+    "03/09/2026;Kafeehaus Bistrot;-1,00\n"
+)
+
+
+def test_date_americane_nessuna_riga_persa(test_client, auth_headers):
+    """«9/13/2026» è il 13 settembre: se si legge all'italiana il mese 13
+    non esiste e la riga sparisce senza dirlo."""
+    dati = _analizza(
+        test_client, auth_headers, "estratto.csv", CSV_AMERICANO.encode("utf-8")
+    ).json()["data"]
+    assert dati["skipped"] == []
+    assert [r["date"] for r in dati["rows"]] == [
+        "2026-09-13", "2026-09-12", "2026-09-03"
+    ]
+
+
+def test_date_italiane_restano_italiane(test_client, auth_headers):
+    dati = _analizza(
+        test_client, auth_headers, "estratto.csv", CSV_ITALIANO.encode("utf-8")
+    ).json()["data"]
+    assert [r["date"] for r in dati["rows"]] == [
+        "2026-09-13", "2026-09-12", "2026-09-03"
+    ]
+
+
+def test_intestazioni_sconosciute_riconosciute_dal_contenuto(test_client, auth_headers):
+    """Un file in un'altra lingua, o con un preambolo davanti, si legge
+    lo stesso: una colonna di date resta una colonna di date."""
+    csv = (
+        "Estratto conto;;\n"
+        "Intestatario: Mario Rossi;;\n"
+        "Buchungstag;Verwendungszweck;Betrag\n"
+        "01/09/2026;Esselunga Via Roma;-62,40\n"
+        "02/09/2026;Stipendio Acme;2150,00\n"
+        "03/09/2026;Trenitalia;-19,90\n"
+    )
+    dati = _analizza(
+        test_client, auth_headers, "estratto.csv", csv.encode("utf-8")
+    ).json()["data"]
+    assert dati["skipped"] == []
+    assert [r["merchant"] for r in dati["rows"]] == [
+        "Esselunga Via Roma", "Stipendio Acme", "Trenitalia"
+    ]
+    assert [r["amount"] for r in dati["rows"]] == [-62.4, 2150.0, -19.9]
+
+
+def test_file_senza_intestazione(test_client, auth_headers):
+    csv = (
+        "01/09/2026;Esselunga Via Roma;-62,40\n"
+        "02/09/2026;Stipendio Acme;2150,00\n"
+        "03/09/2026;Trenitalia;-19,90\n"
+    )
+    dati = _analizza(
+        test_client, auth_headers, "estratto.csv", csv.encode("utf-8")
+    ).json()["data"]
+    assert len(dati["rows"]) == 3
+    assert dati["rows"][0]["merchant"] == "Esselunga Via Roma"

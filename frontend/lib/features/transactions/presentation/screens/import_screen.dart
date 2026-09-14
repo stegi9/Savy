@@ -315,7 +315,9 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
     }
 
     final categorizzati = _righe.where((r) => r['category_id'] != null).length;
-    final scarti = ((_analisiInfo['skipped'] as List?) ?? const []).length;
+    final motiviScarti =
+        ((_analisiInfo['skipped'] as List?) ?? const []).cast<String>();
+    final scarti = motiviScarti.length;
     final conAi = _analisiInfo['ai_used'] == true;
 
     return Column(
@@ -327,6 +329,22 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
           style: TextStyle(fontSize: 13, color: p.ink3),
         ),
         const SizedBox(height: 12),
+        // Una riga che sparisce senza dire perché è peggio di un errore:
+        // qui si dice quante righe sono e cosa non si è capito.
+        if (scarti > 0) ...[
+          _Nota(
+            icona: Icons.warning_amber_rounded,
+            colore: p.warn,
+            testo: scarti == 1
+                ? 'Una riga non sono riuscito a leggerla: '
+                    '${motiviScarti.first}. Le altre ci sono tutte.'
+                : '$scarti righe non sono riuscito a leggerle: '
+                    '${motiviScarti.take(3).join(" · ")}'
+                    '${scarti > 3 ? ' e altre ${scarti - 3}' : ''}. '
+                    'Puoi aggiungerle a mano dopo.',
+          ),
+          const SizedBox(height: 10),
+        ],
         _Nota(
           icona: conAi
               ? Icons.auto_awesome_rounded

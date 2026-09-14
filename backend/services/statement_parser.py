@@ -83,7 +83,34 @@ _DATA_IT = re.compile(r"^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2,4})")
 _DATA_TESTO = re.compile(r"^(\d{1,2})[\s/-]+([a-zà-ù]{3,10})\.?[\s/-]+(\d{2,4})", re.I)
 
 
-def parse_date(value: object) -> Optional[date]:
+# Nelle date tutte cifre — «9/12/2026» — l'ordine non si vede dalla
+# singola data: quella lì è il 9 dicembre in Italia e il 12 settembre
+# negli Stati Uniti. Si decide leggendo tutto il file: basta una data con
+# un numero maggiore di 12 in una delle due posizioni per sapere quale
+# delle due è il giorno.
+GIORNO_PRIMA = "gmA"   # 13/09/2026, l'uso italiano
+MESE_PRIMA = "mgA"     # 9/13/2026, l'uso americano
+
+
+def rileva_ordine(valori: Iterable[object]) -> str:
+    """Guarda tutte le date del file e decide se il giorno viene prima."""
+    giorno_prima = mese_prima = 0
+    for valore in valori:
+        if isinstance(valore, (date, datetime)):
+            continue
+        m = _DATA_IT.match(str(valore or "").strip())
+        if not m:
+            continue
+        primo, secondo = int(m[1]), int(m[2])
+        if primo > 12 and secondo <= 12:
+            giorno_prima += 1
+        elif secondo > 12 and primo <= 12:
+            mese_prima += 1
+    # In caso di pareggio vince l'uso italiano: è la banca di chi usa Savy.
+    return MESE_PRIMA if mese_prima > giorno_prima else GIORNO_PRIMA
+
+
+def parse_date(value: object, ordine: str = GIORNO_PRIMA) -> Optional[date]:
     """«2026-09-13», «13/09/2026», «13.09.26», «13 set 2026»."""
     if isinstance(value, datetime):
         return value.date()
@@ -107,7 +134,17 @@ def parse_date(value: object) -> Optional[date]:
         return costruisci(int(m[1]), int(m[2]), int(m[3]))
     m = _DATA_IT.match(testo)
     if m:
-        return costruisci(int(m[3]), int(m[2]), int(m[1]))
+        primo, secondo = int(m[1]), int(m[2])
+        if ordine == MESE_PRIMA:
+            giorno, mese = secondo, primo
+        else:
+            giorno, mese = primo, secondo
+        # Un ordine sbagliato non deve far sparire la riga: se il mese non
+        # esiste, l'altra lettura è l'unica possibile.
+        letta = costruisci(int(m[3]), mese, giorno)
+        if letta is None:
+            letta = costruisci(int(m[3]), giorno, mese)
+        return letta
     m = _DATA_TESTO.match(testo)
     if m:
         mese = _MESI.get(m[2][:4].lower()) or _MESI.get(m[2][:3].lower())
@@ -233,25 +270,54 @@ def _rileva_delimitatore(righe: Sequence[str]) -> str:
     return migliore
 
 
+def _blocco_piu_lungo(bandiere: Sequence[bool]) -> tuple[int, int]:
+    """Inizio e lunghezza della sequenza di «vero» più lunga."""
+    migliore_inizio = migliore_lunghezza = 0
+    inizio = None
+    for i, b in enumerate(list(bandiere) + [False]):
+        if b and inizio is None:
+            inizio = i
+        elif not b and inizio is not None:
+            if i - inizio > migliore_lunghezza:
+                migliore_inizio, migliore_lunghezza = inizio, i - inizio
+            inizio = None
+    return migliore_inizio, migliore_lunghezza
+
+
 def _separa_intestazione(tabella: List[List[str]]) -> tuple[List[str], List[List[str]]]:
     """
-    L'intestazione è la prima riga con almeno tre colonne seguita da una
-    riga con lo stesso numero di colonne: le banche mettono spesso un
-    preambolo con intestatario, IBAN e periodo.
+    Trova dove comincia davvero la tabella dei movimenti.
+
+    Le banche mettono sopra un preambolo — intestatario, IBAN, periodo —
+    che non va importato. I movimenti si riconoscono da soli: sono il
+    blocco più lungo di righe consecutive che contengono una data. Sopra
+    quel blocco c'è l'intestazione, se c'è.
     """
     if not tabella:
         return [], []
 
-    inizio = 0
-    for i in range(len(tabella) - 1):
-        if len(tabella[i]) >= 3 and len(tabella[i + 1]) == len(tabella[i]):
-            inizio = i
-            break
+    con_data = [any(parse_date(c) for c in riga) for riga in tabella]
+    primo_dato, lunghezza = _blocco_piu_lungo(con_data)
 
-    headers = [pulisci(c) for c in tabella[inizio]]
-    larghezza = len(headers)
+    if lunghezza == 0:
+        # Nessuna data da nessuna parte: si torna alla prima riga larga,
+        # e sarà l'AI a dire se il file contiene qualcosa.
+        larghezza_max = max(len(r) for r in tabella)
+        primo_dato = next(
+            (i + 1 for i, r in enumerate(tabella) if len(r) >= max(3, larghezza_max - 1)),
+            1,
+        )
+
+    if primo_dato > 0:
+        headers = [pulisci(c) for c in tabella[primo_dato - 1]]
+    else:
+        # I movimenti cominciano alla prima riga: l'intestazione non c'è.
+        headers = [f"col{i + 1}" for i in range(len(tabella[0]))]
+
+    larghezza = max(len(headers), len(tabella[primo_dato]) if lunghezza else 0)
+    headers = headers + [""] * (larghezza - len(headers))
     rows: List[List[str]] = []
-    for riga in tabella[inizio + 1 :]:
+    for riga in tabella[primo_dato:]:
         if not any(pulisci(c) for c in riga):
             continue
         if len(riga) < larghezza - 1:
@@ -401,7 +467,7 @@ def guess_mapping(parsed: ParsedFile) -> Optional[Mapping]:
     note = trova(_CHIAVI_NOTE, escludi=[merchant])
 
     if data < 0 or merchant < 0 or (importo < 0 and dare < 0):
-        return None
+        return _mappa_dal_contenuto(parsed)
     return Mapping(
         date=data,
         merchant=merchant,
@@ -412,6 +478,70 @@ def guess_mapping(parsed: ParsedFile) -> Optional[Mapping]:
     )
 
 
+def _mappa_dal_contenuto(parsed: ParsedFile) -> Optional[Mapping]:
+    """
+    Riconosce le colonne guardando cosa contengono, non come si chiamano.
+
+    Serve ai file le cui intestazioni non somigliano a niente di noto —
+    un'altra lingua, un nome di fantasia, o nessuna intestazione affatto.
+    Una colonna di date resta una colonna di date comunque la si chiami.
+    """
+    if not parsed.has_table:
+        return None
+
+    campione = parsed.rows[:80]
+    if not campione:
+        return None
+    larghezza = len(parsed.headers)
+
+    date_per_colonna: List[int] = []
+    importi_per_colonna: List[int] = []
+    lettere_per_colonna: List[int] = []
+    for i in range(larghezza):
+        valori = [riga[i] for riga in campione if i < len(riga)]
+        date_per_colonna.append(sum(1 for v in valori if parse_date(v)))
+        # Un importo ha i decimali o il segno: senza, è un numero di conto.
+        importi_per_colonna.append(
+            sum(
+                1
+                for v in valori
+                if parse_amount(v) is not None
+                and re.search(r'[,.]\d{2}\s*[-)]?$|^[-−+(]', v.strip())
+            )
+        )
+        lettere_per_colonna.append(
+            sum(len(re.findall(r"[A-Za-zÀ-ÿ]", v)) for v in valori)
+        )
+
+    soglia = max(1, int(len(campione) * 0.6))
+
+    data = max(range(larghezza), key=lambda i: date_per_colonna[i])
+    if date_per_colonna[data] < soglia:
+        return None
+
+    # A parità, l'importo è la colonna più a destra: il saldo progressivo,
+    # quando c'è, sta prima della colonna dell'importo solo di rado.
+    candidati = [i for i in range(larghezza) if i != data]
+    importo = max(candidati, key=lambda i: (importi_per_colonna[i], i))
+    if importi_per_colonna[importo] < soglia:
+        return None
+
+    testuali = [i for i in candidati if i != importo]
+    if not testuali:
+        return None
+    merchant = max(testuali, key=lambda i: lettere_per_colonna[i])
+    if lettere_per_colonna[merchant] == 0:
+        return None
+
+    logger.info(
+        "statement_mapping_dal_contenuto",
+        data=data,
+        importo=importo,
+        merchant=merchant,
+    )
+    return Mapping(date=data, merchant=merchant, amount=importo)
+
+
 def apply_mapping(
     parsed: ParsedFile, mapping: Mapping
 ) -> tuple[List[StatementRow], List[str]]:
@@ -419,13 +549,18 @@ def apply_mapping(
     righe: List[StatementRow] = []
     scarti: List[str] = []
 
+    def colonna(riga: Sequence[str], i: Optional[int]) -> str:
+        if i is None or i < 0 or i >= len(riga):
+            return ""
+        return riga[i]
+
+    ordine = rileva_ordine(colonna(r, mapping.date) for r in parsed.rows)
+
     for riga in parsed.rows:
         def cella(i: Optional[int]) -> str:
-            if i is None or i < 0 or i >= len(riga):
-                return ""
-            return riga[i]
+            return colonna(riga, i)
 
-        giorno = parse_date(cella(mapping.date))
+        giorno = parse_date(cella(mapping.date), ordine)
         if giorno is None:
             testo = cella(mapping.date)
             # Una riga di totali in fondo non è un errore da segnalare.
@@ -477,6 +612,36 @@ _RIGA_PDF = re.compile(
 _IMPORTO_PDF = re.compile(r"[-−+(]?\s?\d{1,3}(?:[.\s]\d{3})*[,.]\d{2}\s?[-)]?")
 
 
+def sdoppia(testo: str) -> str:
+    """
+    Toglie la ripetizione iniziale tipica dei PDF.
+
+    Quando una tabella diventa testo, colonne vicine finiscono attaccate:
+    «Gelateria Della PalmaGelateria Della Palma Roma» è la stessa
+    descrizione due volte. Si tiene la prima e si prosegue da dove finisce
+    la seconda.
+    """
+    for taglio in range(len(testo) // 2, 7, -1):
+        if testo[:taglio].lower() == testo[taglio : taglio * 2].lower():
+            if " " in testo[:taglio]:
+                return pulisci(testo[:taglio] + " " + testo[taglio * 2 :])
+    return testo
+
+
+# Gli estratti conto delle carte attaccano al nome del negozio la data e
+# l'ora dell'operazione: «Super Elite 5 Roma 12/09 1303». Da lì in poi non
+# è più il nome, è il dettaglio contabile.
+_CODA_TECNICA = re.compile(r"\s\d{1,2}[/.\-]\d{1,2}\s+\d{3,4}")
+
+
+def _nome_e_nota(descrizione: str) -> tuple[str, Optional[str]]:
+    """Separa il nome dell'esercente dal resto della riga."""
+    m = _CODA_TECNICA.search(descrizione)
+    if not m or m.start() < 4:
+        return descrizione, None
+    return pulisci(descrizione[: m.start()]), descrizione
+
+
 def rows_from_text(testo: str) -> tuple[List[StatementRow], List[str]]:
     """
     Legge i movimenti da testo libero, riga per riga.
@@ -488,14 +653,17 @@ def rows_from_text(testo: str) -> tuple[List[StatementRow], List[str]]:
     righe: List[StatementRow] = []
     scarti: List[str] = []
 
-    for linea in testo.splitlines():
-        linea = pulisci(linea)
+    linee = [pulisci(l) for l in testo.splitlines()]
+    inizi = [m.group("data") for m in filter(None, map(_RIGA_PDF.match, linee))]
+    ordine = rileva_ordine(inizi)
+
+    for linea in linee:
         if not linea:
             continue
         m = _RIGA_PDF.match(linea)
         if not m:
             continue
-        giorno = parse_date(m.group("data"))
+        giorno = parse_date(m.group("data"), ordine)
         if giorno is None:
             continue
 
@@ -516,12 +684,16 @@ def rows_from_text(testo: str) -> tuple[List[StatementRow], List[str]]:
         descrizione = re.sub(
             r"^\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4}\s*", "", descrizione
         )
+        descrizione = sdoppia(descrizione)
         if not descrizione:
             scarti.append(f"riga senza descrizione il {giorno.isoformat()}")
             continue
 
+        nome, nota = _nome_e_nota(descrizione)
         righe.append(
-            StatementRow(date=giorno, amount=importo, merchant=descrizione)
+            StatementRow(
+                date=giorno, amount=importo, merchant=nome, description=nota
+            )
         )
         if len(righe) >= MAX_ROWS:
             break

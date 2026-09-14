@@ -391,12 +391,16 @@ async def analyze_statement(
             ai_usata = mapping is not None
             metodo = "ai" if mapping else metodo
         if mapping is None:
+            # Dire quali colonne si sono viste aiuta a capire se il file è
+            # quello sbagliato o se manca davvero qualcosa.
+            viste = ", ".join(h for h in parsed.headers[:8] if h) or "nessuna"
             raise HTTPException(
                 status_code=422,
                 detail=(
-                    "Non riconosco le colonne di questo file. Configura una "
-                    "chiave AI in Impostazioni per farlo leggere al modello, "
-                    "oppure esporta dalla banca un CSV con le intestazioni."
+                    "In questo file non trovo insieme data, descrizione e "
+                    f"importo: le colonne che leggo sono {viste}. Serve un "
+                    "estratto conto con una riga per movimento. Con una "
+                    "chiave AI in Impostazioni ci prova il modello."
                 ),
             )
         righe, scarti = apply_mapping(parsed, mapping)

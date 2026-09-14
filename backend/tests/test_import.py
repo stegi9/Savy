@@ -50,11 +50,25 @@ def test_reimportare_lo_stesso_file_non_raddoppia(test_client, auth_headers):
     assert len(_movimenti(test_client, auth_headers)) == 3
 
 
-def test_doppioni_dentro_lo_stesso_file(test_client, auth_headers):
+def test_due_righe_identiche_nel_file_sono_due_movimenti(test_client, auth_headers):
+    """Due caffè da un euro lo stesso giorno nello stesso bar sono due
+    spese vere: l'estratto conto le elenca entrambe e vanno importate
+    entrambe."""
     conto = _conto(test_client, auth_headers)
     esito = _importa(test_client, auth_headers, conto, [RIGHE[0], RIGHE[0]])
-    assert esito["imported"] == 1
-    assert esito["skipped_duplicates"] == 1
+    assert esito["imported"] == 2
+    assert esito["skipped_duplicates"] == 0
+    assert len(_movimenti(test_client, auth_headers)) == 2
+
+
+def test_reimportare_un_file_con_righe_ripetute_non_raddoppia(test_client, auth_headers):
+    conto = _conto(test_client, auth_headers)
+    doppie = [RIGHE[0], RIGHE[0], RIGHE[1]]
+    _importa(test_client, auth_headers, conto, doppie)
+    esito = _importa(test_client, auth_headers, conto, doppie)
+    assert esito["imported"] == 0
+    assert esito["skipped_duplicates"] == 3
+    assert len(_movimenti(test_client, auth_headers)) == 3
 
 
 def test_riconosce_un_movimento_inserito_a_mano(test_client, auth_headers):

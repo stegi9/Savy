@@ -7,6 +7,7 @@ i movimenti, e ogni riga passa dalle regole di categorizzazione
 dell'utente, così quello che è già noto arriva già a posto.
 """
 import hashlib
+from collections import Counter
 from datetime import date
 from decimal import Decimal
 from typing import Iterable, Optional
@@ -38,22 +39,41 @@ class ImportService:
         """
         categorie = {c.id: c for c in self.categories.get_user_categories(user_id)}
 
+        righe = list(rows)
+
+        # Due caffè da un euro nello stesso bar lo stesso giorno sono due
+        # movimenti veri, non un doppione: dal file si conta quante copie
+        # esistono, e si accetta di arrivare a quel numero.
+        copie = Counter(
+            fingerprint(
+                account_id,
+                r.date,
+                Decimal(str(r.amount)),
+                (r.merchant or "").strip() or "Movimento importato",
+            )
+            for r in righe
+            if Decimal(str(r.amount)) != 0
+        )
+
         imported = skipped = needs_review = 0
-        visti: set[str] = set()
+        inserite: Counter = Counter()
         nuovi: list[Transaction] = []
 
-        for r in rows:
+        for r in righe:
             importo = Decimal(str(r.amount))
             if importo == 0:
                 continue
             esercente = (r.merchant or "").strip() or "Movimento importato"
             impronta = fingerprint(account_id, r.date, importo, esercente)
 
-            # Doppioni dentro lo stesso file, o già presenti nel database.
-            if impronta in visti or self._esiste(user_id, account_id, r.date, importo, esercente, impronta):
+            if impronta not in inserite:
+                inserite[impronta] = self._quanti_esistono(
+                    user_id, account_id, r.date, importo, esercente, impronta
+                )
+            if inserite[impronta] >= copie[impronta]:
                 skipped += 1
                 continue
-            visti.add(impronta)
+            inserite[impronta] += 1
 
             tipo = "income" if importo > 0 else "expense"
             # La categoria decisa in fase di analisi ha la precedenza: è
@@ -113,21 +133,31 @@ class ImportService:
             q = q.filter(Transaction.account_id == account_id)
         return q
 
-    def _esiste(self, user_id, account_id, giorno, importo, esercente, impronta) -> bool:
-        q = self.db.query(Transaction.id).filter(
-            Transaction.user_id == user_id,
-            Transaction.account_id == account_id,
+    def _quanti_esistono(
+        self, user_id, account_id, giorno, importo, esercente, impronta
+    ) -> int:
+        """
+        Quanti movimenti identici a questo ci sono già.
+
+        Per impronta si riconoscono i file già importati; per contenuto,
+        i movimenti scritti a mano prima dell'import.
+        """
+        from sqlalchemy import func, or_
+
+        return (
+            self.db.query(Transaction.id)
+            .filter(
+                Transaction.user_id == user_id,
+                Transaction.account_id == account_id,
+                or_(
+                    Transaction.provider_transaction_id == impronta,
+                    (Transaction.transaction_date == giorno)
+                    & (Transaction.amount == abs(importo))
+                    & (func.lower(Transaction.merchant) == esercente.lower()),
+                ),
+            )
+            .count()
         )
-        # Per impronta: copre i file già importati.
-        if q.filter(Transaction.provider_transaction_id == impronta).first():
-            return True
-        # Per contenuto: copre i movimenti inseriti a mano prima dell'import.
-        from sqlalchemy import func
-        return q.filter(
-            Transaction.transaction_date == giorno,
-            Transaction.amount == abs(importo),
-            func.lower(Transaction.merchant) == esercente.lower(),
-        ).first() is not None
 
     def _categoria_scelta(self, category_id, tipo, categorie) -> Optional[object]:
         """La categoria indicata dall'app, se esiste ed è del tipo giusto."""
