@@ -33,12 +33,30 @@ class AppUpdateService {
   /// l'aggiornamento arriva da solo con la PWA.
   static bool get supported => !kIsWeb && Platform.isAndroid;
 
+  /// Il numero di build dell'app installata, confrontabile con latest.json.
+  ///
+  /// Non è il versionCode: con `--split-per-abi` Flutter ci aggiunge
+  /// davanti il codice del processore (arm64 vale 2000), e la build 33
+  /// risultava 2033, sempre «più nuova» di qualunque build pubblicata. La
+  /// CI mette il contatore anche nel nome di versione, `1.0.N`, che non
+  /// viene toccato: si legge da lì.
+  static int buildInstallata({
+    required String version,
+    required String buildNumber,
+  }) {
+    final dalNome = int.tryParse(version.split('.').last);
+    return dalNome ?? int.tryParse(buildNumber) ?? 0;
+  }
+
   /// La versione disponibile online, se è più nuova di quella installata.
   Future<AppUpdate?> check() async {
     if (!supported) return null;
     try {
       final info = await PackageInfo.fromPlatform();
-      final installata = int.tryParse(info.buildNumber) ?? 0;
+      final installata = buildInstallata(
+        version: info.version,
+        buildNumber: info.buildNumber,
+      );
 
       // Il parametro evita che una cache intermedia serva un file vecchio.
       final risposta = await _dio.get<Map<String, dynamic>>(
