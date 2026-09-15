@@ -753,7 +753,7 @@ async def update_transaction(
     if campi.get("merchant") is not None:
         nome = campi["merchant"].strip()
         if not nome:
-            raise SavyException(status_code=400, detail="La descrizione non può essere vuota.")
+            raise SavyException(status_code=400, detail="Il nome non può essere vuoto.")
         t.merchant = nome
     if campi.get("amount") is not None:
         t.amount = Decimal(str(campi["amount"]))

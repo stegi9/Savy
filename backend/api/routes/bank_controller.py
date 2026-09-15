@@ -20,6 +20,7 @@ interpreterebbe come sessione di Savy scaduta e farebbe uscire l'utente.
 """
 import secrets
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from html import escape
 from typing import Optional
 
@@ -43,10 +44,16 @@ from services.enable_banking import (
     EnableBankingClient,
     EnableBankingError,
     bank_credentials,
+    RigaBanca,
     optional_bank_credentials,
     riga_da_transazione,
 )
-from services.import_service import PREFISSO_BANCA, ImportService, bank_fingerprint
+from services.import_service import (
+    PREFISSO_BANCA,
+    ImportService,
+    bank_fingerprint,
+    fingerprint,
+)
 from services.statement_ai import categorize_rows
 
 logger = structlog.get_logger()
@@ -66,6 +73,33 @@ SCADUTO = (
     "Questo tentativo di collegamento non è più valido: dura un'ora. "
     "Tocca «Collega una banca» e riprova."
 )
+
+
+def _codice(riga: RigaBanca, giorno: date) -> str:
+    # Codice, data e importo insieme: un codice da solo non è garantito
+    # unico, e unire due spese vere sarebbe peggio di un doppione.
+    return f"{riga.riferimento}|{giorno.isoformat()}|{riga.amount:.2f}"
+
+
+def impronte_precedenti(account_id: str, riga: RigaBanca) -> list:
+    """
+    Le impronte che la riga aveva quando il movimento prendeva il giorno di
+    contabilizzazione. Nessuna se i due giorni coincidono.
+    """
+    contabile = riga.data_contabile
+    if contabile is None or contabile == riga.date:
+        return []
+    if riga.riferimento:
+        return [bank_fingerprint(account_id, _codice(riga, contabile))]
+    return [
+        fingerprint(
+            account_id,
+            contabile,
+            Decimal(str(riga.amount)),
+            riga.merchant.strip(),
+            PREFISSO_BANCA,
+        )
+    ]
 
 
 def _errore(e: EnableBankingError) -> HTTPException:
@@ -621,7 +655,7 @@ async def sync(
 
     oggi = date.today()
     adesso = datetime.utcnow()
-    totale = {"imported": 0, "skipped_duplicates": 0, "needs_review": 0}
+    totale = {"imported": 0, "skipped_duplicates": 0, "needs_review": 0, "redated": 0}
     per_conto, scadute, errori = [], [], []
 
     connessioni = (
@@ -658,13 +692,10 @@ async def sync(
                     if (transazione.get("status") or "BOOK").upper() != "BOOK":
                         in_attesa += 1
                     continue
+                riga.impronte_precedenti = impronte_precedenti(link.account_id, riga)
                 if riga.riferimento:
-                    # Codice, data e importo insieme: un codice da solo non è
-                    # garantito unico, e unire due spese vere sarebbe peggio
-                    # di un doppione.
                     riga.impronta = bank_fingerprint(
-                        link.account_id,
-                        f"{riga.riferimento}|{riga.date.isoformat()}|{riga.amount:.2f}",
+                        link.account_id, _codice(riga, riga.date)
                     )
                     # La stessa voce ripetuta dalla banca, per esempio a
                     # cavallo fra due pagine, è un movimento solo.
@@ -674,7 +705,7 @@ async def sync(
                     gia_viste.add(riga.impronta)
                 righe.append(riga)
 
-            esito = {"imported": 0, "skipped_duplicates": 0, "needs_review": 0}
+            esito = {"imported": 0, "skipped_duplicates": 0, "needs_review": 0, "redated": 0}
             if righe:
                 assegnate = await categorize_rows(
                     righe,

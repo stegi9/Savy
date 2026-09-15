@@ -31,7 +31,7 @@ RIGHE = [
 def test_importa_e_distingue_entrate_da_uscite(test_client, auth_headers):
     conto = _conto(test_client, auth_headers)
     esito = _importa(test_client, auth_headers, conto, RIGHE)
-    assert esito == {"imported": 3, "skipped_duplicates": 0, "needs_review": 3, "skipped_before_start": 0}
+    assert esito == {"imported": 3, "skipped_duplicates": 0, "needs_review": 3, "skipped_before_start": 0, "redated": 0}
 
     per_esercente = {t["merchant"]: t for t in _movimenti(test_client, auth_headers)}
     assert per_esercente["STIPENDIO ACME"]["transaction_type"] == "income"
@@ -81,7 +81,7 @@ def test_riconosce_un_movimento_inserito_a_mano(test_client, auth_headers):
     )
     assert r.status_code == 200
     esito = _importa(test_client, auth_headers, conto, [RIGHE[0]])
-    assert esito == {"imported": 0, "skipped_duplicates": 1, "needs_review": 0, "skipped_before_start": 0}
+    assert esito == {"imported": 0, "skipped_duplicates": 1, "needs_review": 0, "skipped_before_start": 0, "redated": 0}
 
 
 def test_applica_le_regole(test_client, auth_headers):

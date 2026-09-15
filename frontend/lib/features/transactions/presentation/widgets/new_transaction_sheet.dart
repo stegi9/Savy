@@ -105,9 +105,11 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
       _categoria = m.categoryId;
       _data = m.transactionDate;
       _descrizione.text = m.title;
-      // La nota si mostra solo se è altro rispetto al nome: altrimenti
-      // comparirebbe due volte la stessa cosa.
-      if ((m.merchant ?? '').trim().isNotEmpty) _nota.text = m.note ?? '';
+      // Senza una descrizione separata si parte dal nome: per i movimenti
+      // della banca è la causale completa, e resta anche se il nome si
+      // accorcia in «Esselunga».
+      final nota = m.note?.trim() ?? '';
+      _nota.text = nota.isNotEmpty ? nota : m.title;
     }
   }
 
@@ -198,7 +200,7 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
     if (descrizione.isEmpty) {
       if (_tipo != 'transfer') {
         setState(() => _errore =
-            'Scrivi una descrizione, per esempio il nome del negozio.');
+            'Scrivi un nome, per esempio quello del negozio.');
         return;
       }
       descrizione = 'Giroconto';
@@ -219,8 +221,7 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
           'amount': _importo,
           'transaction_type': _tipo,
           'date': isoGiorno(_data),
-          if ((m.merchant ?? '').trim().isNotEmpty)
-            'description': nota.isEmpty ? null : nota,
+          'description': nota.isEmpty ? null : nota,
           if (_conto != null) 'account_id': _conto,
           if (_tipo == 'transfer') 'transfer_account_id': _destinazione,
           // La categoria si manda solo se l'utente l'ha cambiata. Se l'ha
@@ -346,6 +347,30 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
             ),
           ],
         ),
+        // Appena aperto si deve capire che movimento è, senza scorrere fino
+        // ai campi: il nome intero e, se è altro, la causale.
+        if (_originale != null) ...[
+          const SizedBox(height: 14),
+          Text(
+            _originale!.title,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: p.ink,
+              height: 1.35,
+            ),
+          ),
+          if ((_originale!.note ?? '').trim().isNotEmpty &&
+              _originale!.note!.trim() != _originale!.title.trim()) ...[
+            const SizedBox(height: 4),
+            Text(
+              _originale!.note!.trim(),
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: p.ink2, height: 1.4),
+            ),
+          ],
+        ],
         if (origine == 'bank' || origine == 'file') ...[
           const SizedBox(height: 6),
           Text(
@@ -450,10 +475,15 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
         SavyFieldGroup(
           children: [
             SavyFieldRow(
-              label: 'Descrizione',
+              label: 'Nome',
               child: TextField(
                 controller: _descrizione,
                 textAlign: TextAlign.right,
+                // Va a capo invece di tagliarsi: le causali della banca sono
+                // lunghe, e si deve leggere tutto. Il tasto invio chiude.
+                maxLines: null,
+                keyboardType: TextInputType.text,
+                textInputAction: TextInputAction.done,
                 textCapitalization: TextCapitalization.sentences,
                 style: TextStyle(fontSize: 15, color: p.ink),
                 decoration: savyBareInput(
@@ -462,9 +492,9 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
                 ),
               ),
             ),
-            if (_modifica && (_originale!.merchant ?? '').trim().isNotEmpty)
+            if (_modifica)
               SavyFieldRow(
-                label: 'Nota',
+                label: 'Descrizione',
                 child: TextField(
                   controller: _nota,
                   textAlign: TextAlign.right,

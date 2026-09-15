@@ -107,9 +107,10 @@ class ImportService:
         # esistono, e si accetta di arrivare a quel numero.
         copie = Counter(impronta for _, _, _, impronta in righe)
 
-        imported = skipped = needs_review = 0
+        imported = skipped = needs_review = redated = 0
         inserite: Counter = Counter()
         nuovi: list[Transaction] = []
+        modificati = False
 
         for r, importo, esercente, impronta in righe:
             if impronta not in inserite:
@@ -120,6 +121,20 @@ class ImportService:
                 skipped += 1
                 continue
             inserite[impronta] += 1
+
+            vecchio = self._versione_precedente(user_id, r)
+            if vecchio is not None:
+                # Da ora lo si riconosce dall'impronta nuova. La data si sposta
+                # solo se è ancora quella di contabilizzazione: una data
+                # scelta dall'utente resta.
+                vecchio.provider_transaction_id = impronta
+                if vecchio.transaction_date == getattr(r, "data_contabile", None):
+                    vecchio.transaction_date = r.date
+                    redated += 1
+                else:
+                    skipped += 1
+                modificati = True
+                continue
 
             tipo = "income" if importo > 0 else "expense"
             # La categoria decisa in fase di analisi ha la precedenza: è
@@ -147,7 +162,7 @@ class ImportService:
             ))
             imported += 1
 
-        if nuovi:
+        if nuovi or modificati:
             self.db.add_all(nuovi)
             self.db.commit()
 
@@ -158,7 +173,32 @@ class ImportService:
             # Righe con una data precedente a quella da cui Savy tiene i
             # movimenti: l'estratto conto di un anno intero ne ha molte.
             "skipped_before_start": troppo_vecchi,
+            # Movimenti già presenti con il giorno di contabilizzazione,
+            # spostati al giorno dell'operazione.
+            "redated": redated,
         }
+
+    def _versione_precedente(self, user_id: str, r) -> Optional[Transaction]:
+        """
+        Lo stesso movimento, scaricato quando la data era quella di
+        contabilizzazione.
+
+        L'impronta contiene la data: passando al giorno dell'operazione la
+        stessa riga ne ha una diversa, e senza questo controllo entrerebbe
+        una seconda volta.
+        """
+        precedenti = getattr(r, "impronte_precedenti", None)
+        if not precedenti:
+            return None
+        return (
+            self.db.query(Transaction)
+            .filter(
+                Transaction.user_id == user_id,
+                Transaction.provider_transaction_id.in_(precedenti),
+            )
+            .order_by(Transaction.created_at)
+            .first()
+        )
 
     def count_imported(self, user_id: str, account_id: Optional[str] = None) -> int:
         """Quanti movimenti arrivano da un file o dalla banca."""

@@ -9,9 +9,10 @@ traccia. Come per la chiave AI, niente di tutto questo va scritto: né nel
 database, né su disco, né nei log.
 """
 import base64
+import re
 import time
-from dataclasses import dataclass
-from datetime import date, datetime
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 
@@ -20,6 +21,8 @@ import jwt
 import structlog
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from fastapi import Header, HTTPException
+
+from config import settings
 
 logger = structlog.get_logger()
 
@@ -283,6 +286,68 @@ class RigaBanca:
     # Il codice con cui la banca identifica il movimento, se lo dà.
     riferimento: Optional[str] = None
     impronta: Optional[str] = None
+    # Il giorno in cui la banca l'ha contabilizzato, che può venire
+    # settimane dopo `date`, il giorno dell'operazione.
+    data_contabile: Optional[date] = None
+    # Le impronte che lo stesso movimento aveva quando la data era quella
+    # di contabilizzazione: servono a riconoscerlo invece di raddoppiarlo.
+    impronte_precedenti: list = field(default_factory=list)
+
+
+# Un pagamento con carta contabilizzato più di due mesi dopo non esiste: una
+# data più vecchia nella causale è di qualcos'altro (una rata, un periodo).
+MAX_RITARDO_GIORNI = 62
+# 12/08/2026, 12.08.26, 12-08: non preceduta né seguita da altre cifre, e
+# non un importo come 12.50 o 1.234,56.
+DATA_NEL_TESTO = re.compile(
+    r"(?<![\d/.\-])(\d{1,2})[/.\-](\d{1,2})(?:[/.\-](\d{4}|\d{2}))?(?![\d/\-]|[.,]\d)"
+)
+# Parole che, subito prima di una data, dicono che non è quella della spesa:
+# la fattura pagata, una scadenza, un riferimento, un orario.
+DATA_DI_ALTRO = re.compile(r"FATT|\bFT\b|SCAD|\bRIF|\bORE\b", re.IGNORECASE)
+
+
+def data_nella_causale(
+    testo: Optional[str], contabile: date, dal: Optional[date] = None
+) -> Optional[date]:
+    """
+    Il giorno dell'operazione scritto nella causale, se c'è.
+
+    Le banche italiane contabilizzano i pagamenti con carta anche settimane
+    dopo e il giorno vero lo scrivono solo lì («PAGAMENTO POS DEL 12/08/2026»).
+    Vale solo una data fra i due mesi prima della contabilizzazione e la
+    contabilizzazione stessa, e non prima di `dal`: un movimento spostato
+    prima del giorno da cui Savy tiene i movimenti sparirebbe.
+    """
+    if not testo:
+        return None
+    for trovata in DATA_NEL_TESTO.finditer(testo):
+        if DATA_DI_ALTRO.search(testo[max(0, trovata.start() - 15):trovata.start()]):
+            continue
+        giorno, mese, anno_scritto = trovata.groups()
+        anno = contabile.year
+        if anno_scritto:
+            anno = int(anno_scritto) + (2000 if len(anno_scritto) == 2 else 0)
+        try:
+            candidata = date(anno, int(mese), int(giorno))
+            # Senza anno, il 28/12 letto il 5 gennaio è dell'anno prima.
+            if not anno_scritto and candidata > contabile:
+                candidata = date(anno - 1, int(mese), int(giorno))
+        except ValueError:
+            continue
+        if not contabile - timedelta(days=MAX_RITARDO_GIORNI) <= candidata <= contabile:
+            continue
+        if dal is not None and candidata < dal:
+            continue
+        return candidata
+    return None
+
+
+def _giorno(testo) -> Optional[date]:
+    try:
+        return date.fromisoformat(str(testo)[:10]) if testo else None
+    except ValueError:
+        return None
 
 
 def riga_da_transazione(t: dict) -> Optional[RigaBanca]:
@@ -316,10 +381,10 @@ def riga_da_transazione(t: dict) -> Optional[RigaBanca]:
         # Qualche banca non indica il verso e lo mette nel segno.
         uscita = grezzo < 0
 
-    giorno_testo = t.get("booking_date") or t.get("value_date") or t.get("transaction_date")
-    try:
-        giorno = date.fromisoformat(str(giorno_testo)[:10])
-    except ValueError:
+    contabile = _giorno(
+        t.get("booking_date") or t.get("value_date") or t.get("transaction_date")
+    )
+    if contabile is None:
         return None
 
     controparte = ((t.get("creditor") if uscita else t.get("debtor")) or {}).get("name")
@@ -327,6 +392,13 @@ def riga_da_transazione(t: dict) -> Optional[RigaBanca]:
     causale = " ".join(
         s.strip() for s in (t.get("remittance_information") or []) if s and s.strip()
     )
+
+    # Il movimento conta il giorno in cui è stato fatto, non quello in cui la
+    # banca l'ha contabilizzato: la data dell'operazione se la banca la dà,
+    # altrimenti quella scritta nella causale.
+    giorno = _giorno(t.get("transaction_date"))
+    if giorno is None or giorno < settings.movimenti_dal:
+        giorno = data_nella_causale(causale, contabile, settings.movimenti_dal) or contabile
 
     # Molte banche italiane non compilano la controparte e scrivono tutto
     # nella causale («PAGAMENTO POS ESSELUNGA …»): in quel caso l'esercente
@@ -342,4 +414,5 @@ def riga_da_transazione(t: dict) -> Optional[RigaBanca]:
         merchant=esercente,
         description=descrizione,
         riferimento=riferimento or None,
+        data_contabile=contabile,
     )
