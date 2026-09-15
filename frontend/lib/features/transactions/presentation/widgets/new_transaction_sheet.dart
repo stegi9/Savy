@@ -199,8 +199,8 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
     var descrizione = _descrizione.text.trim();
     if (descrizione.isEmpty) {
       if (_tipo != 'transfer') {
-        setState(() => _errore =
-            'Scrivi un nome, per esempio quello del negozio.');
+        setState(
+            () => _errore = 'Scrivi un nome, per esempio quello del negozio.');
         return;
       }
       descrizione = 'Giroconto';
