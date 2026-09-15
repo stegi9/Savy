@@ -16,6 +16,7 @@ from typing import Iterable, Optional
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
+from config import settings
 from models.bank import BankAccountLink
 from models.transaction import Transaction
 from repositories.merchant_rule_repository import MerchantRuleRepository
@@ -87,9 +88,13 @@ class ImportService:
         categorie = {c.id: c for c in self.categories.get_user_categories(user_id)}
 
         righe = []
+        troppo_vecchi = 0
         for r in rows:
             importo = Decimal(str(r.amount))
             if importo == 0:
+                continue
+            if r.date < settings.movimenti_dal:
+                troppo_vecchi += 1
                 continue
             esercente = (r.merchant or "").strip() or "Movimento importato"
             impronta = getattr(r, "impronta", None) or fingerprint(
@@ -150,6 +155,9 @@ class ImportService:
             "imported": imported,
             "skipped_duplicates": skipped,
             "needs_review": needs_review,
+            # Righe con una data precedente a quella da cui Savy tiene i
+            # movimenti: l'estratto conto di un anno intero ne ha molte.
+            "skipped_before_start": troppo_vecchi,
         }
 
     def count_imported(self, user_id: str, account_id: Optional[str] = None) -> int:
@@ -203,14 +211,17 @@ class ImportService:
         banca già scaricati; per contenuto, i movimenti scritti a mano prima
         dell'import o arrivati da un'altra fonte con lo stesso esercente.
         """
+        # L'impronta contiene già il conto, quindi la si cerca senza filtrare
+        # per conto: un'entrata trasformata in trasferimento in arrivo passa
+        # sul conto di partenza, e la banca non deve riscaricarla.
         return (
             self.db.query(Transaction.id)
             .filter(
                 Transaction.user_id == user_id,
-                Transaction.account_id == account_id,
                 or_(
                     Transaction.provider_transaction_id == impronta,
-                    (Transaction.transaction_date == giorno)
+                    (Transaction.account_id == account_id)
+                    & (Transaction.transaction_date == giorno)
                     & (Transaction.amount == abs(importo))
                     & (func.lower(Transaction.merchant) == esercente.lower()),
                 ),

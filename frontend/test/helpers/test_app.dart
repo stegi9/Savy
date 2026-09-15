@@ -64,6 +64,7 @@ Widget testApp(
         '/settings',
         '/categories',
         '/categories/new',
+        '/categories/:id/movimenti',
         '/bills',
         '/accounts',
         '/analytics/deep-dive',

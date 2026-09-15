@@ -26,6 +26,8 @@ class AccountCreate(BaseModel):
     currency: str = Field(default="EUR", min_length=3, max_length=3)
     color: Optional[str] = Field(default=None, pattern=r"^#[0-9A-Fa-f]{6}$")
     icon: Optional[str] = Field(default=None, max_length=50)
+    # Solo per gli investimenti: quanto vale oggi, secondo il broker.
+    market_value: Optional[float] = None
 
     @field_validator("account_type")
     @classmethod
@@ -50,6 +52,9 @@ class AccountUpdate(BaseModel):
     color: Optional[str] = Field(default=None, pattern=r"^#[0-9A-Fa-f]{6}$")
     icon: Optional[str] = Field(default=None, max_length=50)
     position: Optional[int] = None
+    # Mandato nullo toglie il valore: l'investimento torna a valere quanto
+    # si è versato.
+    market_value: Optional[float] = None
 
 
 class AccountResponse(BaseModel):
@@ -57,7 +62,12 @@ class AccountResponse(BaseModel):
     name: str
     account_type: str
     initial_balance: float
+    # Per un investimento è il valore di mercato, se l'utente l'ha scritto.
     current_balance: float
+    # Il saldo dei soli movimenti: per un investimento, quanto si è versato.
+    book_balance: float
+    market_value: Optional[float] = None
+    market_value_date: Optional[str] = None
     currency: str
     color: Optional[str] = None
     icon: Optional[str] = None
@@ -114,23 +124,10 @@ async def create_account(
         currency=request.currency,
         color=request.color,
         icon=request.icon,
+        market_value=request.market_value,
     )
     logger.info("account_created", user_id=current_user.id, account_id=account.id)
-
-    saldo = service.repo.balance(account.id, current_user.id)
-    return AccountResponse(
-        id=account.id,
-        name=account.name,
-        account_type=account.account_type,
-        initial_balance=float(account.initial_balance or 0),
-        current_balance=float(saldo),
-        currency=account.currency,
-        color=account.color,
-        icon=account.icon,
-        position=account.position,
-        is_archived=account.is_archived,
-        transaction_count=0,
-    )
+    return AccountResponse(**service.describe(account))
 
 
 @router.put("/{account_id}", response_model=AccountResponse)
@@ -144,20 +141,7 @@ async def update_account(
     account = service.update(
         account_id, current_user.id, **request.model_dump(exclude_unset=True)
     )
-    saldo = service.repo.balance(account.id, current_user.id)
-    return AccountResponse(
-        id=account.id,
-        name=account.name,
-        account_type=account.account_type,
-        initial_balance=float(account.initial_balance or 0),
-        current_balance=float(saldo),
-        currency=account.currency,
-        color=account.color,
-        icon=account.icon,
-        position=account.position,
-        is_archived=account.is_archived,
-        transaction_count=service.repo.count_transactions(account.id),
-    )
+    return AccountResponse(**service.describe(account))
 
 
 @router.post("/{account_id}/archive", response_model=AccountResponse)
@@ -175,20 +159,7 @@ async def archive_account(
     """
     service = AccountService(db)
     account = service.archive(account_id, current_user.id, archiviato=archived)
-    saldo = service.repo.balance(account.id, current_user.id)
-    return AccountResponse(
-        id=account.id,
-        name=account.name,
-        account_type=account.account_type,
-        initial_balance=float(account.initial_balance or 0),
-        current_balance=float(saldo),
-        currency=account.currency,
-        color=account.color,
-        icon=account.icon,
-        position=account.position,
-        is_archived=account.is_archived,
-        transaction_count=service.repo.count_transactions(account.id),
-    )
+    return AccountResponse(**service.describe(account))
 
 
 @router.delete("/{account_id}", status_code=status.HTTP_204_NO_CONTENT)

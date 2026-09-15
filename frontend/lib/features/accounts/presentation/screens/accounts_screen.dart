@@ -101,7 +101,8 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                     const SizedBox(height: 2),
                     SavyDashedButton(
                       title: 'Aggiungi conto',
-                      subtitle: 'Corrente, carta, contanti o risparmio',
+                      subtitle: 'Corrente, carta, contanti, risparmio o '
+                          'investimento',
                       onTap: _apriModulo,
                     ),
                     const SizedBox(height: 20),
@@ -171,7 +172,9 @@ class _SchedaPatrimonio extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  'Somma dei conti attivi',
+                  conti.any((c) => c.isInvestment)
+                      ? 'Somma dei conti attivi, investimenti al valore di oggi'
+                      : 'Somma dei conti attivi',
                   style: TextStyle(fontSize: 12.5, color: p.ink2),
                 ),
               ],
@@ -208,6 +211,9 @@ class _RigaConto extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.savy;
+    final rendimento = conto.isInvestment && conto.marketValue != null;
+    final percentuale = conto.gainPercent;
+
     return SavyCard(
       glass: true,
       padding: const EdgeInsets.all(14),
@@ -236,8 +242,12 @@ class _RigaConto extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  '${conto.typeLabel} · ${conto.transactionCount} '
-                  '${conto.transactionCount == 1 ? 'movimento' : 'movimenti'}',
+                  conto.isInvestment
+                      ? '${conto.typeLabel} · versati ${Fmt.euro(conto.bookBalance)}'
+                      : '${conto.typeLabel} · ${conto.transactionCount} '
+                          '${conto.transactionCount == 1 ? 'movimento' : 'movimenti'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: p.ink3),
                 ),
               ],
@@ -257,20 +267,39 @@ class _RigaConto extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 3),
-              const Text(
-                'Modifica',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.primary,
+              if (rendimento)
+                Text(
+                  '${Fmt.euro(conto.gain, signed: true)}'
+                  '${percentuale == null ? '' : ' · ${_percento(percentuale)}'}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: conto.gain < 0 ? p.negative : p.positive,
+                  ),
+                )
+              else
+                const Text(
+                  'Modifica',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.primary,
+                  ),
                 ),
-              ),
             ],
           ),
         ],
       ),
     );
   }
+}
+
+/// «+4,2%», «−0,8%».
+String _percento(double valore) {
+  final testo = valore.abs().toStringAsFixed(1).replaceAll('.', ',');
+  if (valore > 0) return '+$testo%';
+  if (valore < 0) return '−$testo%';
+  return '$testo%';
 }
 
 class _PulsanteArchiviati extends StatelessWidget {
@@ -430,31 +459,43 @@ class _ModuloConto extends ConsumerStatefulWidget {
 /// di partenza e ci somma i movimenti. Salvare la cifra così com'era
 /// spostava il saldo di tutto il totale dei movimenti: su un conto con la
 /// banca collegata, 5.802,46 € scritti diventavano 3.955,02 € mostrati.
+///
+/// Si parte dal saldo dei movimenti e non da quello mostrato: per un
+/// investimento il secondo è il valore di mercato, che non c'entra.
 double saldoDiPartenzaPer(Account conto, double saldoAttuale) {
-  final movimenti = conto.currentBalance - conto.initialBalance;
+  final movimenti = conto.bookBalance - conto.initialBalance;
   return ((saldoAttuale - movimenti) * 100).round() / 100;
 }
+
+String _cifra(double valore) => valore.toStringAsFixed(2).replaceAll('.', ',');
 
 class _ModuloContoState extends ConsumerState<_ModuloConto> {
   late final TextEditingController _nome;
   late final TextEditingController _saldo;
+  late final TextEditingController _valore;
+
+  /// Il valore com'era all'apertura: se non cambia non si rimanda, perché
+  /// riscriverlo sposterebbe a oggi la sua data e i versamenti fatti nel
+  /// frattempo non si sommerebbero più.
+  late final String _valoreIniziale;
   late String _tipo;
   late Color _colore;
   bool _inCorso = false;
   String? _errore;
 
   bool get _modifica => widget.conto != null;
+  bool get _investimento => _tipo == 'investment';
 
   @override
   void initState() {
     super.initState();
     final c = widget.conto;
     _nome = TextEditingController(text: c?.name ?? '');
-    _saldo = TextEditingController(
-      text: c != null
-          ? c.currentBalance.toStringAsFixed(2).replaceAll('.', ',')
-          : '',
-    );
+    _saldo =
+        TextEditingController(text: c != null ? _cifra(c.bookBalance) : '');
+    _valoreIniziale =
+        c != null && c.marketValue != null ? _cifra(c.currentBalance) : '';
+    _valore = TextEditingController(text: _valoreIniziale);
     _tipo = c?.accountType ?? 'checking';
     _colore = c?.displayColor ?? const Color(0xFF176DA7);
   }
@@ -463,10 +504,14 @@ class _ModuloContoState extends ConsumerState<_ModuloConto> {
   void dispose() {
     _nome.dispose();
     _saldo.dispose();
+    _valore.dispose();
     super.dispose();
   }
 
   double get _saldoNumerico => Fmt.parseAmount(_saldo.text) ?? 0;
+
+  /// Il valore di mercato scritto, o null se il campo è vuoto.
+  double? get _valoreNumerico => Fmt.parseAmount(_valore.text);
 
   Future<void> _salva() async {
     final nome = _nome.text.trim();
@@ -489,6 +534,9 @@ class _ModuloContoState extends ConsumerState<_ModuloConto> {
           accountType: _tipo,
           initialBalance: saldoDiPartenzaPer(widget.conto!, _saldoNumerico),
           color: Fmt.hex(_colore),
+          marketValue: _valoreNumerico,
+          setMarketValue:
+              _investimento && _valore.text.trim() != _valoreIniziale,
         );
       } else {
         await notifier.create(
@@ -496,6 +544,7 @@ class _ModuloContoState extends ConsumerState<_ModuloConto> {
           accountType: _tipo,
           initialBalance: _saldoNumerico,
           color: Fmt.hex(_colore),
+          marketValue: _investimento ? _valoreNumerico : null,
         );
       }
       if (mounted) Navigator.pop(context);
@@ -551,6 +600,12 @@ class _ModuloContoState extends ConsumerState<_ModuloConto> {
   Widget build(BuildContext context) {
     final p = context.savy;
     final nome = _nome.text.trim();
+    final valore = _valoreNumerico;
+    final mostrato = _investimento && valore != null ? valore : _saldoNumerico;
+    final data = widget.conto?.marketValueDate;
+    final formatoImporto = [
+      FilteringTextInputFormatter.allow(RegExp(r'^-?\d*[.,]?\d{0,2}')),
+    ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -585,7 +640,7 @@ class _ModuloContoState extends ConsumerState<_ModuloConto> {
               ),
               const SizedBox(height: 8),
               Text(
-                Fmt.euro(_saldoNumerico),
+                Fmt.euro(mostrato),
                 style: const TextStyle(
                   fontSize: 24,
                   fontWeight: FontWeight.w700,
@@ -593,6 +648,12 @@ class _ModuloContoState extends ConsumerState<_ModuloConto> {
                   color: Colors.white,
                 ),
               ),
+              if (_investimento && valore != null)
+                Text(
+                  'Rendimento ${Fmt.euro(valore - _saldoNumerico, signed: true)}',
+                  style:
+                      const TextStyle(fontSize: 12.5, color: Color(0xD9FFFFFF)),
+                ),
             ],
           ),
         ),
@@ -629,26 +690,51 @@ class _ModuloContoState extends ConsumerState<_ModuloConto> {
           },
         ),
         const SizedBox(height: 16),
-        const SavyFieldLabel('Saldo attuale'),
+        SavyFieldLabel(_investimento ? 'Versato finora' : 'Saldo attuale'),
         TextField(
           controller: _saldo,
           keyboardType: const TextInputType.numberWithOptions(
               decimal: true, signed: true),
-          inputFormatters: [
-            FilteringTextInputFormatter.allow(RegExp(r'^-?\d*[.,]?\d{0,2}')),
-          ],
+          inputFormatters: formatoImporto,
           onChanged: (_) => setState(() {}),
           decoration: const InputDecoration(hintText: '0,00', suffixText: '€'),
         ),
         const SizedBox(height: 6),
         Text(
-          _modifica
-              ? 'Quanto c\'è oggi sul conto, come lo vedi nell\'app della '
-                  'banca. I movimenti già registrati sono compresi.'
-              : 'Quanto c\'è adesso sul conto: i movimenti che registrerai '
-                  'partiranno da qui.',
+          _investimento
+              ? 'Quanto hai messo nell\'investimento. I trasferimenti che '
+                  'registri verso questo conto si sommano da soli.'
+              : _modifica
+                  ? 'Quanto c\'è oggi sul conto, come lo vedi nell\'app della '
+                      'banca. I movimenti già registrati sono compresi.'
+                  : 'Quanto c\'è adesso sul conto: i movimenti che registrerai '
+                      'partiranno da qui.',
           style: TextStyle(fontSize: 12, color: p.ink3, height: 1.4),
         ),
+        if (_investimento) ...[
+          const SizedBox(height: 16),
+          const SavyFieldLabel('Valore di oggi'),
+          TextField(
+            controller: _valore,
+            keyboardType: const TextInputType.numberWithOptions(
+                decimal: true, signed: true),
+            inputFormatters: formatoImporto,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              hintText: 'Come lo vedi nell\'app del broker',
+              suffixText: '€',
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Aggiornalo quando vuoi: la differenza con il versato è il '
+            'rendimento, e il patrimonio conta questo valore. I versamenti '
+            'dei giorni seguenti si sommano da soli. Vuoto, il conto vale '
+            'quanto hai versato.'
+            '${data == null ? '' : ' Ultimo aggiornamento: ${Fmt.dayMonth(data)} ${data.year}.'}',
+            style: TextStyle(fontSize: 12, color: p.ink3, height: 1.4),
+          ),
+        ],
         const SizedBox(height: 16),
         const SavyFieldLabel('Colore'),
         Wrap(

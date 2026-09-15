@@ -10,13 +10,18 @@ import '../../../../core/providers/privacy_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/savy_palette.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../../core/utils/periodi.dart';
 import '../../../../core/widgets/savy_widgets.dart';
 import '../../../accounts/presentation/providers/accounts_provider.dart';
 import '../../../accounts/presentation/widgets/account_selector.dart';
 
 double _num(dynamic v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
 
-/// Report del mese: dove vanno i soldi e come stanno i budget.
+/// Apre i movimenti di una categoria del report; «none» per quelli senza.
+void _apriCategoria(BuildContext context, Map<String, dynamic> c) =>
+    context.push('/categories/${c['category_id'] ?? 'none'}/movimenti');
+
+/// Report di un mese: dove vanno i soldi e come stanno i budget.
 class SpendingReportScreen extends ConsumerWidget {
   const SpendingReportScreen({super.key});
 
@@ -25,7 +30,8 @@ class SpendingReportScreen extends ConsumerWidget {
     ref.watch(privacyProvider);
     final reportAsync = ref.watch(spendingReportProvider);
     final conto = ref.watch(currentAccountProvider);
-    final adesso = DateTime.now();
+    final mese = ref.watch(reportMonthProvider);
+    final corrente = stessoMese(mese, DateTime.now());
 
     Widget g(Widget w) => Padding(
           padding: const EdgeInsets.symmetric(horizontal: kSavyGutter),
@@ -49,10 +55,12 @@ class SpendingReportScreen extends ConsumerWidget {
               g(SavyLargeTitle(
                 title: 'Report spese',
                 subtitle:
-                    '${Fmt.monthYear(adesso)} · ${conto?.name ?? 'tutti i conti'}',
+                    '${Fmt.monthYear(mese)} · ${conto?.name ?? 'tutti i conti'}',
               )),
-              // Il filtro sta fuori dall'area che si aggiorna, così resta
-              // fermo mentre i dati sotto vengono ricaricati.
+              // I filtri stanno fuori dall'area che si aggiorna, così
+              // restano fermi mentre i dati sotto vengono ricaricati.
+              const _BarraMesi(),
+              const SizedBox(height: 10),
               AccountFilterBar(
                 onChanged: (_) => ref.invalidate(spendingReportProvider),
               ),
@@ -76,11 +84,15 @@ class SpendingReportScreen extends ConsumerWidget {
 
                   if (categorie.isEmpty) {
                     return [
-                      g(const SavyEmptyState(
+                      g(SavyEmptyState(
                         icon: Icons.pie_chart_outline_rounded,
                         title: 'Nessuna spesa registrata',
-                        message: 'Quando registri le prime uscite del mese, '
-                            'qui trovi dove vanno i soldi.',
+                        message: corrente
+                            ? 'Quando registri le prime uscite del mese, '
+                                'qui trovi dove vanno i soldi.'
+                            : 'In ${Fmt.month(mese.month)} ${mese.year} non '
+                                'ci sono uscite. Scegli un altro mese qui '
+                                'sopra.',
                       )),
                     ];
                   }
@@ -88,12 +100,17 @@ class SpendingReportScreen extends ConsumerWidget {
                   final totale = _num(report['total_spent']);
                   return [
                     g(_Ciambella(categorie: categorie, totale: totale)),
+                    g(const SavySectionLabel('Per categoria')),
+                    g(_ElencoCategorie(categorie: categorie)),
                     g(const SavySectionLabel('Speso vs budget')),
                     g(_BudgetCategorie(categorie: categorie)),
-                    if (conto == null) g(const _ConfrontoMese()),
-                    if (conto == null) g(const _ConfrontoConti()),
+                    // L'analisi approfondita conosce solo il mese in corso
+                    // e tutti i conti insieme.
+                    if (conto == null && corrente) g(const _ConfrontoMese()),
+                    if (conto == null) g(_ConfrontoConti(mese: mese)),
                     const SizedBox(height: 16),
-                    g(_NotaCoach(categorie: categorie, totale: totale)),
+                    g(_NotaCoach(
+                        categorie: categorie, totale: totale, mese: mese)),
                     const SizedBox(height: 8),
                     Center(
                       child: SavyLink(
@@ -106,6 +123,32 @@ class SpendingReportScreen extends ConsumerWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// I mesi da cui scegliere, dal più recente.
+class _BarraMesi extends ConsumerWidget {
+  const _BarraMesi();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scelto = ref.watch(reportMonthProvider);
+    final mesi = mesiDisponibili();
+
+    return SizedBox(
+      height: 40,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: kSavyGutter),
+        itemCount: mesi.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (context, i) => SavyFilterPill(
+          label: nomeMese(mesi[i]),
+          selected: stessoMese(mesi[i], scelto),
+          onTap: () => ref.read(reportMonthProvider.notifier).state = mesi[i],
         ),
       ),
     );
@@ -236,6 +279,79 @@ class _Ciambella extends StatelessWidget {
   }
 }
 
+/// Ogni categoria del mese con quanto si è speso: toccandola si vedono i
+/// suoi movimenti.
+class _ElencoCategorie extends StatelessWidget {
+  final List<Map<String, dynamic>> categorie;
+
+  const _ElencoCategorie({required this.categorie});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    return SavyCard(
+      radius: 24,
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        children: [
+          for (var i = 0; i < categorie.length; i++) ...[
+            if (i > 0)
+              Divider(height: 1, indent: 16, endIndent: 16, color: p.stroke),
+            InkWell(
+              key: ValueKey('report_categoria_$i'),
+              onTap: () => _apriCategoria(context, categorie[i]),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(
+                        color: _colore(categorie[i], i),
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        categorie[i]['category_name']?.toString() ?? 'Altro',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: p.ink,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      '${(categorie[i]['transaction_count'] as num?)?.toInt() ?? 0} mov.',
+                      style: TextStyle(fontSize: 12, color: p.ink3),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      Fmt.euro(_num(categorie[i]['total_spent'])),
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: p.ink,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    Icon(Icons.chevron_right_rounded, size: 20, color: p.ink3),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _BudgetCategorie extends StatelessWidget {
   final List<Map<String, dynamic>> categorie;
 
@@ -272,56 +388,60 @@ class _BudgetCategorie extends StatelessWidget {
               final speso = _num(c['total_spent']);
               final budget = _num(c['budget_monthly']);
               final sforato = speso > budget;
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          c['category_name']?.toString() ?? 'Categoria',
+              return InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => _apriCategoria(context, c),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            c['category_name']?.toString() ?? 'Categoria',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: p.ink,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          Fmt.euro(speso),
                           style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
                             color: p.ink,
                           ),
                         ),
-                      ),
-                      Text(
-                        Fmt.euro(speso),
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: p.ink,
+                        const SizedBox(width: 6),
+                        Text(
+                          '/ ${Fmt.euro(budget)}',
+                          style: TextStyle(fontSize: 12, color: p.ink3),
                         ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        '/ ${Fmt.euro(budget)}',
-                        style: TextStyle(fontSize: 12, color: p.ink3),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  SavyProgressBar(
-                    value: speso / budget,
-                    height: 10,
-                    color: sforato ? p.negative : _colore(c, i),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    sforato
-                        ? 'Sforato di ${Fmt.euro(speso - budget)}'
-                        : 'Restano ${Fmt.euro(budget - speso)}',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: sforato ? p.negative : p.ink3,
+                      ],
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 6),
+                    SavyProgressBar(
+                      value: speso / budget,
+                      height: 10,
+                      color: sforato ? p.negative : _colore(c, i),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      sforato
+                          ? 'Sforato di ${Fmt.euro(speso - budget)}'
+                          : 'Restano ${Fmt.euro(budget - speso)}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: sforato ? p.negative : p.ink3,
+                      ),
+                    ),
+                  ],
+                ),
               );
             }),
           ],
@@ -334,7 +454,8 @@ class _BudgetCategorie extends StatelessWidget {
 /// Spesa di questo mese contro quella del mese scorso.
 ///
 /// Il confronto viene dall'analisi approfondita, che per ora considera
-/// sempre tutti i conti: per questo compare solo senza filtro.
+/// sempre tutti i conti e il mese in corso: per questo compare solo senza
+/// filtro e sul mese di oggi.
 class _ConfrontoMese extends ConsumerWidget {
   const _ConfrontoMese();
 
@@ -452,12 +573,15 @@ class _ConfrontoMese extends ConsumerWidget {
   }
 }
 
-/// Report del mese di un singolo conto, per il confronto affiancato.
+/// Report di un mese di un singolo conto, per il confronto affiancato.
 final accountReportProvider = FutureProvider.autoDispose
-    .family<Map<String, dynamic>, String>((ref, accountId) async {
-  final dati = await ref
-      .read(apiClientProvider)
-      .getSpendingReport(period: 'monthly', accountId: accountId);
+    .family<Map<String, dynamic>, ({String accountId, DateTime mese})>(
+        (ref, chiave) async {
+  final dati = await ref.read(apiClientProvider).getSpendingReport(
+        accountId: chiave.accountId,
+        startDate: inizioMese(chiave.mese),
+        endDate: fineMese(chiave.mese),
+      );
   return ((dati['data'] as Map?) ?? const {}).cast<String, dynamic>();
 });
 
@@ -465,7 +589,9 @@ final accountReportProvider = FutureProvider.autoDispose
 /// ognuno nel mese. Il filtro in alto mostra un conto alla volta; qui si
 /// vedono insieme, che era l'altra metà della richiesta.
 class _ConfrontoConti extends ConsumerWidget {
-  const _ConfrontoConti();
+  final DateTime mese;
+
+  const _ConfrontoConti({required this.mese});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -475,7 +601,9 @@ class _ConfrontoConti extends ConsumerWidget {
 
     final report = {
       for (final c in conti)
-        c.id: ref.watch(accountReportProvider(c.id)).valueOrNull,
+        c.id: ref
+            .watch(accountReportProvider((accountId: c.id, mese: mese)))
+            .valueOrNull,
     };
     final caricato = report.values.whereType<Map>().length;
     double speso(String id) => _num(report[id]?['total_spent']);
@@ -631,11 +759,16 @@ class _Barra extends StatelessWidget {
 class _NotaCoach extends StatelessWidget {
   final List<Map<String, dynamic>> categorie;
   final double totale;
+  final DateTime mese;
 
-  const _NotaCoach({required this.categorie, required this.totale});
+  const _NotaCoach({
+    required this.categorie,
+    required this.totale,
+    required this.mese,
+  });
 
   String _nota() {
-    final mese = Fmt.month(DateTime.now().month);
+    final nomeDelMese = Fmt.month(mese.month);
     final sforate = categorie
         .where((c) =>
             _num(c['budget_monthly']) > 0 &&
@@ -657,7 +790,7 @@ class _NotaCoach extends StatelessWidget {
     final quota =
         totale > 0 ? (_num(prima['total_spent']) / totale * 100).round() : 0;
     final conBudget = categorie.any((c) => _num(c['budget_monthly']) > 0);
-    return 'La voce più pesante di $mese è ${prima['category_name']}, con il '
+    return 'La voce più pesante di $nomeDelMese è ${prima['category_name']}, con il '
         '$quota% delle spese. '
         '${conBudget ? 'Tutte le categorie con un budget sono nei limiti.' : 'Imposta un budget per sapere quando stai esagerando.'}';
   }

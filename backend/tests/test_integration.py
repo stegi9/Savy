@@ -198,7 +198,7 @@ def test_transaction_creation_and_categorization(client):
         "merchant": "Test Grocery Shopping",
         "amount": 50.00,
         "transaction_type": "expense",
-        "date": "2026-01-31",
+        "date": "2026-09-10",
         "auto_categorize": False,
     }
 

@@ -7,6 +7,7 @@ import 'package:savy_frontend/core/services/ai_settings_service.dart';
 import 'package:savy_frontend/core/services/bank_settings_service.dart';
 import 'package:savy_frontend/features/accounts/data/models/account_model.dart';
 import 'package:savy_frontend/core/services/storage_helper.dart';
+import 'package:savy_frontend/core/utils/periodi.dart';
 
 /// Centralized API client for all backend communication
 class ApiClient {
@@ -350,10 +351,14 @@ class ApiClient {
   Future<List<dynamic>> getTransactions({
     String? categoryId,
     String? accountId,
+    DateTime? startDate,
+    DateTime? endDate,
   }) async {
     final response = await _dio.get('/transactions/', queryParameters: {
       if (categoryId != null) 'category_id': categoryId,
       if (accountId != null) 'account_id': accountId,
+      if (startDate != null) 'start_date': isoGiorno(startDate),
+      if (endDate != null) 'end_date': isoGiorno(endDate),
       // Senza, il server ne restituisce 50: con la banca collegata erano
       // solo gli ultimi giorni, e la lista sembrava incompleta.
       'limit': 2000,
@@ -385,6 +390,15 @@ class ApiClient {
       if (transferAccountId != null) 'transfer_account_id': transferAccountId,
     });
     return response.data;
+  }
+
+  /// Modifica un movimento. [campi] contiene solo quello che cambia, con i
+  /// nomi del backend; category_id nullo toglie la categoria.
+  Future<Map<String, dynamic>> updateTransaction(
+      String transactionId, Map<String, dynamic> campi) async {
+    final response =
+        await _dio.put('/transactions/$transactionId', data: campi);
+    return (response.data['data'] as Map).cast<String, dynamic>();
   }
 
   Future<void> deleteTransaction(String transactionId) async {
@@ -440,12 +454,17 @@ class ApiClient {
   // REPORTS
   // ============================================================================
 
+  /// Con [startDate] il report copre quel periodo invece del mese in corso.
   Future<Map<String, dynamic>> getSpendingReport({
     String period = 'monthly',
     String? accountId,
+    DateTime? startDate,
+    DateTime? endDate,
   }) async {
     final response = await _dio.post('/reports/spending', data: {
-      'period': period,
+      'period': startDate != null ? 'custom' : period,
+      if (startDate != null) 'start_date': isoGiorno(startDate),
+      if (endDate != null) 'end_date': isoGiorno(endDate),
       // Assente significa "tutti i conti insieme".
       if (accountId != null) 'account_id': accountId,
     });
@@ -569,6 +588,7 @@ class ApiClient {
     double initialBalance = 0,
     String currency = 'EUR',
     String? color,
+    double? marketValue,
   }) async {
     final response = await _dio.post('/accounts', data: {
       'name': name,
@@ -576,6 +596,7 @@ class ApiClient {
       'initial_balance': initialBalance,
       'currency': currency,
       if (color != null) 'color': color,
+      if (marketValue != null) 'market_value': marketValue,
     });
     return Account.fromJson(response.data as Map<String, dynamic>);
   }
@@ -586,12 +607,16 @@ class ApiClient {
     String? accountType,
     double? initialBalance,
     String? color,
+    // Con [setMarketValue] il valore si manda anche nullo, e nullo lo toglie.
+    double? marketValue,
+    bool setMarketValue = false,
   }) async {
     final response = await _dio.put('/accounts/$accountId', data: {
       if (name != null) 'name': name,
       if (accountType != null) 'account_type': accountType,
       if (initialBalance != null) 'initial_balance': initialBalance,
       if (color != null) 'color': color,
+      if (setMarketValue) 'market_value': marketValue,
     });
     return Account.fromJson(response.data as Map<String, dynamic>);
   }

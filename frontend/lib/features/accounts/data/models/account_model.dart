@@ -6,7 +6,18 @@ class Account {
   final String name;
   final String accountType;
   final double initialBalance;
+
+  /// Quanto vale oggi. Per un investimento con un valore di mercato è quel
+  /// valore; per gli altri conti è il saldo dei movimenti.
   final double currentBalance;
+
+  /// Il saldo dei soli movimenti: per un investimento, quanto si è versato.
+  final double bookBalance;
+
+  /// Il valore scritto dall'utente per un investimento, e quando.
+  final double? marketValue;
+  final DateTime? marketValueDate;
+
   final String currency;
   final String? color;
   final String? icon;
@@ -21,12 +32,15 @@ class Account {
     required this.initialBalance,
     required this.currentBalance,
     required this.currency,
+    double? bookBalance,
+    this.marketValue,
+    this.marketValueDate,
     this.color,
     this.icon,
     this.position = 0,
     this.isArchived = false,
     this.transactionCount = 0,
-  });
+  }) : bookBalance = bookBalance ?? currentBalance;
 
   factory Account.fromJson(Map<String, dynamic> json) => Account(
         id: json['id'] as String,
@@ -34,6 +48,16 @@ class Account {
         accountType: json['account_type'] as String? ?? 'checking',
         initialBalance: _toDouble(json['initial_balance']),
         currentBalance: _toDouble(json['current_balance']),
+        // Assente nei backend precedenti agli investimenti, dove saldo e
+        // movimenti coincidono sempre.
+        bookBalance: json['book_balance'] == null
+            ? null
+            : _toDouble(json['book_balance']),
+        marketValue: json['market_value'] == null
+            ? null
+            : _toDouble(json['market_value']),
+        marketValueDate:
+            DateTime.tryParse(json['market_value_date'] as String? ?? ''),
         currency: json['currency'] as String? ?? 'EUR',
         color: json['color'] as String?,
         icon: json['icon'] as String?,
@@ -70,6 +94,8 @@ class Account {
         return Icons.payments_outlined;
       case 'savings':
         return Icons.savings_outlined;
+      case 'trending_up':
+        return Icons.trending_up_rounded;
       case 'account_balance_wallet':
         return Icons.account_balance_wallet_outlined;
       default:
@@ -78,22 +104,19 @@ class Account {
   }
 
   /// Nome del tipo, come lo legge l'utente.
-  String get typeLabel {
-    switch (accountType) {
-      case 'card':
-        return 'Carta';
-      case 'cash':
-        return 'Contanti';
-      case 'savings':
-        return 'Risparmio';
-      case 'other':
-        return 'Altro';
-      default:
-        return 'Conto corrente';
-    }
-  }
+  String get typeLabel => accountTypeLabels[accountType] ?? 'Conto corrente';
 
   bool get canBeDeleted => transactionCount == 0;
+
+  bool get isInvestment => accountType == 'investment';
+
+  /// Guadagno o perdita di un investimento: quanto vale meno quanto si è
+  /// versato. Zero per gli altri conti.
+  double get gain => isInvestment ? currentBalance - bookBalance : 0;
+
+  /// Il rendimento in percentuale, se c'è una base su cui calcolarlo.
+  double? get gainPercent =>
+      isInvestment && bookBalance > 0 ? gain / bookBalance * 100 : null;
 }
 
 /// Tipi di conto selezionabili, con l'etichetta da mostrare.
@@ -102,6 +125,7 @@ const Map<String, String> accountTypeLabels = {
   'card': 'Carta',
   'cash': 'Contanti',
   'savings': 'Risparmio',
+  'investment': 'Investimento',
   'other': 'Altro',
 };
 

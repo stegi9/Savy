@@ -5,6 +5,7 @@ from fastapi import FastAPI, Request, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from contextlib import asynccontextmanager
+import asyncio
 import structlog
 from sqlalchemy.orm import Session
 
@@ -29,6 +30,7 @@ from api.routes import bank_controller
 from schemas import HealthResponse
 from utils.rate_limit import RateLimitMiddleware
 from utils.exceptions import SavyException
+from services.keep_alive import indirizzo_da_svegliare, tieni_sveglio
 
 # Configure structured logging
 from utils.logging_config import configure_logging
@@ -101,9 +103,17 @@ async def lifespan(app: FastAPI):
         finally:
             db.close()
     
+    sveglia = None
+    url = indirizzo_da_svegliare(settings.keep_alive_url)
+    if url:
+        sveglia = asyncio.create_task(tieni_sveglio(url, settings.keep_alive_minutes))
+        logger.info("keep_alive_started", url=url, minutes=settings.keep_alive_minutes)
+
     yield
     
     # Shutdown
+    if sveglia is not None:
+        sveglia.cancel()
     logger.info("application_shutdown")
 
 

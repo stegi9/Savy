@@ -30,6 +30,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from api.dependencies.auth import get_current_user
+from config import settings
 from db.database import get_db
 from models.bank import BankAccountLink, BankAuthRequest, BankConnection
 from models.user import User
@@ -640,6 +641,9 @@ async def sync(
                 if link.last_synced_on
                 else oggi - timedelta(days=PRIMA_SYNC_GIORNI)
             )
+            # Prima di quel giorno l'import scarterebbe tutto comunque:
+            # chiederlo alla banca consuma letture per niente.
+            dal = max(dal, settings.movimenti_dal)
             try:
                 transazioni = await client.transactions(link.uid, dal, psu)
             except EnableBankingError as e:

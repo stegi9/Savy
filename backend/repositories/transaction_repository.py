@@ -23,10 +23,22 @@ class TransactionRepository(BaseRepository[Transaction]):
         start_date: Optional[date] = None,
         end_date: Optional[date] = None,
         account_id: Optional[str] = None,
+        category_id: Optional[str] = None,
     ) -> List[Transaction]:
         """Get user transactions ordered by date (most recent first)."""
         query = self.db.query(Transaction)\
             .filter(Transaction.user_id == user_id)
+
+        if category_id == "none":
+            # «none» sono i movimenti senza categoria, che il report raccoglie
+            # sotto «Non categorizzate». I trasferimenti non ne hanno per
+            # natura, e non vanno confusi con quelli da sistemare.
+            query = query.filter(
+                Transaction.category_id.is_(None),
+                Transaction.transaction_type != "transfer",
+            )
+        elif category_id is not None:
+            query = query.filter(Transaction.category_id == category_id)
 
         if account_id is not None:
             # Un trasferimento compare su entrambi i conti coinvolti: chi

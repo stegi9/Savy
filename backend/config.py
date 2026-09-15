@@ -7,6 +7,7 @@ le poche cose che non possono avere un default (il segreto JWT) vengono
 richieste esplicitamente all'avvio, con un errore che spiega cosa fare.
 """
 import secrets
+from datetime import date
 from typing import List, Optional
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -89,6 +90,25 @@ class Settings(BaseSettings):
     # Monitoraggio (opzionale, spento se non configurato)
     # ------------------------------------------------------------------
     sentry_dsn: str = ""
+
+    # ------------------------------------------------------------------
+    # Movimenti
+    # ------------------------------------------------------------------
+    # Il giorno da cui Savy tiene i movimenti. Prima di questa data non
+    # entra niente: né dalla banca, né dagli estratti conto, né a mano. I
+    # movimenti più vecchi già presenti li ha tolti la migrazione
+    # a3c5e7f9b1d2, spostandone l'effetto nel saldo di partenza dei conti.
+    movimenti_dal: date = date(2026, 8, 1)
+
+    # ------------------------------------------------------------------
+    # Risveglio
+    # ------------------------------------------------------------------
+    # Render ferma il servizio gratuito dopo 15 minuti senza richieste, e
+    # chi apre l'app dopo aspetta mezzo minuto. Il backend chiama da sé il
+    # proprio /health a intervalli più brevi. Vuoto significa: l'indirizzo
+    # pubblico che Render mette in RENDER_EXTERNAL_URL, se c'è.
+    keep_alive_url: str = ""
+    keep_alive_minutes: int = 10
 
     model_config = SettingsConfigDict(
         env_file=".env",

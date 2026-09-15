@@ -1,6 +1,7 @@
 """
 Accesso ai conti e calcolo dei saldi.
 """
+from datetime import date
 from decimal import Decimal
 from typing import Dict, List, Optional
 
@@ -111,6 +112,34 @@ class AccountRepository:
                 saldi[riga.account_id] += Decimal(str(riga.delta or 0))
 
         return saldi
+
+    def delta_after(self, account_id: str, giorno: date) -> Decimal:
+        """
+        Di quanto hanno cambiato il conto i movimenti con data successiva a
+        `giorno`, con le stesse regole dei saldi.
+        """
+        righe = (
+            self.db.query(
+                Transaction.account_id,
+                Transaction.transfer_account_id,
+                Transaction.transaction_type,
+                Transaction.amount,
+            )
+            .filter(
+                (Transaction.account_id == account_id)
+                | (Transaction.transfer_account_id == account_id),
+                Transaction.transaction_date > giorno,
+            )
+            .all()
+        )
+        totale = Decimal("0")
+        for da, verso, tipo, importo in righe:
+            importo = Decimal(str(importo or 0))
+            if da == account_id:
+                totale += importo if tipo == "income" else -importo
+            if tipo == "transfer" and verso == account_id:
+                totale += importo
+        return totale
 
     def balance(self, account_id: str, user_id: str) -> Decimal:
         return self.balances(user_id).get(account_id, Decimal("0"))

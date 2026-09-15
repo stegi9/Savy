@@ -59,9 +59,10 @@ void main() {
     expect(find.text('Report spese'), findsOneWidget);
     expect(find.text('TOTALE'), findsOneWidget);
     expect(find.text(Fmt.euro(500)), findsWidgets);
-    // Legenda della torta e sezione budget nominano entrambe le categorie.
-    expect(find.text('Spesa'), findsNWidgets(2));
-    expect(find.text('Trasporti'), findsNWidgets(2));
+    // Legenda della torta, elenco per categoria e sezione budget nominano
+    // entrambe le categorie.
+    expect(find.text('Spesa'), findsNWidgets(3));
+    expect(find.text('Trasporti'), findsNWidgets(3));
     expect(find.text('60%'), findsOneWidget);
     expect(find.text('40%'), findsOneWidget);
     expect(find.text('Sforato di ${Fmt.euro(50)}'), findsOneWidget);

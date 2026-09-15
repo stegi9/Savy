@@ -21,6 +21,13 @@ class TransactionModel {
   /// Da dove è arrivato: 'bank', 'file' o 'manual'.
   final String? source;
 
+  /// Il nome dell'esercente o della controparte, com'è registrato.
+  final String? merchant;
+
+  /// La causale o una nota, separata dal nome: i movimenti della banca le
+  /// hanno entrambe.
+  final String? note;
+
   TransactionModel({
     required this.id,
     required this.userId,
@@ -37,6 +44,8 @@ class TransactionModel {
     this.accountId,
     this.transferAccountId,
     this.source,
+    this.merchant,
+    this.note,
   });
 
   factory TransactionModel.fromJson(Map<String, dynamic> json) {
@@ -55,12 +64,22 @@ class TransactionModel {
       transactionType: json['transaction_type'] as String? ?? 'expense',
       transactionDate: DateTime.parse(
           json['date'] as String? ?? json['transaction_date'] as String),
-      createdAt: DateTime.parse(json['created_at'] as String),
+      createdAt: DateTime.tryParse(json['created_at'] as String? ?? '') ??
+          DateTime.now(),
       needsReview: json['needs_review'] as bool? ?? false,
       accountId: json['account_id'] as String?,
       transferAccountId: json['transfer_account_id'] as String?,
       source: json['source'] as String?,
+      merchant: json['merchant'] as String?,
+      note: json['description'] as String?,
     );
+  }
+
+  /// Il titolo della riga: il nome dell'esercente se c'è, altrimenti la
+  /// descrizione. Modificando il nome, la riga cambia davvero.
+  String get title {
+    final nome = merchant?.trim();
+    return nome == null || nome.isEmpty ? description : nome;
   }
 
   static double _parseDouble(dynamic value) {

@@ -26,12 +26,14 @@ class AccountsNotifier extends AsyncNotifier<AccountsSummary> {
     required String accountType,
     required double initialBalance,
     String? color,
+    double? marketValue,
   }) async {
     final creato = await ref.read(apiClientProvider).createAccount(
           name: name,
           accountType: accountType,
           initialBalance: initialBalance,
           color: color,
+          marketValue: marketValue,
         );
     await refresh();
     return creato;
@@ -44,6 +46,8 @@ class AccountsNotifier extends AsyncNotifier<AccountsSummary> {
     String? accountType,
     double? initialBalance,
     String? color,
+    double? marketValue,
+    bool setMarketValue = false,
   }) async {
     await ref.read(apiClientProvider).updateAccount(
           accountId,
@@ -51,6 +55,8 @@ class AccountsNotifier extends AsyncNotifier<AccountsSummary> {
           accountType: accountType,
           initialBalance: initialBalance,
           color: color,
+          marketValue: marketValue,
+          setMarketValue: setMarketValue,
         );
     await refresh();
   }

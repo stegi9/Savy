@@ -8,14 +8,15 @@ cosa che con più conti si moltiplica.
 """
 import uuid
 
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, Numeric, String, func
+from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, Integer, Numeric, String, func
 from sqlalchemy.orm import relationship
 
 from db.database import Base
 
-# Tipi di conto. Servono a scegliere l'icona e a raggruppare, non cambiano
-# il comportamento: un contante e una carta si comportano allo stesso modo.
-ACCOUNT_TYPES = ("checking", "card", "cash", "savings", "other")
+# Tipi di conto. Servono a scegliere l'icona e a raggruppare: un contante e
+# una carta si comportano allo stesso modo. L'unico diverso è
+# l'investimento, che oltre ai soldi versati ha un valore di mercato.
+ACCOUNT_TYPES = ("checking", "card", "cash", "savings", "investment", "other")
 
 
 class Account(Base):
@@ -32,6 +33,14 @@ class Account(Base):
     # Quanto c'era sul conto prima della prima transazione registrata in Savy.
     initial_balance = Column(Numeric(12, 2), nullable=False, default=0)
     currency = Column(String(3), nullable=False, default="EUR")
+
+    # Solo per gli investimenti: quanto vale oggi il portafoglio, come lo
+    # riporta il broker, e quando l'utente l'ha scritto. È l'unica cifra non
+    # ricavata dai movimenti, perché i guadagni e le perdite di mercato non
+    # passano da nessun movimento. Il saldo dei movimenti resta quello che
+    # si è versato, e la differenza è il rendimento.
+    market_value = Column(Numeric(12, 2), nullable=True)
+    market_value_date = Column(Date, nullable=True)
 
     # Aspetto nella lista e nei grafici.
     color = Column(String(7), nullable=True)   # esadecimale, es. #0A84FF

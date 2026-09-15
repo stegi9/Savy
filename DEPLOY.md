@@ -181,16 +181,25 @@ numero di build 1, quindi vedrà subito l'aggiornamento a quello pubblicato.
 
 ## Il servizio che si addormenta
 
-Render ferma il backend dopo 15 minuti senza richieste. Il primo che apre
-Savy dopo una pausa aspetta 30-50 secondi.
+Render ferma il backend dopo 15 minuti senza richieste, e il primo che apre
+Savy dopo una pausa aspetterebbe 30-50 secondi.
 
-Per attenuarlo, un ping gratuito ogni 10 minuti nelle ore in cui lo usate:
-crea un monitor HTTP su [uptimerobot.com](https://uptimerobot.com) che
-chiami `https://savy-api.onrender.com/health`.
+**Non serve fare niente: il backend si tiene sveglio da solo.** All'avvio
+legge `RENDER_EXTERNAL_URL`, che Render imposta per ogni servizio, e ogni 10
+minuti chiama il proprio `/health` da quell'indirizzo pubblico. Nei log
+compare `keep_alive_started` all'avvio. Con `KEEP_ALIVE_URL` si può indicare
+un altro indirizzo, con `KEEP_ALIVE_MINUTES` cambiare l'intervallo (sotto i
+15).
 
-> Attenzione: un ping continuo, 24 ore su 24, consuma le 750 ore mensili in
-> circa 31 giorni. Con un solo servizio ci stai dentro, ma di poco. Se
-> l'attesa dà davvero fastidio, il piano a 7 dollari al mese la elimina.
+> Un servizio acceso 24 ore su 24 consuma al massimo 744 ore in un mese di
+> 31 giorni: dentro le 750 gratuite, ma solo con **un** servizio. Se ne
+> aggiungi un secondo sul piano gratuito, le ore finiscono prima della fine
+> del mese.
+
+Se il ping interno non bastasse (per esempio dopo un'interruzione di
+Render), un monitor HTTP gratuito su [uptimerobot.com](https://uptimerobot.com)
+che chiami `https://savy-api.onrender.com/health` ogni 10 minuti fa lo
+stesso lavoro da fuori.
 
 ---
 

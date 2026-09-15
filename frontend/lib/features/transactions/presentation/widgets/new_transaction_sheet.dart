@@ -7,26 +7,58 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/savy_palette.dart';
 import '../../../../core/utils/category_icons.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../../core/utils/periodi.dart';
 import '../../../../core/widgets/savy_widgets.dart';
 import '../../../accounts/presentation/providers/accounts_provider.dart';
+import '../../data/models/transaction_model.dart';
+
+/// Esito del foglio, quando si chiude per un motivo.
+const _salvato = 'salvato';
+const _eliminato = 'eliminato';
 
 /// Apre il foglio del nuovo movimento e, se viene salvato, lo conferma.
 Future<void> openNewTransaction(BuildContext context) async {
-  final salvato = await showSavySheet<bool>(
+  final esito = await showSavySheet<String>(
     context,
     builder: (_) => const NewTransactionSheet(),
   );
-  if (salvato == true && context.mounted) {
+  if (esito == _salvato && context.mounted) {
     savySnack(context, 'Movimento salvato');
   }
 }
 
-/// Registrazione di un'entrata, un'uscita o un trasferimento.
+/// Apre un movimento esistente per modificarlo o eliminarlo.
+Future<void> openEditTransaction(
+    BuildContext context, TransactionModel movimento) async {
+  final esito = await showSavySheet<String>(
+    context,
+    builder: (_) => NewTransactionSheet(movimento: movimento),
+  );
+  if (!context.mounted) return;
+  if (esito == _salvato) savySnack(context, 'Movimento aggiornato');
+  if (esito == _eliminato) savySnack(context, 'Movimento eliminato');
+}
+
+/// Le cifre da mettere nel tastierino per un importo: 62.4 → «62,4».
+String cifrePerImporto(double importo) {
+  var testo = importo.abs().toStringAsFixed(2);
+  if (testo.endsWith('.00')) {
+    testo = testo.substring(0, testo.length - 3);
+  } else if (testo.endsWith('0')) {
+    testo = testo.substring(0, testo.length - 1);
+  }
+  return testo.replaceAll('.', ',');
+}
+
+/// Registrazione o modifica di un'entrata, un'uscita o un trasferimento.
 ///
 /// L'importo si compone con il tastierino invece che con la tastiera di
 /// sistema: resta sempre visibile, e non copre i conti e le categorie.
 class NewTransactionSheet extends ConsumerStatefulWidget {
-  const NewTransactionSheet({super.key});
+  /// Il movimento da modificare. Senza, il foglio ne crea uno nuovo.
+  final TransactionModel? movimento;
+
+  const NewTransactionSheet({super.key, this.movimento});
 
   @override
   ConsumerState<NewTransactionSheet> createState() =>
@@ -37,6 +69,7 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
   static final NumberFormat _migliaia = NumberFormat.decimalPattern('it_IT');
 
   final _descrizione = TextEditingController();
+  final _nota = TextEditingController();
   String _tipo = 'expense';
 
   /// Cifre come le ha digitate l'utente, con la virgola se c'è: «62,4».
@@ -48,6 +81,9 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
   bool _salvataggio = false;
   String? _errore;
 
+  TransactionModel? get _originale => widget.movimento;
+  bool get _modifica => widget.movimento != null;
+
   @override
   void initState() {
     super.initState();
@@ -56,11 +92,29 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
     // sempre quello giusto, ed evita una scelta in più a ogni spesa.
     _conto = ref.read(selectedAccountProvider) ??
         (conti.isNotEmpty ? conti.first.id : null);
+
+    final m = widget.movimento;
+    if (m != null) {
+      _tipo =
+          const {'income', 'expense', 'transfer'}.contains(m.transactionType)
+              ? m.transactionType
+              : 'expense';
+      _cifre = cifrePerImporto(m.amount);
+      _conto = m.accountId ?? _conto;
+      _destinazione = m.transferAccountId;
+      _categoria = m.categoryId;
+      _data = m.transactionDate;
+      _descrizione.text = m.title;
+      // La nota si mostra solo se è altro rispetto al nome: altrimenti
+      // comparirebbe due volte la stessa cosa.
+      if ((m.merchant ?? '').trim().isNotEmpty) _nota.text = m.note ?? '';
+    }
   }
 
   @override
   void dispose() {
     _descrizione.dispose();
+    _nota.dispose();
     super.dispose();
   }
 
@@ -95,12 +149,36 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
     });
   }
 
+  void _cambiaTipo(String tipo) {
+    final conti = ref.read(activeAccountsProvider);
+    final m = _originale;
+    setState(() {
+      _tipo = tipo;
+      _errore = null;
+      // Tornando al tipo di partenza torna anche la sua categoria.
+      _categoria = m != null && tipo == m.transactionType ? m.categoryId : null;
+      if (tipo != 'transfer') {
+        _destinazione = null;
+        return;
+      }
+      // Un'entrata che diventa trasferimento è un trasferimento in arrivo:
+      // il conto su cui era registrata è la destinazione, e i soldi escono
+      // da un altro conto. Una spesa invece esce da dov'era.
+      if (m != null && m.transactionType == 'income' && m.accountId != null) {
+        _destinazione = m.accountId;
+        final altri = conti.where((c) => c.id != m.accountId);
+        _conto = altri.isEmpty ? null : altri.first.id;
+      }
+    });
+  }
+
   Future<void> _scegliData() async {
     final adesso = DateTime.now();
     final scelta = await showDatePicker(
       context: context,
-      initialDate: _data,
-      firstDate: DateTime(adesso.year - 5),
+      initialDate: _data.isBefore(kMovimentiDal) ? kMovimentiDal : _data,
+      // Prima di quel giorno il backend non accetta movimenti.
+      firstDate: kMovimentiDal,
       lastDate: DateTime(adesso.year + 1, 12, 31),
     );
     if (scelta != null) setState(() => _data = scelta);
@@ -111,8 +189,9 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
       setState(() => _errore = 'Inserisci un importo.');
       return;
     }
-    if (_tipo == 'transfer' && _destinazione == null) {
-      setState(() => _errore = 'Scegli il conto di destinazione.');
+    if (_tipo == 'transfer' && (_conto == null || _destinazione == null)) {
+      setState(() => _errore = 'Scegli il conto di partenza e quello di '
+          'destinazione.');
       return;
     }
     var descrizione = _descrizione.text.trim();
@@ -132,35 +211,79 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
 
     try {
       final api = ref.read(apiClientProvider);
-      final risposta = await api.createTransaction(
-        amount: _importo,
-        description: descrizione,
-        transactionType: _tipo,
-        transactionDate: _data,
-        accountId: _conto,
-        transferAccountId: _tipo == 'transfer' ? _destinazione : null,
-      );
+      final m = _originale;
+      if (m != null) {
+        final nota = _nota.text.trim();
+        await api.updateTransaction(m.id, {
+          'merchant': descrizione,
+          'amount': _importo,
+          'transaction_type': _tipo,
+          'date': isoGiorno(_data),
+          if ((m.merchant ?? '').trim().isNotEmpty)
+            'description': nota.isEmpty ? null : nota,
+          if (_conto != null) 'account_id': _conto,
+          if (_tipo == 'transfer') 'transfer_account_id': _destinazione,
+          // La categoria si manda solo se l'utente l'ha cambiata. Se l'ha
+          // persa cambiando tipo, si lascia decidere al backend, che prova
+          // le regole dell'esercente.
+          if (_tipo != 'transfer' &&
+              _categoria != m.categoryId &&
+              !(_categoria == null && _tipo != m.transactionType))
+            'category_id': _categoria,
+        });
+      } else {
+        final risposta = await api.createTransaction(
+          amount: _importo,
+          description: descrizione,
+          transactionType: _tipo,
+          transactionDate: _data,
+          accountId: _conto,
+          transferAccountId: _tipo == 'transfer' ? _destinazione : null,
+        );
 
-      // Il backend assegna la categoria in un secondo passaggio: alla
-      // creazione accetta solo la categorizzazione automatica.
-      final id = (risposta['data'] as Map?)?['id'] as String?;
-      if (_categoria != null && id != null) {
-        await api.updateTransactionCategory(id, _categoria!);
+        // Il backend assegna la categoria in un secondo passaggio: alla
+        // creazione accetta solo la categorizzazione automatica.
+        final id = (risposta['data'] as Map?)?['id'] as String?;
+        if (_categoria != null && id != null) {
+          await api.updateTransactionCategory(id, _categoria!);
+        }
       }
 
-      ref.invalidate(transactionsProvider);
-      ref.invalidate(dashboardDataProvider);
-      ref.invalidate(spendingReportProvider);
-      // I saldi cambiano a ogni movimento.
-      ref.read(accountsProvider.notifier).refresh();
-
-      if (mounted) Navigator.of(context).pop(true);
+      aggiornaDopoMovimento(ref);
+      if (mounted) Navigator.of(context).pop(_salvato);
     } catch (e) {
       if (mounted) {
         setState(() {
           _salvataggio = false;
           _errore = savyErrorMessage(
               e, 'Non sono riuscito a salvare il movimento. Riprova.');
+        });
+      }
+    }
+  }
+
+  Future<void> _elimina() async {
+    final m = _originale!;
+    final conferma = await savyConfirm(
+      context,
+      title: 'Eliminare il movimento?',
+      message: '«${m.title}» sparisce dall\'elenco e dai saldi. '
+          'L\'operazione non si annulla.',
+      confirmLabel: 'Elimina',
+      destructive: true,
+    );
+    if (!conferma || !mounted) return;
+
+    setState(() => _salvataggio = true);
+    try {
+      await ref.read(apiClientProvider).deleteTransaction(m.id);
+      aggiornaDopoMovimento(ref);
+      if (mounted) Navigator.of(context).pop(_eliminato);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _salvataggio = false;
+          _errore = savyErrorMessage(e);
         });
       }
     }
@@ -191,6 +314,7 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
       'transfer' => 'trasferimento',
       _ => 'spesa',
     };
+    final origine = _originale?.source;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -206,7 +330,7 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
             ),
             Expanded(
               child: Text(
-                'Nuovo movimento',
+                _modifica ? 'Modifica movimento' : 'Nuovo movimento',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 17,
@@ -222,6 +346,18 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
             ),
           ],
         ),
+        if (origine == 'bank' || origine == 'file') ...[
+          const SizedBox(height: 6),
+          Text(
+            origine == 'bank'
+                ? 'Arrivato dalla banca. Le modifiche restano: la prossima '
+                    'sincronizzazione non lo riscarica.'
+                : 'Importato da un estratto conto. Le modifiche restano anche '
+                    'se reimporti lo stesso file.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12, color: p.ink3, height: 1.4),
+          ),
+        ],
         const SizedBox(height: 14),
         SavySegmented<String>(
           value: _tipo,
@@ -229,16 +365,11 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
             SavySegment('income', 'Entrata', selectedColor: p.positive),
             SavySegment('expense', 'Uscita', selectedColor: p.negative),
             // Con un conto solo non c'è dove trasferire.
-            if (conti.length > 1)
+            if (conti.length > 1 || _tipo == 'transfer')
               const SavySegment('transfer', 'Trasferimento',
                   selectedColor: AppColors.primary),
           ],
-          onChanged: (v) => setState(() {
-            _tipo = v;
-            _categoria = null;
-            _errore = null;
-            if (v != 'transfer') _destinazione = null;
-          }),
+          onChanged: _cambiaTipo,
         ),
         const SizedBox(height: 18),
         Text(
@@ -290,6 +421,12 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
             escludi: _conto,
             onScelta: (id) => setState(() => _destinazione = id),
           ),
+          const SizedBox(height: 6),
+          Text(
+            'Soldi spostati fra i tuoi conti: non contano né come spesa né '
+            'come entrata.',
+            style: TextStyle(fontSize: 12, color: p.ink3, height: 1.4),
+          ),
           const SizedBox(height: 14),
         ] else ...[
           const SavyFieldLabel('Categoria'),
@@ -325,6 +462,18 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
                 ),
               ),
             ),
+            if (_modifica && (_originale!.merchant ?? '').trim().isNotEmpty)
+              SavyFieldRow(
+                label: 'Nota',
+                child: TextField(
+                  controller: _nota,
+                  textAlign: TextAlign.right,
+                  maxLines: null,
+                  textCapitalization: TextCapitalization.sentences,
+                  style: TextStyle(fontSize: 15, color: p.ink),
+                  decoration: savyBareInput(context, hint: 'Facoltativa'),
+                ),
+              ),
             SavyFieldRow(
               label: 'Data',
               onTap: _scegliData,
@@ -347,10 +496,21 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
         ],
         const SizedBox(height: 18),
         SavyPrimaryButton(
-          label: 'Salva $nomeTipo · ${Fmt.euro(_importo, mask: false)}',
+          label: _modifica
+              ? 'Salva modifiche · ${Fmt.euro(_importo, mask: false)}'
+              : 'Salva $nomeTipo · ${Fmt.euro(_importo, mask: false)}',
           loading: _salvataggio,
           onPressed: _salva,
         ),
+        if (_modifica) ...[
+          const SizedBox(height: 8),
+          TextButton.icon(
+            onPressed: _salvataggio ? null : _elimina,
+            style: TextButton.styleFrom(foregroundColor: p.negative),
+            icon: const Icon(Icons.delete_outline_rounded, size: 18),
+            label: const Text('Elimina movimento'),
+          ),
+        ],
       ],
     );
   }

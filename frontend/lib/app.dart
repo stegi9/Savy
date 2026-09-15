@@ -12,6 +12,7 @@ import 'features/dashboard/presentation/screens/dashboard_screen.dart';
 import 'features/transactions/presentation/screens/import_screen.dart';
 import 'features/transactions/presentation/screens/transactions_screen.dart';
 import 'features/categories/presentation/screens/categories_screen.dart';
+import 'features/categories/presentation/screens/category_transactions_screen.dart';
 import 'features/categories/presentation/screens/new_category_screen.dart';
 import 'features/bills/presentation/screens/bills_screen.dart';
 import 'features/settings/presentation/screens/settings_screen.dart';
@@ -169,6 +170,13 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/categories',
             builder: (context, state) => const CategoriesScreen(),
+          ),
+          // «none» per i movimenti senza categoria.
+          GoRoute(
+            path: '/categories/:id/movimenti',
+            builder: (context, state) => CategoryTransactionsScreen(
+              categoryId: state.pathParameters['id']!,
+            ),
           ),
           GoRoute(
             path: '/bills',

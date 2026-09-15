@@ -1,6 +1,7 @@
 """
 Regole sui conti.
 """
+from datetime import date
 from decimal import Decimal
 from typing import List, Optional
 
@@ -32,8 +33,16 @@ ICONE_PER_TIPO = {
     "card": "credit_card",
     "cash": "payments",
     "savings": "savings",
+    "investment": "trending_up",
     "other": "account_balance_wallet",
 }
+
+
+def _valore_di_mercato(tipo: str, valore: Optional[float]) -> dict:
+    """Le colonne del valore di mercato, vuote se il conto non è un investimento."""
+    if tipo != "investment" or valore is None:
+        return {"market_value": None, "market_value_date": None}
+    return {"market_value": Decimal(str(valore)), "market_value_date": date.today()}
 
 
 class AccountNotFound(SavyException):
@@ -74,22 +83,51 @@ class AccountService:
         """Conti dell'utente, ciascuno con il saldo calcolato."""
         conti = self.repo.list_for_user(user_id, include_archived=include_archived)
         saldi = self.repo.balances(user_id)
-        return [
-            {
-                "id": c.id,
-                "name": c.name,
-                "account_type": c.account_type,
-                "initial_balance": float(c.initial_balance or 0),
-                "current_balance": float(saldi.get(c.id, Decimal("0"))),
-                "currency": c.currency,
-                "color": c.color,
-                "icon": c.icon,
-                "position": c.position,
-                "is_archived": c.is_archived,
-                "transaction_count": self.repo.count_transactions(c.id),
-            }
-            for c in conti
-        ]
+        return [self._dati(c, saldi) for c in conti]
+
+    def describe(self, account: Account) -> dict:
+        """Un conto solo, nella stessa forma dell'elenco."""
+        return self._dati(account, self.repo.balances(account.user_id))
+
+    def _dati(self, c: Account, saldi: dict) -> dict:
+        contabile = saldi.get(c.id, Decimal("0"))
+        return {
+            "id": c.id,
+            "name": c.name,
+            "account_type": c.account_type,
+            "initial_balance": float(c.initial_balance or 0),
+            "current_balance": float(self._valore(c, contabile)),
+            # Quello che dicono i movimenti. Per un investimento è quanto si
+            # è versato; per gli altri conti coincide con il saldo.
+            "book_balance": float(contabile),
+            "market_value": float(c.market_value) if c.market_value is not None else None,
+            "market_value_date": (
+                c.market_value_date.isoformat() if c.market_value_date else None
+            ),
+            "currency": c.currency,
+            "color": c.color,
+            "icon": c.icon,
+            "position": c.position,
+            "is_archived": c.is_archived,
+            "transaction_count": self.repo.count_transactions(c.id),
+        }
+
+    def _valore(self, c: Account, contabile: Decimal) -> Decimal:
+        """
+        Quanto vale un conto oggi.
+
+        Per un investimento con un valore di mercato è quel valore, più i
+        movimenti dei giorni successivi: un versamento fatto dopo aver
+        scritto il valore si vede subito, senza doverlo riaggiornare, e il
+        patrimonio non cala spostando soldi dal conto corrente. In ogni altro
+        caso è il saldo dei movimenti.
+        """
+        if c.account_type != "investment" or c.market_value is None:
+            return contabile
+        valore = Decimal(str(c.market_value))
+        if c.market_value_date:
+            valore += self.repo.delta_after(c.id, c.market_value_date)
+        return valore
 
     def total_balance(self, user_id: str) -> Decimal:
         """
@@ -97,10 +135,17 @@ class AccountService:
 
         I conti archiviati restano fuori: rappresentano rapporti chiusi, e
         contarli gonfierebbe il patrimonio con soldi che non ci sono più.
+        Gli investimenti contano per quanto valgono oggi, non per quanto ci
+        si è versato.
         """
         saldi = self.repo.balances(user_id)
-        attivi = {c.id for c in self.repo.list_for_user(user_id)}
-        return sum((saldi[i] for i in saldi if i in attivi), Decimal("0"))
+        return sum(
+            (
+                self._valore(c, saldi.get(c.id, Decimal("0")))
+                for c in self.repo.list_for_user(user_id)
+            ),
+            Decimal("0"),
+        )
 
     def create(
         self,
@@ -111,6 +156,7 @@ class AccountService:
         currency: str = "EUR",
         color: Optional[str] = None,
         icon: Optional[str] = None,
+        market_value: Optional[float] = None,
     ) -> Account:
         if account_type not in ACCOUNT_TYPES:
             raise SavyException(
@@ -130,6 +176,7 @@ class AccountService:
             color=color or self._colore_libero(esistenti),
             icon=icon or ICONE_PER_TIPO.get(account_type, "account_balance_wallet"),
             position=self.repo.next_position(user_id),
+            **_valore_di_mercato(account_type, market_value),
         )
 
     def _colore_libero(self, esistenti: List[Account]) -> str:
@@ -155,6 +202,19 @@ class AccountService:
             campi["initial_balance"] = Decimal(str(campi["initial_balance"]))
         if campi.get("name"):
             campi["name"] = campi["name"].strip()
+
+        # Scritto direttamente e non passato al repository, che ignora i
+        # valori nulli: qui un valore nullo vuol dire «togli il valore».
+        tipo_finale = tipo or account.account_type
+        if "market_value" in campi:
+            valore = _valore_di_mercato(tipo_finale, campi.pop("market_value"))
+            account.market_value = valore.get("market_value")
+            account.market_value_date = valore.get("market_value_date")
+        elif tipo_finale != "investment":
+            # Un conto che smette di essere un investimento torna a valere
+            # quanto dicono i movimenti.
+            account.market_value = None
+            account.market_value_date = None
 
         return self.repo.update(account, **campi)
 

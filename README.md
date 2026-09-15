@@ -62,6 +62,24 @@ contanti, risparmio). Il saldo di un conto si ricava sempre dai movimenti:
 non esiste un contatore aggiornato a mano. I trasferimenti fra conti sono
 movimenti con un conto di partenza e uno di destinazione, senza categoria.
 
+**Investimenti.** Un conto d'investimento ha due numeri: quanto si è
+versato, che si ricava dai movimenti come per ogni conto, e quanto vale
+oggi, che l'utente scrive leggendolo dal broker. Il patrimonio conta il
+valore; la differenza è il rendimento. I movimenti con data successiva
+all'ultimo valore scritto si sommano a quello, così un versamento si vede
+subito.
+
+**Movimenti dall'1 agosto 2026.** Savy non accetta movimenti precedenti,
+né a mano né dalla banca né dagli estratti conto (`MOVIMENTI_DAL` nella
+configurazione del backend, `kMovimentiDal` nell'app). Quelli più vecchi
+li ha tolti una migrazione, spostandone l'effetto nel saldo di partenza:
+nessun saldo è cambiato.
+
+**Modifica dei movimenti.** Toccando un movimento si cambia tutto: tipo
+(entrata, uscita, trasferimento), importo, nome, data, conto e categoria.
+Un movimento arrivato dalla banca conserva la sua impronta, quindi la
+sincronizzazione successiva non lo riscarica.
+
 **Categorizzazione.** Alla creazione di un movimento si prova, in ordine:
 le regole dell'utente («se l'esercente contiene ESSELUNGA → Spesa», che
 nascono anche da ogni correzione manuale), poi il modello AI se l'utente

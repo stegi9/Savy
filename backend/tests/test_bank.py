@@ -16,6 +16,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 import services.enable_banking as eb
+from config import settings
 
 APP_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 RITORNO = "http://testserver/api/v1/bank/callback"
@@ -243,7 +244,7 @@ def test_flusso_completo_e_sincronizzazione(test_client, intestazioni, banca):
     assert "PAGAMENTO POS TRENITALIA" in per_esercente
 
     prima = [c for c in banca["chiamate"] if c[1].startswith("/accounts/")][0]
-    assert prima[2]["date_from"] == (date.today() - timedelta(days=90)).isoformat()
+    assert prima[2]["date_from"] == max(date.today() - timedelta(days=90), settings.movimenti_dal).isoformat()
 
     # La seconda volta si rilegge solo l'ultima settimana, senza doppioni.
     banca["chiamate"].clear()
@@ -448,7 +449,7 @@ def test_esito_dice_periodo_e_origine(test_client, intestazioni, banca):
     oggi = date.today()
 
     [conto] = _sincronizza(test_client, intestazioni)["accounts"]
-    assert conto["requested_from"] == (oggi - timedelta(days=90)).isoformat()
+    assert conto["requested_from"] == max(oggi - timedelta(days=90), settings.movimenti_dal).isoformat()
     assert conto["first_date"] == (oggi - timedelta(days=3)).isoformat()
     assert conto["last_date"] == (oggi - timedelta(days=1)).isoformat()
     assert conto["received"] == 3 and conto["pending"] == 1
@@ -492,7 +493,7 @@ def test_eliminare_gli_importati_fa_riscaricare_i_90_giorni(
     banca["chiamate"].clear()
     assert _sincronizza(test_client, intestazioni)["imported"] == 3
     lettura = [c for c in banca["chiamate"] if c[1].startswith("/accounts/")][0]
-    assert lettura[2]["date_from"] == (date.today() - timedelta(days=90)).isoformat()
+    assert lettura[2]["date_from"] == max(date.today() - timedelta(days=90), settings.movimenti_dal).isoformat()
 
 
 @pytest.mark.parametrize("indicatore", ["DBIT", "DRWT", "DBDT", "dbit"])

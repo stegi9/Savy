@@ -6,7 +6,10 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
 from typing import Optional, List
 from datetime import date as DateType
+from decimal import Decimal
 import structlog
+
+from config import settings
 
 from db.database import get_db
 from repositories.transaction_repository import TransactionRepository
@@ -60,6 +63,51 @@ class TransactionCreateRequest(BaseModel):
     )
 
 
+TIPI_MOVIMENTO = ("expense", "income", "transfer")
+
+MESI = (
+    "gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno",
+    "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre",
+)
+
+
+def _controlla_data(giorno: DateType) -> None:
+    """Rifiuta le date precedenti al giorno da cui Savy tiene i movimenti."""
+    dal = settings.movimenti_dal
+    if giorno < dal:
+        raise SavyException(
+            status_code=400,
+            detail=(
+                f"Savy tiene i movimenti dal {dal.day} {MESI[dal.month - 1]} "
+                f"{dal.year}: scegli una data da lì in poi."
+            ),
+        )
+
+
+def _movimento(t) -> dict:
+    """Un movimento come lo legge l'app."""
+    return {
+        "id": t.id,
+        "user_id": t.user_id,
+        "merchant": t.merchant,
+        "amount": float(t.amount),
+        "transaction_type": t.transaction_type or "expense",
+        "category_id": t.category_id,
+        "category": t.category,
+        "category_name": t.category,  # Alias for Flutter compatibility
+        "description": t.description,
+        "date": t.transaction_date.isoformat(),
+        "ai_confidence": t.ai_confidence,
+        "needs_review": t.needs_review,
+        "created_at": t.created_at.isoformat() if t.created_at else None,
+        # L'app mostra su quale conto è registrato ogni movimento.
+        "account_id": t.account_id,
+        "transfer_account_id": t.transfer_account_id,
+        # «bank», «file» o «manual»: da dove è arrivato.
+        "source": origine_movimento(t.provider_transaction_id),
+    }
+
+
 class TransactionResponse(BaseModel):
     """Transaction with category."""
     id: str
@@ -101,8 +149,10 @@ async def create_transaction(
         account_service = AccountService(db)
 
         tx_type = request.transaction_type.lower()
-        if tx_type not in ["expense", "income", "transfer"]:
+        if tx_type not in TIPI_MOVIMENTO:
             tx_type = "expense"
+
+        _controlla_data(request.date)
 
         # ============================================================
         # Conto di addebito
@@ -504,6 +554,7 @@ async def get_user_transactions(
     start_date: Optional[DateType] = None,
     end_date: Optional[DateType] = None,
     account_id: Optional[str] = None,
+    category_id: Optional[str] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -534,30 +585,11 @@ async def get_user_transactions(
             start_date=start_date,
             end_date=end_date,
             account_id=account_id,
+            # «none» per i movimenti senza categoria.
+            category_id=category_id,
         )
-        
-        result = []
-        for t in transactions:
-            result.append({
-                "id": t.id,
-                "user_id": t.user_id,
-                "merchant": t.merchant,
-                "amount": float(t.amount),
-                "transaction_type": t.transaction_type or "expense",
-                "category_id": t.category_id,
-                "category": t.category,
-                "category_name": t.category,  # Alias for Flutter compatibility
-                "description": t.description,
-                "date": t.transaction_date.isoformat(),
-                "ai_confidence": t.ai_confidence,
-                "needs_review": t.needs_review,
-                "created_at": t.created_at.isoformat(),
-                # L'app mostra su quale conto è registrato ogni movimento.
-                "account_id": t.account_id,
-                "transfer_account_id": t.transfer_account_id,
-                # «bank», «file» o «manual»: da dove è arrivato.
-                "source": origine_movimento(t.provider_transaction_id),
-            })
+
+        result = [_movimento(t) for t in transactions]
         
         logger.info(
             "transactions_retrieved",
@@ -664,6 +696,151 @@ async def update_transaction_category(
             status_code=500,
             detail=f"Errore nell'aggiornamento della categoria: {str(e)}"
         )
+
+
+class TransactionUpdateRequest(BaseModel):
+    """
+    Modifica di un movimento. Si mandano solo i campi che cambiano.
+
+    category_id mandato nullo toglie la categoria; assente la lascia com'è,
+    salvo che non sia più adatta al tipo del movimento.
+    """
+    merchant: Optional[str] = Field(None, max_length=255)
+    amount: Optional[float] = Field(None, gt=0)
+    transaction_type: Optional[str] = None
+    date: Optional[DateType] = None
+    description: Optional[str] = Field(None, max_length=1000)
+    account_id: Optional[str] = None
+    transfer_account_id: Optional[str] = None
+    category_id: Optional[str] = None
+
+
+@router.put("/{transaction_id}", response_model=StandardResponse)
+async def update_transaction(
+    transaction_id: str,
+    request: TransactionUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Modifica un movimento: tipo, importo, esercente, data, conto, categoria.
+
+    Serve soprattutto ai movimenti arrivati dalla banca o da un file, che
+    non sempre sono come l'utente li vuole: un bonifico al proprio conto di
+    risparmio è un trasferimento, non una spesa. Il movimento conserva la
+    propria impronta, quindi la banca non lo riscarica.
+    """
+    t = TransactionRepository(db).get_by_id(transaction_id)
+    # 404 anche per il movimento di un altro: dire che esiste sarebbe già
+    # un'informazione.
+    if not t or t.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Movimento non trovato")
+
+    campi = request.model_dump(exclude_unset=True)
+    account_service = AccountService(db)
+    regole = MerchantRuleRepository(db)
+
+    tipo = (campi.get("transaction_type") or t.transaction_type or "expense").lower()
+    if tipo not in TIPI_MOVIMENTO:
+        raise SavyException(
+            status_code=400,
+            detail="Il tipo deve essere entrata, uscita o trasferimento.",
+        )
+
+    if campi.get("date") is not None:
+        _controlla_data(campi["date"])
+        t.transaction_date = campi["date"]
+    if campi.get("merchant") is not None:
+        nome = campi["merchant"].strip()
+        if not nome:
+            raise SavyException(status_code=400, detail="La descrizione non può essere vuota.")
+        t.merchant = nome
+    if campi.get("amount") is not None:
+        t.amount = Decimal(str(campi["amount"]))
+    if "description" in campi:
+        t.description = (campi["description"] or "").strip() or None
+    if campi.get("account_id"):
+        if not account_service.repo.get(campi["account_id"], current_user.id):
+            raise SavyException(
+                status_code=403, detail="Questo conto non esiste o non ti appartiene"
+            )
+        t.account_id = campi["account_id"]
+
+    categoria_scelta = None
+    if tipo == "transfer":
+        verso = campi.get("transfer_account_id", t.transfer_account_id)
+        account_service.validate_transfer(current_user.id, t.account_id, verso)
+        t.transfer_account_id = verso
+        # Spostare soldi fra conti propri non ha categoria e non va rivisto.
+        t.category_id = None
+        t.category = None
+        t.needs_review = False
+    else:
+        t.transfer_account_id = None
+        categorie = {
+            c.id: c for c in CategoryRepository(db).get_user_categories(current_user.id)
+        }
+
+        def adatta(categoria) -> bool:
+            return categoria is not None and (categoria.category_type or "expense") == tipo
+
+        if "category_id" in campi:
+            if campi["category_id"]:
+                categoria_scelta = categorie.get(campi["category_id"])
+                if categoria_scelta is None:
+                    raise HTTPException(status_code=404, detail="Categoria non trovata")
+                if not adatta(categoria_scelta):
+                    raise SavyException(
+                        status_code=400,
+                        detail=(
+                            f"«{categoria_scelta.name}» non è una categoria di "
+                            f"{'entrata' if tipo == 'income' else 'spesa'}."
+                        ),
+                    )
+                t.category_id = categoria_scelta.id
+                t.category = categoria_scelta.name
+                t.needs_review = False
+            else:
+                t.category_id = None
+                t.category = None
+                t.needs_review = True
+        elif not adatta(categorie.get(t.category_id)):
+            # Il tipo è cambiato, o la categoria non c'è: una spesa diventata
+            # entrata non può restare in «Spesa». Prima si prova la regola
+            # dell'esercente, come alla creazione.
+            regola = regole.find_rule(current_user.id, t.merchant or "")
+            categoria = categorie.get(regola.category_id) if regola else None
+            if adatta(categoria):
+                t.category_id = categoria.id
+                t.category = categoria.name
+                t.needs_review = False
+            else:
+                t.category_id = None
+                t.category = None
+                t.needs_review = True
+
+    t.transaction_type = tipo
+    db.commit()
+    db.refresh(t)
+
+    # Come la correzione della sola categoria: la scelta vale anche per i
+    # prossimi movimenti dello stesso esercente.
+    if categoria_scelta is not None and t.merchant:
+        regole.save_rule(
+            user_id=current_user.id, merchant=t.merchant, category_id=categoria_scelta.id
+        )
+
+    logger.info(
+        "transaction_updated",
+        transaction_id=t.id,
+        user_id=current_user.id,
+        fields=sorted(campi),
+    )
+    return {
+        "success": True,
+        "data": _movimento(t),
+        "message": "Movimento aggiornato",
+    }
 
 
 @router.delete("/{transaction_id}", response_model=StandardResponse)

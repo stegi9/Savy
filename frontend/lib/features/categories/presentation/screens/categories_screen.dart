@@ -8,6 +8,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/savy_palette.dart';
 import '../../../../core/utils/category_icons.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../../core/utils/periodi.dart';
 import '../../../../core/widgets/savy_widgets.dart';
 import '../widgets/edit_category_sheet.dart';
 
@@ -36,7 +37,8 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
           in ((report['categories'] as List?) ?? const []).whereType<Map>())
         if (r['category_id'] != null) r['category_id'].toString(): r,
     };
-    final mese = Fmt.month(DateTime.now().month);
+    // Il mese è quello scelto nel report: i numeri sono gli stessi.
+    final mese = nomeMese(ref.watch(reportMonthProvider)).toLowerCase();
 
     return Scaffold(
       body: SavyBackground(
@@ -166,7 +168,9 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                       child: _SchedaCategoria(
                         categoria: c,
                         statistica: statistiche[c['id']],
-                        onTap: () => _azioni(c),
+                        onTap: () =>
+                            context.push('/categories/${c['id']}/movimenti'),
+                        onAzioni: () => _azioni(c),
                       ),
                     ),
                 ];
@@ -256,12 +260,18 @@ double _num(dynamic v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
 class _SchedaCategoria extends StatelessWidget {
   final Map<String, dynamic> categoria;
   final Map? statistica;
+
+  /// Apre i movimenti della categoria.
   final VoidCallback onTap;
+
+  /// Modifica ed eliminazione.
+  final VoidCallback onAzioni;
 
   const _SchedaCategoria({
     required this.categoria,
     required this.statistica,
     required this.onTap,
+    required this.onAzioni,
   });
 
   @override
@@ -345,6 +355,12 @@ class _SchedaCategoria extends StatelessWidget {
                       ),
                   ],
                 ),
+              IconButton(
+                tooltip: 'Modifica o elimina',
+                onPressed: onAzioni,
+                visualDensity: VisualDensity.compact,
+                icon: Icon(Icons.more_horiz_rounded, color: p.ink3),
+              ),
             ],
           ),
           if (conBudget) ...[
