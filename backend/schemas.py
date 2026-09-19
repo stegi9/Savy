@@ -2,7 +2,7 @@
 Pydantic schemas for request/response validation.
 """
 from pydantic import BaseModel, Field, field_validator
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Literal
 from datetime import datetime, date
 from decimal import Decimal
 
@@ -327,10 +327,19 @@ class OptimizationLeadUpdate(BaseModel):
 # CHAT / AGENT
 # ============================================================================
 
+class ChatHistoryMessage(BaseModel):
+    """Un messaggio precedente della conversazione, per dare contesto al coach."""
+    role: Literal["user", "assistant"]
+    content: str = Field(..., max_length=4000)
+
+
 class ChatRequest(BaseModel):
     """Chat request to the AI agent."""
     message: str = Field(..., min_length=1, max_length=1000)
     context: Optional[Dict[str, Any]] = None
+    # I messaggi precedenti, dal più vecchio: il coach li usa per capire
+    # domande come «e il mese scorso?». Il server non conserva le chat.
+    history: List[ChatHistoryMessage] = Field(default_factory=list, max_length=30)
     
     @field_validator('message')
     @classmethod
@@ -346,7 +355,9 @@ class ChatRequest(BaseModel):
 
 class ChatResponse(BaseModel):
     """Chat response from the AI agent."""
-    decision: str  # affordable, caution, not_affordable
+    # affordable, caution, not_affordable; null quando la domanda non chiede
+    # di valutare una spesa.
+    decision: Optional[str] = None
     reasoning: str
     suggestion: Optional[str] = None
     optimization_leads: List[OptimizationLeadResponse] = []
@@ -366,23 +377,6 @@ class ChatMessageResponse(BaseModel):
 
     class Config:
         from_attributes = True
-
-
-# ============================================================================
-# AGENT STATE (Internal)
-# ============================================================================
-
-class AgentStateDict(BaseModel):
-    """Internal state for LangGraph agent."""
-    user_id: str
-    balance: Decimal = Decimal("0.00")
-    upcoming_bills: List[Dict[str, Any]] = []
-    user_query: str
-    analysis_result: Optional[Dict[str, Any]] = None
-    decision: Optional[str] = None
-    reasoning: Optional[str] = None
-    optimization_leads: List[Dict[str, Any]] = []
-    messages: List[Dict[str, str]] = []
 
 
 # ============================================================================

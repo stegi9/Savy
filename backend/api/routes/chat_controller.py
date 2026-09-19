@@ -26,10 +26,11 @@ async def chat_endpoint(
     credentials: AiCredentials | None = Depends(ai_credentials),
 ):
     """
-    Chat endpoint for "Cocktail Check" AI coach.
-    
-    User asks a natural language question about spending sustainability.
-    The AI agent analyzes the user's financial situation and provides advice.
+    Il coach finanziario.
+
+    Risponde a domande sulle finanze dell'utente leggendo i suoi dati: se una
+    spesa è sostenibile, dove vanno i soldi, come va un mese rispetto agli
+    altri. La cronologia arriva dall'app, che è l'unica a conservarla.
     """
     logger.info(
         "chat_request_received",
@@ -45,7 +46,10 @@ async def chat_endpoint(
     try:
         service = ChatService(db)
         result = await service.process_chat_message(
-            current_user.id, request.message, credentials
+            current_user.id,
+            request.message,
+            credentials,
+            history=[m.model_dump() for m in request.history],
         )
         
         logger.info(

@@ -14,9 +14,8 @@ psycopg[binary]>=3.2.0   # Postgres: Neon, Render, Supabase
 pymysql>=1.1.0           # MySQL: solo per le installazioni locali preesistenti
 # SQLite è incluso in Python e non richiede driver
 
-# AI: l'orchestrazione resta, la chiave arriva dall'utente a ogni richiesta
-langchain-core>=0.3.0
-langgraph>=0.2.0
+# AI: nessuna libreria, il client parla direttamente con i fornitori
+# (services/ai/client.py) con la chiave che l'utente manda a ogni richiesta
 
 # Autenticazione
 python-jose[cryptography]==3.3.0

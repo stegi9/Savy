@@ -25,13 +25,21 @@ class ChatMessage {
   final String? decision; // affordable, caution, not_affordable
   final DateTime timestamp;
 
+  /// Un messaggio d'errore dell'app, non una risposta del coach: non va
+  /// rimandato al server come parte della conversazione.
+  final bool isError;
+
   ChatMessage({
     required this.content,
     required this.isUser,
     this.decision,
+    this.isError = false,
     DateTime? timestamp,
   }) : timestamp = timestamp ?? DateTime.now();
 }
+
+/// Quanti messaggi precedenti accompagnano una domanda.
+const _messaggiDiContesto = 12;
 
 const _gradienteCoach = LinearGradient(
   begin: Alignment.topLeft,
@@ -73,6 +81,21 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final message = (testo ?? _messageController.text).trim();
     if (message.isEmpty || ref.read(chatLoadingProvider)) return;
 
+    final precedenti = ref
+        .read(chatMessagesProvider)
+        .where((m) => !m.isError)
+        .map((m) => {
+              'role': m.isUser ? 'user' : 'assistant',
+              // Il server accetta fino a 4000 caratteri per messaggio.
+              'content': m.content.length > 3000
+                  ? m.content.substring(0, 3000)
+                  : m.content,
+            })
+        .toList();
+    final contesto = precedenti.length > _messaggiDiContesto
+        ? precedenti.sublist(precedenti.length - _messaggiDiContesto)
+        : precedenti;
+
     ref.read(chatMessagesProvider.notifier).update((state) => [
           ...state,
           ChatMessage(content: message, isUser: true),
@@ -84,8 +107,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     ref.read(chatLoadingProvider.notifier).state = true;
 
     try {
-      final response =
-          await ref.read(apiClientProvider).sendChatMessage(message);
+      final response = await ref.read(apiClientProvider).sendChatMessage(
+            message,
+            history: contesto,
+          );
 
       ref.read(chatMessagesProvider.notifier).update((state) => [
             ...state,
@@ -105,6 +130,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 'tra poco.',
               ),
               isUser: false,
+              isError: true,
             ),
           ]);
     } finally {

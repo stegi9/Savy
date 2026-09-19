@@ -7,6 +7,7 @@ di Anthropic. Il resto del backend non sa quale sia in uso: chiama `chat()`
 e riceve testo.
 """
 import json
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -35,6 +36,8 @@ class AiError(Exception):
         super().__init__(message)
         self.message = message
         self.retryable = retryable
+        # Il codice HTTP del fornitore, quando l'errore viene da lì.
+        self.status: Optional[int] = None
 
 
 def _headers(creds: AiCredentials) -> Dict[str, str]:
@@ -181,21 +184,8 @@ def _explain_http_error(creds: AiCredentials, response: httpx.Response) -> AiErr
     return AiError(f"{label} ha rifiutato la richiesta{': ' + detail if detail else '.'}")
 
 
-async def chat(
-    creds: AiCredentials,
-    system: str,
-    user: str,
-    *,
-    max_tokens: int = 1024,
-    temperature: float = 0.7,
-) -> str:
-    """
-    Invia una richiesta al fornitore scelto dall'utente e restituisce il testo.
-
-    Solleva AiError con un messaggio già presentabile in caso di problema.
-    """
-    url, payload = _build_request(creds, system, user, max_tokens, temperature)
-
+async def _post(creds: AiCredentials, url: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Invia la richiesta e restituisce il corpo, o un AiError leggibile."""
     # Si registra il fornitore e il modello, mai la chiave né il contenuto.
     logger.info("ai_request", provider=creds.provider.id, model=creds.model)
 
@@ -227,9 +217,284 @@ async def chat(
             model=creds.model,
             status=response.status_code,
         )
-        raise _explain_http_error(creds, response)
+        errore = _explain_http_error(creds, response)
+        errore.status = response.status_code
+        raise errore
 
-    return _extract_text(creds, response.json())
+    try:
+        return response.json()
+    except ValueError:
+        raise AiError("Il servizio AI ha risposto in un formato inatteso.")
+
+
+async def chat(
+    creds: AiCredentials,
+    system: str,
+    user: str,
+    *,
+    max_tokens: int = 1024,
+    temperature: float = 0.7,
+    json_mode: bool = True,
+) -> str:
+    """
+    Invia una richiesta al fornitore scelto dall'utente e restituisce il testo.
+
+    Solleva AiError con un messaggio già presentabile in caso di problema.
+    Con `json_mode` falso Gemini risponde in testo libero invece che in JSON.
+    """
+    url, payload = _build_request(creds, system, user, max_tokens, temperature)
+    if not json_mode and creds.provider.dialect == "gemini":
+        payload["generationConfig"].pop("responseMimeType", None)
+    return _extract_text(creds, await _post(creds, url, payload))
+
+
+# ============================================================================
+# CONVERSAZIONI CON STRUMENTI
+# ============================================================================
+#
+# Il coach è un agente: il modello chiede i dati che gli servono chiamando
+# degli strumenti, e il backend glieli restituisce. I tre dialetti descrivono
+# strumenti, chiamate e risultati in tre modi diversi; qui i messaggi hanno
+# una forma sola, e la traduzione avviene all'invio e alla ricezione.
+#
+# Forma dei messaggi:
+#   {"role": "user", "content": str}
+#   {"role": "assistant", "content": str, "tool_calls": [ToolCall], "raw": ...}
+#   {"role": "tool", "tool_call_id": str, "name": str, "content": str}
+# `raw` conserva la risposta originale del fornitore, che va rimandata così
+# com'è: Gemini, per esempio, vi allega una firma del ragionamento senza la
+# quale rifiuta il passo successivo.
+
+
+@dataclass
+class ToolCall:
+    id: str
+    name: str
+    arguments: Dict[str, Any]
+
+
+@dataclass
+class AiTurn:
+    """Una risposta del modello: testo, strumenti da chiamare, o entrambi."""
+
+    text: str
+    tool_calls: List[ToolCall] = field(default_factory=list)
+    raw: Any = None
+
+
+def _schema_gemini(schema: Dict[str, Any]) -> Dict[str, Any]:
+    """Gemini accetta un sottoinsieme di JSON Schema: si tolgono le chiavi in più."""
+    permesse = {"type", "description", "properties", "required", "items", "enum", "format"}
+    pulito = {k: v for k, v in schema.items() if k in permesse}
+    if "properties" in pulito:
+        pulito["properties"] = {k: _schema_gemini(v) for k, v in pulito["properties"].items()}
+    if "items" in pulito:
+        pulito["items"] = _schema_gemini(pulito["items"])
+    return pulito
+
+
+def _gemini_request(creds, system, messages, tools, max_tokens, temperature):
+    contents: List[Dict[str, Any]] = []
+    risultati_aperti = False
+    for m in messages:
+        if m["role"] == "tool":
+            parte = {
+                "functionResponse": {"name": m["name"], "response": {"risultato": m["content"]}}
+            }
+            # I risultati di più chiamate dello stesso passo vanno in un turno solo.
+            if risultati_aperti:
+                contents[-1]["parts"].append(parte)
+            else:
+                contents.append({"role": "user", "parts": [parte]})
+            risultati_aperti = True
+            continue
+        risultati_aperti = False
+        if m["role"] == "user":
+            contents.append({"role": "user", "parts": [{"text": m["content"]}]})
+        else:
+            parti = m.get("raw") or [{"text": m.get("content") or ""}]
+            contents.append({"role": "model", "parts": parti})
+
+    payload: Dict[str, Any] = {
+        "system_instruction": {"parts": [{"text": system}]},
+        "contents": contents,
+        "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens},
+    }
+    if tools:
+        payload["tools"] = [{
+            "functionDeclarations": [
+                {
+                    "name": t["name"],
+                    "description": t["description"],
+                    "parameters": _schema_gemini(t["parameters"]),
+                }
+                for t in tools
+            ]
+        }]
+    return f"{creds.base_url}/models/{creds.model}:generateContent", payload
+
+
+def _anthropic_request(creds, system, messages, tools, max_tokens, temperature):
+    msgs: List[Dict[str, Any]] = []
+    for m in messages:
+        if m["role"] == "user":
+            msgs.append({"role": "user", "content": m["content"]})
+        elif m["role"] == "assistant":
+            blocchi = m.get("raw") or [{"type": "text", "text": m.get("content") or ""}]
+            msgs.append({"role": "assistant", "content": blocchi})
+        else:
+            blocco = {
+                "type": "tool_result",
+                "tool_use_id": m["tool_call_id"],
+                "content": m["content"],
+            }
+            # Anthropic vuole tutti i risultati di un passo in un solo messaggio.
+            if msgs and msgs[-1]["role"] == "user" and isinstance(msgs[-1]["content"], list):
+                msgs[-1]["content"].append(blocco)
+            else:
+                msgs.append({"role": "user", "content": [blocco]})
+    payload: Dict[str, Any] = {
+        "model": creds.model,
+        "system": system,
+        "messages": msgs,
+        "max_tokens": max_tokens,
+        "temperature": temperature,
+    }
+    if tools:
+        payload["tools"] = [
+            {"name": t["name"], "description": t["description"], "input_schema": t["parameters"]}
+            for t in tools
+        ]
+    return f"{creds.base_url}/messages", payload
+
+
+def _openai_request(creds, system, messages, tools, max_tokens, temperature):
+    msgs: List[Dict[str, Any]] = [{"role": "system", "content": system}]
+    for m in messages:
+        if m["role"] == "user":
+            msgs.append({"role": "user", "content": m["content"]})
+        elif m["role"] == "assistant":
+            voce: Dict[str, Any] = {"role": "assistant", "content": m.get("content") or None}
+            if m.get("tool_calls"):
+                voce["tool_calls"] = [
+                    {
+                        "id": c.id,
+                        "type": "function",
+                        "function": {"name": c.name, "arguments": json.dumps(c.arguments)},
+                    }
+                    for c in m["tool_calls"]
+                ]
+            msgs.append(voce)
+        else:
+            msgs.append(
+                {"role": "tool", "tool_call_id": m["tool_call_id"], "content": m["content"]}
+            )
+    payload: Dict[str, Any] = {
+        "model": creds.model,
+        "messages": msgs,
+        "max_tokens": max_tokens,
+        "temperature": temperature,
+    }
+    if tools:
+        payload["tools"] = [
+            {
+                "type": "function",
+                "function": {
+                    "name": t["name"],
+                    "description": t["description"],
+                    "parameters": t["parameters"],
+                },
+            }
+            for t in tools
+        ]
+    return f"{creds.base_url}/chat/completions", payload
+
+
+_COSTRUTTORI = {
+    "gemini": _gemini_request,
+    "anthropic": _anthropic_request,
+    "openai": _openai_request,
+}
+
+
+def _argomenti(valore: Any) -> Dict[str, Any]:
+    """Gli argomenti di una chiamata: un oggetto, o una stringa JSON che lo contiene."""
+    if isinstance(valore, dict):
+        return valore
+    if isinstance(valore, str) and valore.strip():
+        try:
+            decodificato = json.loads(valore)
+        except json.JSONDecodeError:
+            return {}
+        return decodificato if isinstance(decodificato, dict) else {}
+    return {}
+
+
+def _parse_tools_response(creds: AiCredentials, data: Dict[str, Any]) -> AiTurn:
+    dialect = creds.provider.dialect
+    try:
+        if dialect == "gemini":
+            parti = data["candidates"][0].get("content", {}).get("parts", [])
+            testo = "".join(p.get("text", "") for p in parti if not p.get("thought"))
+            chiamate = [
+                ToolCall(
+                    id=f"{p['functionCall']['name']}-{i}",
+                    name=p["functionCall"]["name"],
+                    arguments=_argomenti(p["functionCall"].get("args")),
+                )
+                for i, p in enumerate(parti)
+                if "functionCall" in p
+            ]
+            return AiTurn(text=testo, tool_calls=chiamate, raw=parti)
+        if dialect == "anthropic":
+            blocchi = data["content"]
+            testo = "".join(b.get("text", "") for b in blocchi if b.get("type") == "text")
+            chiamate = [
+                ToolCall(id=b["id"], name=b["name"], arguments=_argomenti(b.get("input")))
+                for b in blocchi
+                if b.get("type") == "tool_use"
+            ]
+            return AiTurn(text=testo, tool_calls=chiamate, raw=blocchi)
+        messaggio = data["choices"][0]["message"]
+        chiamate = [
+            ToolCall(
+                id=c["id"],
+                name=c["function"]["name"],
+                arguments=_argomenti(c["function"].get("arguments")),
+            )
+            for c in (messaggio.get("tool_calls") or [])
+        ]
+        return AiTurn(text=messaggio.get("content") or "", tool_calls=chiamate)
+    except (KeyError, IndexError, TypeError) as exc:
+        logger.warning(
+            "ai_response_unexpected_shape", provider=creds.provider.id, missing=str(exc)
+        )
+        raise AiError(
+            "Il servizio AI ha risposto in un formato inatteso. "
+            "Se il problema persiste, prova a scegliere un altro modello."
+        )
+
+
+async def chat_tools(
+    creds: AiCredentials,
+    system: str,
+    messages: List[Dict[str, Any]],
+    tools: List[Dict[str, Any]],
+    *,
+    max_tokens: int = 1500,
+    temperature: float = 0.3,
+) -> AiTurn:
+    """
+    Un passo di conversazione in cui il modello può chiedere di usare strumenti.
+
+    `tools` è un elenco di {"name", "description", "parameters"}, con i
+    parametri in JSON Schema. Un modello che non supporta gli strumenti fa
+    rispondere il fornitore con un errore 400: chi chiama lo riconosce da
+    `AiError.status` e può ripiegare su una richiesta senza strumenti.
+    """
+    costruttore = _COSTRUTTORI.get(creds.provider.dialect, _openai_request)
+    url, payload = costruttore(creds, system, messages, tools, max_tokens, temperature)
+    return _parse_tools_response(creds, await _post(creds, url, payload))
 
 
 async def chat_json(

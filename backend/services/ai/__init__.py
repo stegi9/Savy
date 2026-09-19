@@ -4,7 +4,16 @@ Intelligenza artificiale con la chiave dell'utente.
 Il server non possiede chiavi: ogni richiesta porta con sé quella di chi la
 fa, e nulla viene conservato.
 """
-from services.ai.client import AiError, chat, chat_json, list_models, verify
+from services.ai.client import (
+    AiError,
+    AiTurn,
+    ToolCall,
+    chat,
+    chat_json,
+    chat_tools,
+    list_models,
+    verify,
+)
 from services.ai.credentials import (
     AiCredentials,
     AiNotConfigured,
@@ -16,6 +25,8 @@ from services.ai.providers import PROVIDERS, Provider, get_provider
 __all__ = [
     "AiCredentials",
     "AiError",
+    "AiTurn",
+    "ToolCall",
     "AiNotConfigured",
     "PROVIDERS",
     "Provider",
@@ -23,6 +34,7 @@ __all__ = [
     "build_credentials",
     "chat",
     "chat_json",
+    "chat_tools",
     "get_provider",
     "list_models",
     "verify",

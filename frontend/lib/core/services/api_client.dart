@@ -490,10 +490,19 @@ class ApiClient {
   // CHAT (AI COACH)
   // ============================================================================
 
-  Future<Map<String, dynamic>> sendChatMessage(String message) async {
-    final response = await _dio.post('/chat', data: {
-      'message': message,
-    });
+  /// Una domanda al coach. `history` sono i messaggi precedenti, dal più
+  /// vecchio, come {role: user|assistant, content}: il server non conserva
+  /// le conversazioni, e senza non capirebbe «e il mese scorso?».
+  Future<Map<String, dynamic>> sendChatMessage(
+    String message, {
+    List<Map<String, String>> history = const [],
+  }) async {
+    final response = await _dio.post(
+      '/chat',
+      data: {'message': message, 'history': history},
+      // Il coach può consultare i dati più volte prima di rispondere.
+      options: Options(receiveTimeout: const Duration(minutes: 2)),
+    );
     return response.data;
   }
 
