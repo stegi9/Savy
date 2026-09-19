@@ -17,7 +17,11 @@ import '../widgets/transaction_list.dart';
 
 /// Movimenti raggruppati per giorno, con il filtro per conto e per mese.
 class TransactionsScreen extends ConsumerStatefulWidget {
-  const TransactionsScreen({super.key});
+  /// Il filtro con cui aprire la lista, dall'indirizzo: «recenti» arriva
+  /// dall'avviso dei movimenti nuovi della banca.
+  final String? filtro;
+
+  const TransactionsScreen({super.key, this.filtro});
 
   @override
   ConsumerState<TransactionsScreen> createState() => _TransactionsScreenState();
@@ -31,10 +35,36 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
 
   static const _filtri = {
     'all': 'Tutti i movimenti',
+    'recent': 'Arrivati di recente',
     'review': 'Da categorizzare',
     'income': 'Solo entrate',
     'expense': 'Solo uscite',
   };
+
+  /// Quanto indietro guarda «Arrivati di recente». La banca conferma una
+  /// spesa con la carta anche giorni dopo averla fatta, e il movimento entra
+  /// con il giorno della spesa: nella lista per data finisce sotto quelli
+  /// già visti.
+  static const _recenti = Duration(days: 7);
+
+  @override
+  void initState() {
+    super.initState();
+    _applicaFiltro(widget.filtro);
+  }
+
+  @override
+  void didUpdateWidget(TransactionsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.filtro != oldWidget.filtro) _applicaFiltro(widget.filtro);
+  }
+
+  void _applicaFiltro(String? filtro) {
+    if (filtro != 'recenti') return;
+    _filter = 'recent';
+    // Un movimento arrivato ora può essere del mese scorso.
+    _mese = null;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -200,6 +230,14 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   }
 
   Widget _vuoto() {
+    if (_filter == 'recent') {
+      return const SavyEmptyState(
+        icon: Icons.inbox_outlined,
+        title: 'Niente di nuovo',
+        message: 'Nell\'ultima settimana non sono arrivati movimenti dalla '
+            'banca o da un estratto conto.',
+      );
+    }
     if (_filter == 'review') {
       return const SavyEmptyState(
         icon: Icons.check_rounded,
@@ -226,6 +264,11 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     final mese = _mese;
     if (mese != null && !stessoMese(t.transactionDate, mese)) return false;
     switch (_filter) {
+      case 'recent':
+        // Conta quando è arrivato, non il giorno del movimento. Quelli
+        // scritti a mano l'utente li conosce già.
+        return t.source != 'manual' &&
+            DateTime.now().difference(t.createdAt) < _recenti;
       case 'review':
         return t.transactionType != 'transfer' &&
             (t.needsReview || t.categoryId == null);

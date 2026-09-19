@@ -49,16 +49,29 @@ String savyErrorMessage(Object errore,
   return match?.group(1) ?? ripiego;
 }
 
-void savySnack(BuildContext context, String message, {bool error = false}) {
+void savySnack(
+  BuildContext context,
+  String message, {
+  bool error = false,
+  String? actionLabel,
+  VoidCallback? onAction,
+}) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(
       SnackBar(
         content: Text(message),
         backgroundColor: error ? AppColors.negative : null,
+        action: actionLabel != null && onAction != null
+            ? SnackBarAction(label: actionLabel, onPressed: onAction)
+            : null,
       ),
     );
 }
+
+/// La lista dei movimenti con solo quelli arrivati di recente dalla banca
+/// o da un estratto conto, qualunque sia il loro giorno.
+const kRottaArrivatiDiRecente = '/transactions?filtro=recenti';
 
 /// Chiede conferma prima di un'azione che non si annulla.
 Future<bool> savyConfirm(

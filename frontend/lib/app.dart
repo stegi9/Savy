@@ -150,8 +150,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/transactions',
-            pageBuilder: (context, state) =>
-                _scheda(state, const TransactionsScreen()),
+            pageBuilder: (context, state) => _scheda(
+              state,
+              TransactionsScreen(filtro: state.uri.queryParameters['filtro']),
+            ),
           ),
           GoRoute(
             path: '/reports',

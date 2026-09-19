@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../providers/app_providers.dart';
@@ -77,6 +78,10 @@ class _BankAutoSyncState extends ConsumerState<BankAutoSync>
           nuovi == 1
               ? '1 movimento nuovo dalla banca'
               : '$nuovi movimenti nuovi dalla banca',
+          // Possono essere di giorni fa: nella lista per data finirebbero
+          // in mezzo agli altri, e passerebbero inosservati.
+          actionLabel: 'Vedi',
+          onAction: () => context.go(kRottaArrivatiDiRecente),
         );
       }
     } catch (_) {

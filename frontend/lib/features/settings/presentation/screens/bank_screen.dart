@@ -834,6 +834,16 @@ class _Esito extends StatelessWidget {
             ],
           ),
         ),
+        if (importati > 0) ...[
+          const SizedBox(height: 10),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: SavyPillButton(
+              label: 'Vedi i movimenti arrivati',
+              onTap: () => context.go(kRottaArrivatiDiRecente),
+            ),
+          ),
+        ],
         // Cosa ha mandato la banca per ogni conto: dice se i 90 giorni sono
         // arrivati davvero, o se la banca ne concede meno.
         for (final conto in conti) ...[
