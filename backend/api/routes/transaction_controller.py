@@ -84,6 +84,17 @@ def _controlla_data(giorno: DateType) -> None:
         )
 
 
+def _messaggio_categoria(aggiornati: int) -> str:
+    if aggiornati == 1:
+        return "Categoria aggiornata, anche per un altro movimento dello stesso esercente."
+    if aggiornati:
+        return (
+            f"Categoria aggiornata, anche per altri {aggiornati} movimenti "
+            "dello stesso esercente."
+        )
+    return "Categoria aggiornata. Varrà anche per i prossimi movimenti di questo esercente."
+
+
 def _movimento(t) -> dict:
     """Un movimento come lo legge l'app."""
     return {
@@ -265,12 +276,18 @@ async def create_transaction(
                     # modello dell'utente se ne ha configurato uno. Senza
                     # chiave la transazione resta da categorizzare a mano,
                     # senza che nulla fallisca.
+                    nomi = {cat.id: cat.name for cat in filtered_categories}
                     ai_result = await categorize_with_ai(
                         merchant=request.merchant,
                         amount=request.amount,
                         user_categories=user_categories_for_ai,
                         description=request.description or "",
                         credentials=credentials,
+                        esempi=[
+                            (esercente, nomi[cid])
+                            for esercente, cid in merchant_rule_repo.examples(current_user.id)
+                            if cid in nomi
+                        ],
                     )
                     
                     # AI now returns category_id and category_name directly
@@ -649,25 +666,36 @@ async def update_transaction_category(
         if existing_transaction.user_id != current_user.id:
             raise HTTPException(status_code=403, detail="Non autorizzato")
         
+        categoria = CategoryRepository(db).get_by_id_and_user(category_id, current_user.id)
+        if not categoria:
+            raise HTTPException(status_code=404, detail="Categoria non trovata")
+        precedente = existing_transaction.category_id
+
         # Update the transaction category
         transaction = transaction_repo.update_transaction_category(
             transaction_id=transaction_id,
             category_id=category_id
         )
         
-        # SAVE MERCHANT RULE - AI will remember this for next time!
+        # La scelta vale per i prossimi movimenti dello stesso esercente, e
+        # per quelli già presenti classificati allo stesso modo.
+        aggiornati = 0
         if existing_transaction.merchant:
             merchant_rule_repo = MerchantRuleRepository(db)
-            merchant_rule_repo.save_rule(
+            regola = merchant_rule_repo.learn_rule(
                 user_id=current_user.id,
                 merchant=existing_transaction.merchant,
                 category_id=category_id
             )
+            aggiornati = merchant_rule_repo.apply_to_similar(
+                current_user.id, regola, categoria, precedente, transaction_id
+            )
             logger.info(
                 "merchant_rule_saved",
-                merchant=existing_transaction.merchant,
+                pattern=regola.merchant_pattern,
                 category_id=category_id,
-                user_id=current_user.id
+                user_id=current_user.id,
+                updated=aggiornati,
             )
         
         logger.info(
@@ -679,9 +707,10 @@ async def update_transaction_category(
             "success": True,
             "data": {
                 "id": transaction.id,
-                "category_id": transaction.category_id
+                "category_id": transaction.category_id,
+                "similar_updated": aggiornati,
             },
-            "message": "Categoria aggiornata. L'AI ricorderà questa scelta!"
+            "message": _messaggio_categoria(aggiornati),
         }
         
     except HTTPException:
@@ -767,6 +796,7 @@ async def update_transaction(
         t.account_id = campi["account_id"]
 
     categoria_scelta = None
+    categoria_precedente = t.category_id
     if tipo == "transfer":
         verso = campi.get("transfer_account_id", t.transfer_account_id)
         account_service.validate_transfer(current_user.id, t.account_id, verso)
@@ -825,9 +855,13 @@ async def update_transaction(
 
     # Come la correzione della sola categoria: la scelta vale anche per i
     # prossimi movimenti dello stesso esercente.
+    aggiornati = 0
     if categoria_scelta is not None and t.merchant:
-        regole.save_rule(
+        regola = regole.learn_rule(
             user_id=current_user.id, merchant=t.merchant, category_id=categoria_scelta.id
+        )
+        aggiornati = regole.apply_to_similar(
+            current_user.id, regola, categoria_scelta, categoria_precedente, t.id
         )
 
     logger.info(
@@ -838,8 +872,10 @@ async def update_transaction(
     )
     return {
         "success": True,
-        "data": _movimento(t),
-        "message": "Movimento aggiornato",
+        "data": {**_movimento(t), "similar_updated": aggiornati},
+        "message": (
+            "Movimento aggiornato" if not aggiornati else _messaggio_categoria(aggiornati)
+        ),
     }
 
 

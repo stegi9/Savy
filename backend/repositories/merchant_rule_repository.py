@@ -2,8 +2,10 @@
 Merchant Rule repository for AI learning from user corrections.
 """
 from typing import Optional
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
-from models.transaction import MerchantRule
+from models.transaction import MerchantRule, Transaction
+from utils.esercenti import chiave_esercente, contiene, normalizza
 from .base_repository import BaseRepository
 
 
@@ -17,13 +19,12 @@ class MerchantRuleRepository(BaseRepository[MerchantRule]):
         """
         Trova la regola che si applica a un esercente.
 
-        Prima la corrispondenza esatta (le regole imparate dalle correzioni
-        dell'utente sono salvate così), poi quelle scritte a mano, che valgono
-        per contenimento: «esselunga» copre «Esselunga Via Roma» e
-        «ESSELUNGA S.P.A.». Fra più regole che contengono vince la più lunga,
-        cioè la più specifica.
+        Prima la corrispondenza esatta, poi per contenimento a inizio parola:
+        «esselunga» copre «Esselunga Via Roma» e «PAGAMENTO POS ESSELUNGA»,
+        ma «esso» non copre «presso». Fra più regole che contengono vince la
+        più lunga, cioè la più specifica.
         """
-        merchant_lower = merchant.lower().strip()
+        merchant_lower = normalizza(merchant)
         if not merchant_lower:
             return None
 
@@ -31,9 +32,12 @@ class MerchantRuleRepository(BaseRepository[MerchantRule]):
         if esatta:
             return esatta
 
+        # Anche sul nome ripulito dalla causale: in «BAR 1234 CENTRALE» la
+        # regola «bar centrale» non compare di seguito.
+        testo = f"{merchant_lower} | {chiave_esercente(merchant)}"
         candidate = [
             r for r in self.get_user_rules(user_id)
-            if r.merchant_pattern and r.merchant_pattern in merchant_lower
+            if r.merchant_pattern and contiene(testo, r.merchant_pattern)
         ]
         if not candidate:
             return None
@@ -69,6 +73,79 @@ class MerchantRuleRepository(BaseRepository[MerchantRule]):
             "category_id": category_id
         })
     
+    def learn_rule(self, user_id: str, merchant: str, category_id: str) -> MerchantRule:
+        """
+        La regola che nasce da una correzione dell'utente.
+
+        Si salva sull'esercente, non sulla causale: «PAGAMENTO POS … PRESSO
+        ELITE SUPERMERCATI» diventa «elite supermercati», che vale anche per
+        la spesa della settimana dopo, con data e importo diversi.
+        """
+        return self.save_rule(user_id, chiave_esercente(merchant), category_id)
+
+    def apply_to_similar(
+        self,
+        user_id: str,
+        rule: MerchantRule,
+        category,
+        previous_category_id: Optional[str],
+        exclude_id: str,
+    ) -> int:
+        """
+        Estende una correzione ai movimenti già presenti dello stesso esercente.
+
+        Solo a quelli ancora senza categoria o nella stessa categoria che
+        aveva il movimento corretto: erano sbagliati allo stesso modo. Uno
+        che l'utente ha messo altrove resta dov'è, e così quelli che una
+        regola più specifica manda da un'altra parte.
+        """
+        tipo = category.category_type or "expense"
+        filtro_categoria = Transaction.category_id.is_(None)
+        if previous_category_id and previous_category_id != category.id:
+            filtro_categoria = or_(
+                filtro_categoria, Transaction.category_id == previous_category_id
+            )
+        # Una prima scrematura in SQL, sulla parola più lunga della regola;
+        # il confronto vero lo fa find_rule.
+        parola = max(rule.merchant_pattern.split(), key=len)
+        candidati = self.db.query(Transaction).filter(
+            Transaction.user_id == user_id,
+            Transaction.id != exclude_id,
+            Transaction.transaction_type == tipo,
+            filtro_categoria,
+            func.lower(Transaction.merchant).contains(parola),
+        ).all()
+
+        aggiornati = 0
+        for t in candidati:
+            trovata = self.find_rule(user_id, t.merchant or "")
+            if trovata is None or trovata.id != rule.id:
+                continue
+            t.category_id = category.id
+            t.category = category.name
+            t.needs_review = False
+            aggiornati += 1
+        if aggiornati:
+            self.db.commit()
+        return aggiornati
+
+    def examples(self, user_id: str, limit: int = 40) -> list[tuple[str, str]]:
+        """
+        Le regole più recenti come coppie (esercente, category_id).
+
+        Servono da esempi al modello: sono scelte dell'utente, quindi
+        affidabili, a differenza delle categorie già assegnate ai movimenti,
+        che possono essere proprio gli errori da correggere.
+        """
+        regole = (
+            self.db.query(MerchantRule)
+            .filter(MerchantRule.user_id == user_id)
+            .order_by(MerchantRule.created_at.desc())
+            .limit(limit)
+            .all()
+        )
+        return [(r.merchant_pattern, r.category_id) for r in regole]
+
     def get_user_rules(self, user_id: str) -> list[MerchantRule]:
         """Get all rules for a user."""
         return self.db.query(MerchantRule).filter(

@@ -99,3 +99,82 @@ def test_il_riconoscimento_non_dipende_dalle_maiuscole():
     maiuscolo = categorize_by_rules("ESSELUNGA SPA", CATEGORIE)
     assert minuscolo is not None and maiuscolo is not None
     assert minuscolo["category_id"] == maiuscolo["category_id"]
+
+
+# Le categorie create alla registrazione.
+DI_SISTEMA = [
+    {"id": n, "name": n}
+    for n in (
+        "Alimentari", "Trasporti", "Ristoranti", "Bollette", "Intrattenimento",
+        "Shopping", "Salute", "Casa", "Altro",
+    )
+]
+
+
+@pytest.mark.parametrize(
+    "merchant,categoria_attesa",
+    [
+        # «esso» dentro «presso» la mandava nei trasporti.
+        ("PAGAMENTO POS 23,45 EUR DEL 12/09/2026 PRESSO ELITE SUPERMERCATI", "Alimentari"),
+        ("ESSELUNGA SPA MILANO", "Alimentari"),
+        ("IPERCOOP LUCCA", "Alimentari"),
+        ("ENEL ENERGIA SPA", "Bollette"),
+        ("PAGAMENTO CONDOMINIO VIA ROMA", "Casa"),
+        ("CINEMA ODEON", "Intrattenimento"),
+    ],
+)
+def test_con_le_categorie_di_sistema(merchant, categoria_attesa):
+    risultato = categorize_by_rules(merchant, DI_SISTEMA)
+    assert risultato is not None
+    assert risultato["category_name"] == categoria_attesa
+
+
+@pytest.mark.parametrize(
+    "merchant",
+    ["PAGAMENTO POS PRESSO SANITARI ROSSI", "TARIFFA TENUTA CONTO", "LIMITE SUPERATO"],
+)
+def test_le_parole_corte_valgono_solo_intere(merchant):
+    assert categorize_by_rules(merchant, DI_SISTEMA) is None
+
+
+# ---------------------------------------------------------------------------
+# Il prompt del modello, per quello che le parole chiave non riconoscono
+# ---------------------------------------------------------------------------
+
+def test_il_modello_riceve_guida_esempi_e_causale():
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, patch
+
+    from services.ai.credentials import build_credentials
+    from services.statement_ai import categorize_rows
+
+    categorie = [
+        SimpleNamespace(id="c1", name="Alimentari", category_type="expense"),
+        SimpleNamespace(id="c2", name="Casa", category_type="expense"),
+    ]
+
+    class Regole:
+        def find_rule(self, user_id, merchant):
+            return None
+
+        def examples(self, user_id):
+            return [("elite market", "c1"), ("categoria sparita", "cX")]
+
+    riga = SimpleNamespace(
+        merchant="GIGANTE SPA", amount=-30.0, description="PAGAMENTO POS PRESSO IL GIGANTE"
+    )
+    modello = AsyncMock(return_value={"assegnazioni": [{"i": 0, "category_id": "c1"}]})
+    with patch("services.statement_ai.chat_json", new=modello):
+        assegnate = asyncio.run(categorize_rows(
+            [riga], categorie, rules=Regole(), user_id="u",
+            credentials=build_credentials("gemini", "AIza-prova", None),
+        ))
+
+    assert assegnate == ["c1"]
+    sistema, utente = modello.await_args.args[1], modello.await_args.args[2]
+    assert "COME LEGGERE LE CAUSALI" in sistema
+    assert "- elite market → Alimentari" in sistema
+    # Una regola verso una categoria che non c'è più non diventa un esempio.
+    assert "categoria sparita" not in sistema
+    assert "causale: PAGAMENTO POS PRESSO IL GIGANTE" in utente

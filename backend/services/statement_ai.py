@@ -18,7 +18,11 @@ import structlog
 
 from services.ai.client import AiError, chat_json
 from services.ai.credentials import AiCredentials
-from services.llm_service import categorize_by_rules
+from services.llm_service import (
+    GUIDA_CATEGORIZZAZIONE,
+    blocco_esempi,
+    categorize_by_rules,
+)
 from services.statement_parser import (
     Mapping,
     ParsedFile,
@@ -250,9 +254,16 @@ async def categorize_rows(
     if credentials is None or not da_chiedere:
         return assegnate
 
+    esempi = [
+        (esercente, per_id[categoria_id].name)
+        for esercente, categoria_id in (
+            rules.examples(user_id) if hasattr(rules, "examples") else []
+        )
+        if categoria_id in per_id
+    ]
     for lotto in _lotti(da_chiedere, LOTTO)[:MAX_LOTTI]:
         await _chiedi_categorie(
-            lotto, righe, assegnate, uscite, entrate, credentials
+            lotto, righe, assegnate, uscite, entrate, credentials, esempi
         )
 
     return assegnate
@@ -269,28 +280,37 @@ async def _chiedi_categorie(
     uscite: List[Dict[str, str]],
     entrate: List[Dict[str, str]],
     credentials: AiCredentials,
+    esempi: Optional[List[tuple[str, str]]] = None,
 ) -> None:
     catalogo_uscite = "\n".join(f"- {c['id']} | {c['name']}" for c in uscite)
     catalogo_entrate = "\n".join(f"- {c['id']} | {c['name']}" for c in entrate)
 
-    sistema = f"""Assegni una categoria a dei movimenti bancari.
+    sistema = f"""{GUIDA_CATEGORIZZAZIONE}{blocco_esempi(esempi)}
 
-Categorie per le USCITE (importo negativo):
+CATEGORIE PER LE USCITE (importo negativo; id | nome)
 {catalogo_uscite or "(nessuna)"}
 
-Categorie per le ENTRATE (importo positivo):
+CATEGORIE PER LE ENTRATE (importo positivo; id | nome)
 {catalogo_entrate or "(nessuna)"}
+
+Ogni movimento è su una riga: numero, nome o causale, importo, e a volte la
+causale completa dopo «causale:».
 
 Rispondi esclusivamente con un oggetto JSON:
 {{"assegnazioni": [{{"i": numero della riga, "category_id": "id esatto dall'elenco"}}]}}
 
-Usa solo gli id elencati, scegliendo fra quelli del tipo giusto. Se per un
-movimento non sei ragionevolmente sicuro, ometti la riga invece di tirare
-a indovinare: meglio lasciarla da categorizzare."""
+Usa solo gli id elencati, scegliendo fra quelli del tipo giusto. Ometti le
+righe su cui non sei ragionevolmente sicuro: restano da categorizzare."""
 
-    elenco = "\n".join(
-        f"{i}: {righe[i].merchant} | {righe[i].amount:.2f} €" for i in indici
-    )
+    def riga(i: int) -> str:
+        r = righe[i]
+        testo = f"{i}: {r.merchant[:200]} | {r.amount:.2f} €"
+        descrizione = (getattr(r, "description", None) or "").strip()
+        if descrizione and descrizione.lower() != r.merchant.lower():
+            testo += f" | causale: {descrizione[:200]}"
+        return testo
+
+    elenco = "\n".join(riga(i) for i in indici)
 
     try:
         risposta = await chat_json(

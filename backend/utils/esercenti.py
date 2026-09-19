@@ -1,0 +1,109 @@
+"""
+Nomi degli esercenti così come arrivano dalle banche.
+
+Una causale come «PAGAMENTO POS 23,45 EUR DEL 12/09/2026 CON CARTA *1234
+PRESSO ELITE SUPERMERCATI» cambia a ogni spesa, mentre l'esercente resta lo
+stesso. Le regole imparate dalle correzioni si salvano sull'esercente, non
+sulla causale intera, altrimenti non riconoscerebbero mai la spesa dopo.
+"""
+import re
+
+# Lettere accentate comprese: «caffè» è una parola sola.
+_LETTERA = "a-z0-9àèéìòù"
+
+_SPAZI = re.compile(r"\s+")
+
+# Dopo queste parole viene il nome dell'esercente o del beneficiario.
+_DOPO = re.compile(r"\b(?:presso|c/o|a favore di|a favore|beneficiario:?|esercente:?)\s+")
+
+# Date, orari, importi e carte mascherate.
+_RUMORE = re.compile(
+    r"\b\d{1,4}[/.\-]\d{1,2}(?:[/.\-]\d{2,4})?\b"  # 12/09/2026, 12.09, 2026-09-12
+    r"|\b\d{1,2}[:.]\d{2}(?::\d{2})?\b"  # 13:45, 13.45
+    r"|\b\d{1,3}(?:\.\d{3})*,\d{2}\b"  # 1.234,56
+    r"|[*x#]{1,}\d{3,}"  # *1234, xxxx1234
+)
+
+# Parole di servizio delle causali, tolte in testa e in coda al nome.
+_SERVIZIO = {
+    "pagamento", "pagam", "pag", "pos", "carta", "card", "con", "del", "dell",
+    "alle", "ore", "il", "in", "data", "addebito", "add", "sdd", "sepa",
+    "bonifico", "bon", "a", "di", "da", "favore", "vostro", "vs", "ns", "fav",
+    "disposto", "acquisto", "acq", "operazione", "op", "eur", "euro", "n",
+    "n.", "nr", "num", "visa", "mastercard", "maestro", "vpay", "v-pay",
+    "debit", "debito", "credit", "credito", "bancomat", "pagobancomat",
+    "contactless", "apple", "google", "pay", "rif", "cro", "trn", "presso",
+    "ita", "it", "ity", "italia", "italy",
+}
+
+# Da qui in poi è indirizzo o forma societaria, non il nome.
+_FINE_NOME = {
+    "via", "viale", "v.le", "piazza", "p.za", "corso", "c.so", "largo",
+    "srl", "s.r.l.", "srls", "spa", "s.p.a.", "snc", "s.n.c.", "sas", "s.a.s.",
+}
+
+# Abbastanza per distinguere «bar da gino» da «bar centrale», non tanto da
+# includere la città, che per una catena cambia da un negozio all'altro.
+_MAX_PAROLE = 3
+
+
+def normalizza(testo: str) -> str:
+    """Minuscolo e spazi singoli: la forma in cui si confrontano i nomi."""
+    return _SPAZI.sub(" ", (testo or "").lower()).strip()
+
+
+def chiave_esercente(testo: str) -> str:
+    """
+    Il nome dell'esercente dentro una causale bancaria.
+
+    «PAGAMENTO POS DEL 12/08/2026 ESSELUNGA» → «esselunga». Un nome già
+    pulito («Lidl») resta com'è. Se non resta niente di riconoscibile si
+    torna al testo intero: meglio una regola troppo precisa che una che
+    prende tutto.
+    """
+    intero = normalizza(testo)
+    corpo = intero
+    ultimo = None
+    for m in _DOPO.finditer(corpo):
+        ultimo = m
+    if ultimo is not None and corpo[ultimo.end():].strip():
+        corpo = corpo[ultimo.end():]
+    corpo = _RUMORE.sub(" ", corpo)
+
+    parole = []
+    for parola in corpo.split():
+        parola = parola.strip(",;:()[]\"'-")
+        if not re.search(r"[a-zàèéìòù]", parola):
+            continue
+        # Codici come «p0a1b2c3» o «ab123456»; «a2a» e «q8» invece restano.
+        if sum(c.isdigit() for c in parola) >= 3:
+            continue
+        parole.append(parola)
+
+    for i, parola in enumerate(parole):
+        if i > 0 and parola in _FINE_NOME:
+            parole = parole[:i]
+            break
+    while parole and parole[0] in _SERVIZIO:
+        parole.pop(0)
+    while parole and parole[-1] in _SERVIZIO | _FINE_NOME:
+        parole.pop()
+
+    chiave = " ".join(parole[:_MAX_PAROLE])
+    if len(chiave) < 3:
+        return intero[:255]
+    return chiave[:255]
+
+
+def contiene(testo: str, parola: str, intera: bool = False) -> bool:
+    """
+    Se `parola` compare in `testo` a inizio di parola.
+
+    «esso» non si trova in «presso», «tari» non in «sanitari». Con `intera`
+    deve anche finire lì: «iper» non trova «ipertensione».
+    """
+    parola = normalizza(parola)
+    if not parola:
+        return False
+    fine = rf"(?![{_LETTERA}])" if intera else ""
+    return re.search(rf"(?<![{_LETTERA}]){re.escape(parola)}{fine}", testo) is not None

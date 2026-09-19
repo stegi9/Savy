@@ -1,9 +1,9 @@
 """
-Funzioni di coaching finanziario basate su AI.
+Categorizzazione dei movimenti: parole chiave, e AI per il resto.
 
-Ogni funzione riceve le credenziali dell'utente e, dove ha senso, ha un
-comportamento alternativo per quando l'utente non ha configurato una chiave:
-l'app deve restare utile anche senza intelligenza artificiale.
+L'app deve restare utile anche senza intelligenza artificiale: le parole
+chiave funzionano per tutti, il modello dell'utente copre quello che non
+riconoscono. Il coach sta in services/coach.
 """
 from typing import Any, Dict, List, Optional
 
@@ -12,6 +12,7 @@ import structlog
 from services.ai.client import AiError, chat_json
 from services.ai.credentials import AiCredentials
 from services.merchant_normalization_service import MerchantNormalizationService
+from utils.esercenti import contiene, normalizza
 
 logger = structlog.get_logger()
 
@@ -23,7 +24,7 @@ _normalizer = MerchantNormalizationService()
 KEYWORD_RULES: Dict[str, tuple[str, ...]] = {
     "spesa": (
         "esselunga", "carrefour", "conad", "lidl", "aldi", "coop", "eurospin",
-        "pam", "bennet", "iper", "md ", "penny", "crai", "tigros", "supermerc",
+        "pam", "bennet", "iper", "ipercoop", "md ", "penny", "crai", "tigros", "supermerc",
         "alimentari", "macelleria", "panificio", "fruttivendolo",
     ),
     "trasporti": (
@@ -32,10 +33,11 @@ KEYWORD_RULES: Dict[str, tuple[str, ...]] = {
         "benzin", "eni ", "q8", "ip ", "tamoil", "esso", "carburant",
         "parcheggi", "aeroport", "ryanair", "easyjet", "ita airways",
     ),
-    "casa": (
+    "bollette": (
         "enel", "eni gas", "a2a", "hera", "iren", "acea", "sorgenia", "illumia",
-        "servizio elettrico", "acqua", "affitto", "condominio", "tari", "imu",
+        "servizio elettrico", "acqua", "tari",
     ),
+    "casa": ("affitto", "condominio", "imu"),
     "telefonia": (
         "tim", "vodafone", "windtre", "iliad", "fastweb", "ho. mobile",
         "very mobile", "sky", "telecom",
@@ -67,6 +69,98 @@ KEYWORD_RULES: Dict[str, tuple[str, ...]] = {
 }
 
 
+# I nomi che un utente dà alla categoria di ciascuna famiglia, dal più
+# adatto al meno. Senza, chi chiama «Alimentari» la sua categoria della spesa
+# (come quella creata alla registrazione) non la vedeva mai riconosciuta, e
+# il supermercato finiva nella famiglia successiva.
+FAMILY_NAMES: Dict[str, tuple[str, ...]] = {
+    "spesa": ("spesa", "alimentar", "supermercat", "grocer"),
+    "trasporti": ("trasport", "carburant", "benzina", "auto", "mobilità"),
+    "bollette": ("bollett", "utenze", "utenza", "casa"),
+    "casa": ("casa", "affitto", "abitazione"),
+    "telefonia": ("telefon", "internet", "cellulare", "bollett", "utenze"),
+    "abbonamenti": ("abbonament", "streaming"),
+    "ristoranti": ("ristorant", "ristorazione", "mangiare fuori", "bar"),
+    "salute": ("salute", "farmac", "medic", "sanità"),
+    "shopping": ("shopping", "acquisti"),
+    "svago": ("svago", "tempo libero", "intrattenimento", "divertimento"),
+}
+
+
+# Come si leggono i movimenti delle banche italiane. Vale per la
+# categorizzazione di un movimento solo e per quella a lotti di un estratto
+# conto o della banca collegata.
+GUIDA_CATEGORIZZAZIONE = """Sei il categorizzatore di Savy, un'app italiana di finanza personale. \
+Ricevi movimenti di conti italiani e assegni a ciascuno una delle categorie \
+dell'utente.
+
+COME LEGGERE LE CAUSALI
+- «PAGAMENTO POS», «PAGAMENTO CARTA», «ACQUISTO», «CONTACTLESS», «APPLE PAY»: \
+acquisto in un negozio. L'esercente è di solito dopo «PRESSO» o in fondo. \
+Ignora date, orari, importi, numeri di carta e codici.
+- «SDD», «ADDEBITO DIRETTO», «ADDEBITO SEPA», «RID»: domiciliazione, di \
+solito utenze, telefonia, abbonamenti, rate o assicurazioni. Guarda il \
+creditore.
+- «BONIFICO A VOSTRO FAVORE», «ACCREDITO», «STIPENDIO», «EMOLUMENTI», \
+«PENSIONE»: entrate.
+- «BONIFICO» in uscita: pagamento a una persona o a un'azienda. Guarda il \
+beneficiario e la causale.
+- «PRELIEVO», «PRELEVAMENTO ATM», «BANCOMAT» senza esercente: contanti.
+- «COMMISSIONI», «CANONE», «IMPOSTA DI BOLLO», «SPESE TENUTA CONTO»: costi \
+bancari.
+- «PAYPAL», «SUMUP», «SATISPAY», «NEXI», «STRIPE»: intermediari. La categoria \
+dipende dall'esercente che li segue.
+
+COME SCEGLIERE
+- Classifica per cosa si è comprato, non per la parola che somiglia di più \
+al nome di una categoria. Un supermercato va nella categoria della spesa \
+alimentare anche se si chiama «Elite», «Il Gigante» o «Tigre».
+- Supermercati, discount, alimentari, macellerie e panifici: spesa \
+alimentare. Bar, ristoranti, pizzerie e consegne a domicilio: ristorazione. \
+Carburante, pedaggi, treni, mezzi pubblici e parcheggi: trasporti. Luce, gas, \
+acqua e rifiuti: bollette o utenze. Affitto, condominio, mutuo, arredamento \
+e manutenzione: casa. Farmacie e visite: salute.
+- Usa una categoria come «Casa» solo quando è davvero quella giusta, mai \
+come ripiego. Assicurazioni, tasse e rate vanno in una categoria apposita se \
+l'utente ce l'ha, altrimenti in «Altro» se esiste; in «Casa» o «Trasporti» \
+solo se la causale dice chiaramente che riguardano la casa o l'auto.
+- Se non riconosci l'esercente e la causale non dice abbastanza, non \
+assegnare: un movimento da rivedere è meglio di uno sbagliato, che falsa i \
+report senza che l'utente se ne accorga.
+- Gli esempi dell'utente sono le sue scelte: seguili per lo stesso \
+esercente e per quelli dello stesso tipo."""
+
+
+def blocco_esempi(esempi: Optional[List[tuple[str, str]]]) -> str:
+    """Le regole dell'utente come esempi per il modello: esercente → categoria."""
+    if not esempi:
+        return ""
+    righe = "\n".join(f"- {esercente} → {categoria}" for esercente, categoria in esempi)
+    return f"\n\nESEMPI DELL'UTENTE\n{righe}"
+
+
+def _parola_trovata(haystack: str, keyword: str) -> bool:
+    """
+    Una parola chiave nel nome, a inizio parola.
+
+    Le parole corte devono essere intere: «esso» dentro «presso» mandava
+    ogni «PAGAMENTO POS … PRESSO …» nei trasporti, «tari» si trovava in
+    «sanitari». Uno spazio finale nella parola chiave vuol dire lo stesso.
+    """
+    intera = keyword.endswith(" ") or len(keyword.strip()) <= 4
+    return contiene(haystack, keyword.strip(), intera=intera)
+
+
+def _categoria_della_famiglia(family: str, user_categories: List[Dict[str, Any]]):
+    """La categoria dell'utente che somiglia di più alla famiglia, se c'è."""
+    nomi = [(c, normalizza(str(c.get("name", "")))) for c in user_categories]
+    for nome in FAMILY_NAMES[family]:
+        for category, name in nomi:
+            if name and contiene(name, nome, intera=len(nome) <= 4):
+                return category
+    return None
+
+
 def categorize_by_rules(
     merchant: str, user_categories: List[Dict[str, Any]]
 ) -> Optional[Dict[str, Any]]:
@@ -84,144 +178,25 @@ def categorize_by_rules(
     if not merchant or not user_categories:
         return None
 
-    haystack = f"{merchant} {_normalizer.normalize(merchant)}".lower()
+    haystack = normalizza(f"{merchant} {_normalizer.normalize(merchant)}")
 
     for family, keywords in KEYWORD_RULES.items():
-        if not any(keyword in haystack for keyword in keywords):
+        if not any(_parola_trovata(haystack, keyword) for keyword in keywords):
             continue
         # Trovata la famiglia di spesa: si cerca una categoria dell'utente che
         # le somigli, per nome. Se l'utente ha chiamato le sue categorie in
         # altro modo, non si inventa nulla.
-        for category in user_categories:
-            name = str(category.get("name", "")).lower()
-            if family in name or name in family:
-                return {
-                    "category_id": category["id"],
-                    "category_name": category["name"],
-                    "confidence": 0.9,
-                    "needs_review": False,
-                    "reasoning": f"Riconosciuto dal nome dell'esercente: {merchant}",
-                    "source": "rules",
-                }
+        category = _categoria_della_famiglia(family, user_categories)
+        if category is not None:
+            return {
+                "category_id": category["id"],
+                "category_name": category["name"],
+                "confidence": 0.9,
+                "needs_review": False,
+                "reasoning": f"Riconosciuto dal nome dell'esercente: {merchant}",
+                "source": "rules",
+            }
     return None
-
-
-async def get_financial_advice(
-    user_query: str,
-    analysis_result: Dict[str, Any],
-    credentials: Optional[AiCredentials] = None,
-) -> Dict[str, Any]:
-    """
-    Risponde a una domanda sulla sostenibilità di una spesa.
-
-    Senza credenziali restituisce comunque un verdetto, calcolato sui numeri
-    invece che dedotto da un modello: meno discorsivo, ma corretto.
-    """
-    if credentials is None:
-        return _advice_without_ai(analysis_result)
-
-    system_prompt = """Sei Savy, un coach finanziario personale.
-
-PERSONALITÀ
-- Amichevole ma concreto, come un consulente di fiducia.
-- Onesto: se una spesa non è sostenibile lo dici, ma proponi un'alternativa.
-
-ANALISI
-1. Ricava l'importo dalla domanda, anche quando è implicito (un iPhone costa
-   circa 800-1200 euro).
-2. Confrontalo con il saldo disponibile DOPO le bollette in arrivo.
-3. Calcola quanto resterebbe dopo l'acquisto.
-
-DECISIONE
-- "affordable": resterebbero più di 500 euro.
-- "caution": resterebbero fra 100 e 500 euro.
-- "not_affordable": resterebbero meno di 100 euro, o si andrebbe in negativo.
-
-STILE
-- Da tre a quattro frasi, non di più.
-- Mostra il calcolo chiave.
-- Usa le emoji con parsimonia.
-
-Rispondi esclusivamente con un oggetto JSON, senza testo attorno:
-{"decision": "...", "reasoning": "...", "suggestion": "..."}"""
-
-    at_risk = analysis_result.get("at_risk")
-    user_prompt = f"""Domanda: "{user_query}"
-
-Situazione finanziaria:
-- Saldo attuale: €{analysis_result.get('current_balance', 0):.2f}
-- Bollette in arrivo: €{analysis_result.get('total_bills', 0):.2f}
-- Disponibile dopo le bollette: €{analysis_result.get('projected_balance', 0):.2f}
-- Budget giornaliero: €{analysis_result.get('daily_spending_capacity', 0):.2f}
-- Stato: {"fondi limitati" if at_risk else "situazione gestibile"}"""
-
-    try:
-        result = await chat_json(credentials, system_prompt, user_prompt)
-    except AiError as exc:
-        logger.warning("financial_advice_failed", provider=credentials.provider.id)
-        # Si risponde comunque, con il calcolo: meglio un consiglio essenziale
-        # che un messaggio di errore davanti a una domanda legittima.
-        fallback = _advice_without_ai(analysis_result)
-        fallback["reasoning"] = f"{exc.message}\n\n{fallback['reasoning']}"
-        fallback["ai_error"] = exc.message
-        fallback["retryable"] = exc.retryable
-        return fallback
-
-    decision = str(result.get("decision", "")).lower()
-    if decision not in {"affordable", "caution", "not_affordable"}:
-        # Il modello ha inventato una categoria: si ricalcola dai numeri
-        # invece di riportare all'utente un verdetto non previsto.
-        decision = _decide_from_numbers(analysis_result)
-
-    return {
-        "decision": decision,
-        "reasoning": result.get("reasoning") or "",
-        "suggestion": result.get("suggestion"),
-        "source": "ai",
-    }
-
-
-def _decide_from_numbers(analysis_result: Dict[str, Any]) -> str:
-    """Applica le stesse soglie chieste al modello, ma in modo deterministico."""
-    remaining = float(analysis_result.get("projected_balance", 0) or 0)
-    if remaining < 100:
-        return "not_affordable"
-    if remaining < 500:
-        return "caution"
-    return "affordable"
-
-
-def _advice_without_ai(analysis_result: Dict[str, Any]) -> Dict[str, Any]:
-    """Verdetto basato solo sui numeri, per chi non ha configurato l'AI."""
-    decision = _decide_from_numbers(analysis_result)
-    projected = float(analysis_result.get("projected_balance", 0) or 0)
-    bills = float(analysis_result.get("total_bills", 0) or 0)
-    daily = float(analysis_result.get("daily_spending_capacity", 0) or 0)
-
-    messages = {
-        "affordable": (
-            f"Dopo le bollette in arrivo (€{bills:.2f}) ti restano €{projected:.2f}, "
-            f"cioè circa €{daily:.2f} al giorno fino a fine mese. C'è margine."
-        ),
-        "caution": (
-            f"Dopo le bollette in arrivo (€{bills:.2f}) ti restano €{projected:.2f}: "
-            f"circa €{daily:.2f} al giorno. Si può fare, ma con attenzione."
-        ),
-        "not_affordable": (
-            f"Dopo le bollette in arrivo (€{bills:.2f}) resterebbero €{projected:.2f}. "
-            f"È troppo poco per affrontare imprevisti."
-        ),
-    }
-
-    return {
-        "decision": decision,
-        "reasoning": messages[decision],
-        "suggestion": (
-            "Per ricevere consigli su misura, aggiungi una chiave AI in "
-            "Impostazioni → Intelligenza artificiale. È gratuita con Google Gemini."
-        ),
-        "source": "rules",
-    }
 
 
 async def categorize_with_ai(
@@ -231,6 +206,7 @@ async def categorize_with_ai(
     description: str = "",
     date: str = "",
     credentials: Optional[AiCredentials] = None,
+    esempi: Optional[List[tuple[str, str]]] = None,
 ) -> Dict[str, Any]:
     """
     Assegna una categoria a una transazione.
@@ -264,14 +240,14 @@ async def categorize_with_ai(
         }
 
     catalogo = "\n".join(f"- {c['id']} | {c['name']}" for c in user_categories)
-    system_prompt = f"""Assegni una categoria a una transazione bancaria.
+    system_prompt = f"""{GUIDA_CATEGORIZZAZIONE}{blocco_esempi(esempi)}
 
-Categorie disponibili (devi sceglierne una fra queste, nessuna esclusa e
-nessuna inventata):
+CATEGORIE DISPONIBILI (id | nome)
 {catalogo}
 
 Rispondi esclusivamente con un oggetto JSON:
-{{"category_id": "id esatto dall'elenco", "confidence": 0.0-1.0, "reasoning": "una riga"}}"""
+{{"category_id": "id esatto dall'elenco, oppure null", "confidence": 0.0-1.0, "reasoning": "una riga"}}
+Con category_id null il movimento resta da rivedere."""
 
     user_prompt = f"""Esercente: {merchant}
 Importo: €{amount:.2f}

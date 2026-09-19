@@ -124,3 +124,81 @@ def test_le_regole_sono_per_utente(test_client, auth_headers):
     )
     altri_headers = {"Authorization": f"Bearer {r.json()['access_token']}"}
     assert test_client.get("/api/v1/rules", headers=altri_headers).json() == []
+
+
+# ---------------------------------------------------------------------------
+# Regole imparate dai movimenti della banca, dove il nome è la causale intera
+# ---------------------------------------------------------------------------
+
+def _causale(giorno, importo="23,45", esercente="ELITE MARKET"):
+    return (
+        f"PAGAMENTO POS {importo} EUR DEL {giorno}/09/2026 CON CARTA *1234 "
+        f"PRESSO {esercente}"
+    )
+
+
+def _categoria_di_sistema(client, headers, nome):
+    categorie = client.get("/api/v1/categories", headers=headers).json()
+    return next(c for c in categorie if c["name"] == nome)
+
+
+def test_la_regola_imparata_vale_per_la_spesa_successiva(test_client, auth_headers):
+    alimentari = _categoria_di_sistema(test_client, auth_headers, "Alimentari")
+    tx = _movimento(test_client, auth_headers, _causale("01"))
+    test_client.patch(
+        f"/api/v1/transactions/{tx['id']}/category",
+        json={"category_id": alimentari["id"]},
+        headers=auth_headers,
+    )
+
+    # Si salva l'esercente, non la causale con data e importo.
+    regole = test_client.get("/api/v1/rules", headers=auth_headers).json()
+    assert [x["merchant_pattern"] for x in regole] == ["elite market"]
+
+    dopo = _movimento(test_client, auth_headers, _causale("08", importo="61,20"))
+    assert dopo["category_id"] == alimentari["id"]
+
+
+def test_la_correzione_si_estende_ai_movimenti_simili(
+    test_client, auth_headers, db_session
+):
+    from models.transaction import Transaction
+
+    alimentari = _categoria_di_sistema(test_client, auth_headers, "Alimentari")
+    casa = _categoria_di_sistema(test_client, auth_headers, "Casa")
+    regali = _categoria(test_client, auth_headers, "Regali", "#9E0102")
+
+    ids = [_movimento(test_client, auth_headers, _causale(g))["id"] for g in ("01", "02", "03", "04")]
+    altro = _movimento(test_client, auth_headers, _causale("05", esercente="BAR CENTRALE"))["id"]
+    # Come li aveva lasciati l'AI: due in Casa, uno senza categoria, e uno
+    # che l'utente aveva messo apposta fra i regali.
+    for id_, cat in zip(ids + [altro], [casa, casa, None, regali, casa]):
+        t = db_session.get(Transaction, id_)
+        t.category_id = cat["id"] if cat else None
+    db_session.commit()
+
+    r = test_client.patch(
+        f"/api/v1/transactions/{ids[0]}/category",
+        json={"category_id": alimentari["id"]},
+        headers=auth_headers,
+    )
+    assert r.json()["data"]["similar_updated"] == 2
+
+    db_session.expire_all()
+    categoria = lambda i: db_session.get(Transaction, i).category_id
+    assert [categoria(i) for i in ids] == [
+        alimentari["id"], alimentari["id"], alimentari["id"], regali["id"]
+    ]
+    # Un altro esercente nella stessa categoria non si tocca.
+    assert categoria(altro) == casa["id"]
+
+
+def test_la_regola_non_si_applica_a_meta_parola(test_client, auth_headers):
+    spesa = _categoria(test_client, auth_headers, "Spesa", "#068559")
+    test_client.post(
+        "/api/v1/rules",
+        json={"merchant_pattern": "esso", "category_id": spesa["id"]},
+        headers=auth_headers,
+    )
+    tx = _movimento(test_client, auth_headers, "PAGAMENTO POS PRESSO BAR CENTRALE")
+    assert tx["category_id"] != spesa["id"]
