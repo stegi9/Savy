@@ -14,13 +14,21 @@
 10010	IGNORE	Cookie senza HttpOnly: nessun cookie, si usa Bearer
 10011	IGNORE	Cookie senza Secure: come sopra
 
-# L'API risponde JSON a un'app, non HTML a un browser. Le intestazioni che
-# difendono una pagina non cambiano niente su una risposta application/json.
-# Fanno eccezione le due pagine HTML del ritorno dalla banca, che però non
-# contengono dati e non hanno script: il contenuto ci passa solo dentro
-# escape(), in bank_controller._pagina.
-10020	WARN	Anti-clickjacking: rilevante solo per le pagine del callback
-10038	WARN	Content-Security-Policy: come sopra
+# Le intestazioni di sicurezza ci sono: le mette
+# utils/security_headers.py, quelle innocue su ogni risposta e quelle
+# strette sulle due pagine HTML del ritorno dalla banca. Non sono elencate
+# qui di proposito: se una tornasse a mancare, questo controllo deve
+# fallire, non avvisare. Il primo presidio comunque e'
+# tests/test_intestazioni_sicurezza.py, che se ne accorge molto prima.
+
+# Un caso a parte: la documentazione interattiva carica JavaScript e fogli
+# di stile da una CDN, quindi e' esclusa dalla CSP stretta — con quella la
+# pagina resterebbe bianca. E' una scelta consapevole, non una dimenticanza.
+10038-1	IGNORE	CSP assente su /docs: romperebbe Swagger UI
+
+# Il tipo di contenuto che ZAP non si aspetta sono le due pagine HTML del
+# callback in mezzo a un'API JSON. Sono previste.
+100001	IGNORE	Content-Type inatteso: le pagine del ritorno dalla banca
 
 # Il timestamp che ZAP scambia per una data nascosta è l'identificativo del
 # movimento o la scadenza di un consenso: sono dati richiesti dal client,

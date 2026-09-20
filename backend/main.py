@@ -29,6 +29,7 @@ from api.routes import rules_controller
 from api.routes import bank_controller
 from schemas import HealthResponse
 from utils.rate_limit import RateLimitMiddleware
+from utils.security_headers import SecurityHeadersMiddleware, hsts_per_ambiente
 from utils.exceptions import SavyException
 from services.keep_alive import indirizzo_da_svegliare, tieni_sveglio
 
@@ -146,6 +147,11 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
+
+# Intestazioni di sicurezza: aggiunto per ultimo, quindi è il più esterno e
+# le applica a tutto, comprese le risposte del CORS e quelle di rifiuto del
+# limite di frequenza, che altrimenti uscirebbero spoglie.
+app.add_middleware(SecurityHeadersMiddleware, hsts_seconds=hsts_per_ambiente())
 
 
 # ============================================================================
