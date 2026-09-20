@@ -34,6 +34,9 @@ void main() {
     expect(find.text(ritorno), findsOneWidget);
     expect(find.text('Scegli il file .pem'), findsOneWidget);
     expect(find.text('Verifica e salva'), findsOneWidget);
+    // La guida completa è raggiungibile da qui: la schermata ripete solo
+    // l'essenziale.
+    expect(find.text('Guida completa, con i casi particolari'), findsOneWidget);
   });
 
   testWidgets('con una banca collegata mostra consenso e abbinamento',
@@ -79,5 +82,11 @@ void main() {
     expect(find.text('Non importare'), findsOneWidget);
     expect(find.text('Aggiorna i movimenti ora'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
+    // La domanda che arriva subito dopo il primo collegamento, accanto al
+    // pulsante che si sta per premere una seconda volta.
+    expect(
+      find.text('Ho due conti da collegare, come faccio?'),
+      findsOneWidget,
+    );
   });
 }

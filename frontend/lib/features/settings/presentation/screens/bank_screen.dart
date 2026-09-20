@@ -44,9 +44,17 @@ class BankScreen extends ConsumerWidget {
             savyBottomSpace(context),
           ),
           children: [
-            const SavyTopBar(
+            SavyTopBar(
               title: 'Collegamento banca',
               fallbackRoute: '/settings',
+              // La guida sta qui e non dentro la pagina perché serve in
+              // entrambi gli stati: a chi deve ancora configurare e a chi
+              // ha già collegato e si trova davanti un caso nuovo.
+              action: SavyCircleButton(
+                icon: Icons.help_outline_rounded,
+                tooltip: 'Guida al collegamento',
+                onTap: () => context.push('/settings/bank/guida'),
+              ),
             ),
             banca.when(
               loading: () => const Padding(
@@ -224,6 +232,13 @@ class _ConfigurazioneState extends ConsumerState<_Configurazione> {
           n: 5,
           testo: 'Torna qui: inserisci l\'ID dell\'applicazione e carica il '
               'file .pem.',
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: SavyLink(
+            label: 'Guida completa, con i casi particolari',
+            onTap: () => context.push('/settings/bank/guida'),
+          ),
         ),
         const SizedBox(height: 12),
         SavyCard(
@@ -568,6 +583,20 @@ class _CollegataState extends ConsumerState<_Collegata> {
                 title: _collego ? 'Un momento…' : 'Collega una banca',
                 subtitle: 'Scegli la banca ed entra come fai di solito',
                 onTap: _collego ? () {} : () => _collega(),
+              ),
+              // È la domanda che arriva subito dopo il primo collegamento:
+              // sta qui, accanto al pulsante che si sta per premere una
+              // seconda volta, e non in fondo alla pagina.
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Center(
+                  child: SavyLink(
+                    label: 'Ho due conti da collegare, come faccio?',
+                    fontSize: 13.5,
+                    onTap: () =>
+                        context.push('/settings/bank/guida?sezione=due-conti'),
+                  ),
+                ),
               ),
               if (elenco.any((c) => (c['accounts'] as List? ?? const [])
                   .any((a) => a['account_id'] != null))) ...[

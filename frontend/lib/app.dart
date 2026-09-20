@@ -18,6 +18,7 @@ import 'features/bills/presentation/screens/bills_screen.dart';
 import 'features/settings/presentation/screens/settings_screen.dart';
 import 'features/accounts/presentation/screens/accounts_screen.dart';
 import 'features/settings/presentation/screens/ai_settings_screen.dart';
+import 'features/settings/presentation/screens/bank_guide_screen.dart';
 import 'features/settings/presentation/screens/bank_screen.dart';
 import 'features/settings/presentation/screens/rules_screen.dart';
 import 'features/reports/presentation/screens/spending_report_screen.dart';
@@ -197,6 +198,14 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/settings/bank',
             builder: (context, state) => const BankScreen(),
+          ),
+          // `?sezione=due-conti` apre la guida già sulla risposta cercata,
+          // invece che all'inizio di una pagina lunga.
+          GoRoute(
+            path: '/settings/bank/guida',
+            builder: (context, state) => BankGuideScreen(
+              sezione: sezioneGuidaDa(state.uri.queryParameters['sezione']),
+            ),
           ),
           GoRoute(
             path: '/transactions/import',
