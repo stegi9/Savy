@@ -191,6 +191,14 @@ jobs:
         # in .zap/rules.tsv — a quel punto togliere questa riga.
         continue-on-error: true
         run: |
+          # Dentro il contenitore ZAP gira come utente «zap», che non è il
+          # padrone della cartella di lavoro montata da GitHub: scrivendo il
+          # rapporto lì prendeva «Permission denied» e l'artefatto restava
+          # vuoto, mentre la scansione era andata a buon fine. Una cartella
+          # apposta, aperta in scrittura, evita di dover lanciare ZAP con un
+          # altro utente — cosa che gli toglierebbe anche il permesso di
+          # scaricare i propri add-on in /home/zap.
+          mkdir -p rapporti && chmod 777 rapporti
           docker run --rm --network host \
             -v "$(pwd):/zap/wrk/:rw" \
             ghcr.io/zaproxy/zaproxy:stable \
@@ -199,14 +207,12 @@ jobs:
               -f openapi \
               -O http://127.0.0.1:8000 \
               -c /zap/wrk/.zap/rules.tsv \
-              -r rapporto-zap.html \
-              -w rapporto-zap.md
+              -r rapporti/rapporto-zap.html \
+              -w rapporti/rapporto-zap.md
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: rapporto-zap
-          path: |
-            rapporto-zap.html
-            rapporto-zap.md
+          path: rapporti/
           retention-days: 30
