@@ -9,12 +9,18 @@ class CumulativeLineChartWidget extends StatelessWidget {
   final double projected;
   final double totalSpent;
 
+  /// Su un periodo già chiuso non c'è niente da proiettare: la riga
+  /// tratteggiata scenderebbe a zero oltre l'ultimo giorno, che è il
+  /// contrario di quello che vuole dire.
+  final bool showProjection;
+
   const CumulativeLineChartWidget({
     super.key,
     required this.currentData,
     required this.previousData,
     required this.projected,
     required this.totalSpent,
+    this.showProjection = true,
   });
 
   @override
@@ -36,7 +42,11 @@ class CumulativeLineChartWidget extends StatelessWidget {
             .map((d) => (d['cumulative_amount'] as num).toDouble())
             .reduce(math.max)
         : 0.0;
-    final maxY = math.max(math.max(currentMax, previousMax), projected) * 1.1;
+    final maxY = math.max(
+          math.max(currentMax, previousMax),
+          showProjection ? projected : 0,
+        ) *
+        1.1;
 
     return SizedBox(
       height: 300,
@@ -177,7 +187,9 @@ class CumulativeLineChartWidget extends StatelessWidget {
   }
 
   LineChartBarData _buildProjectionLine() {
-    if (currentData.isEmpty) return LineChartBarData(spots: []);
+    if (currentData.isEmpty || !showProjection) {
+      return LineChartBarData(spots: []);
+    }
     final lastIndex = currentData.length - 1;
     final lastCumulative =
         (currentData[lastIndex]['cumulative_amount'] as num).toDouble();

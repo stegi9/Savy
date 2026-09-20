@@ -85,6 +85,14 @@ le regole dell'utente («se l'esercente contiene ESSELUNGA → Spesa», che
 nascono anche da ogni correzione manuale), poi il modello AI se l'utente
 ha configurato una chiave. Altrimenti il movimento resta «da categorizzare».
 
+**Report.** Un solo posto decide cosa si sta guardando: un mese, un anno
+intero, o un intervallo scelto sul calendario; un conto o tutti; tutte le
+categorie o solo alcune, compresi i movimenti senza categoria. Il report,
+il report dettagliato e le categorie leggono quegli stessi filtri, quindi
+i numeri delle tre schermate parlano sempre dello stesso periodo. Il
+confronto è con la finestra di pari durata che finisce il giorno prima, e
+la proiezione compare solo se il periodo non è ancora finito.
+
 **Import CSV.** L'app legge l'estratto conto esportato dalla banca,
 propone la mappatura delle colonne e la ricorda. Il backend salta i
 movimenti già presenti, quindi reimportare lo stesso file non duplica

@@ -1,6 +1,8 @@
 """
 Deep Dive Analytics Controller.
 """
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException, Body
 from sqlalchemy.orm import Session
 import structlog
@@ -45,11 +47,27 @@ async def get_deep_dive_analytics(
         category_repo = CategoryRepository(db)
         service = DeepDiveService(report_repo, category_repo)
         
+        # Un periodo preciso arriva come date: il servizio ragiona in
+        # datetime, e la fine deve comprendere tutto l'ultimo giorno.
+        inizio = (
+            datetime.combine(request.start_date, datetime.min.time())
+            if request.start_date
+            else None
+        )
+        fine = (
+            datetime.combine(request.end_date, datetime.max.time())
+            if request.end_date
+            else None
+        )
+
         # Generate analytics
         analytics = service.generate_deep_dive(
             user_id=current_user.id,
             period=request.period,
             account_id=request.account_id,
+            start_date=inizio,
+            end_date=fine,
+            category_ids=request.category_ids,
         )
         
         logger.info(

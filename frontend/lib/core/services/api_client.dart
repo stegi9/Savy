@@ -489,11 +489,15 @@ class ApiClient {
   // ============================================================================
 
   /// Con [startDate] il report copre quel periodo invece del mese in corso.
+  ///
+  /// [categoryIds] restringe le uscite a quelle categorie; «none» sono i
+  /// movimenti senza categoria. Assente significa tutte.
   Future<Map<String, dynamic>> getSpendingReport({
     String period = 'monthly',
     String? accountId,
     DateTime? startDate,
     DateTime? endDate,
+    List<String>? categoryIds,
   }) async {
     final response = await _dio.post('/reports/spending', data: {
       'period': startDate != null ? 'custom' : period,
@@ -501,6 +505,8 @@ class ApiClient {
       if (endDate != null) 'end_date': isoGiorno(endDate),
       // Assente significa "tutti i conti insieme".
       if (accountId != null) 'account_id': accountId,
+      if (categoryIds != null && categoryIds.isNotEmpty)
+        'category_ids': categoryIds,
     });
     return response.data;
   }
@@ -509,13 +515,25 @@ class ApiClient {
   // ANALYTICS (DEEP DIVE)
   // ============================================================================
 
+  /// L'analisi approfondita di un periodo.
+  ///
+  /// Con [startDate] il periodo è quello, e il confronto è con la finestra
+  /// di pari durata che finisce il giorno prima; senza, vale [period] fra
+  /// `monthly`, `3months` e `yearly`.
   Future<Map<String, dynamic>> getDeepDiveAnalytics({
     String period = 'monthly',
     String? accountId,
+    DateTime? startDate,
+    DateTime? endDate,
+    List<String>? categoryIds,
   }) async {
     final response = await _dio.post('/analytics/deep-dive', data: {
-      'period': period,
+      'period': startDate != null ? 'custom' : period,
+      if (startDate != null) 'start_date': isoGiorno(startDate),
+      if (endDate != null) 'end_date': isoGiorno(endDate),
       if (accountId != null) 'account_id': accountId,
+      if (categoryIds != null && categoryIds.isNotEmpty)
+        'category_ids': categoryIds,
     });
     return response.data;
   }

@@ -2,7 +2,7 @@
 Service layer for spending reports.
 """
 from datetime import datetime, timedelta
-from typing import Dict, Any, Optional
+from typing import Any, Dict, List, Optional
 import structlog
 
 from repositories.report_repository import ReportRepository
@@ -25,6 +25,7 @@ class ReportService:
         start_date: datetime = None,
         end_date: datetime = None,
         account_id: Optional[str] = None,
+        category_ids: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """
         Generate a spending report for the user.
@@ -34,6 +35,11 @@ class ReportService:
             period: Report period ('weekly', 'monthly', 'yearly', 'custom')
             start_date: Optional start date for custom period
             end_date: Optional end date for custom period
+            account_id: Limita il report a un conto solo
+            category_ids: Limita le uscite a queste categorie ("none" per
+                quelle senza). Le entrate restano intere: le categorie di
+                entrata sono altre, e filtrarle insieme farebbe sparire lo
+                stipendio appena si guarda una spesa.
             
         Returns:
             Dict with report data including categories, totals, and budget info
@@ -49,13 +55,17 @@ class ReportService:
             elif period == "weekly":
                 start_date = end_date - timedelta(days=7)
             elif period == "yearly":
-                start_date = end_date - timedelta(days=365)
+                # L'anno solare, non gli ultimi 365 giorni: «il 2026» vuol
+                # dire da gennaio, e a metà anno le due cose danno numeri
+                # diversi.
+                start_date = end_date.replace(month=1, day=1)
             else:  # monthly (default)
                 start_date = end_date.replace(day=1)
             
             # Get spending by category (only expenses)
             categories = self.report_repository.get_spending_by_category(
                 account_id=account_id,
+                category_ids=category_ids,
                 user_id=user_id,
                 start_date=start_date,
                 end_date=end_date
@@ -72,9 +82,13 @@ class ReportService:
             # Calculate totals
             total_spent = sum(cat['total_spent'] for cat in categories)
             
-            # Get user's global monthly budget from settings
+            # Il budget globale dell'utente, dalle impostazioni. Con un
+            # filtro per categoria non vale: confrontare la spesa di due
+            # categorie con il budget di tutto il mese direbbe sempre che
+            # si sta larghi. Allora si somma il budget delle categorie che
+            # si stanno guardando.
             total_budget = 0.0
-            if self.user_repository:
+            if self.user_repository and not category_ids:
                 user = self.user_repository.get_by_id(user_id)
                 if user and user.monthly_budget:
                     total_budget = float(user.monthly_budget)
@@ -111,6 +125,7 @@ class ReportService:
             
             report = {
                 'period': period,
+                'category_ids': list(category_ids) if category_ids else None,
                 'start_date': start_date.isoformat(),
                 'end_date': end_date.isoformat(),
                 'total_spent': total_spent,

@@ -3,7 +3,7 @@ Controller (API Router) for spending reports.
 """
 from fastapi import APIRouter, Depends, HTTPException, Body
 from sqlalchemy.orm import Session
-from typing import Optional
+from typing import List, Optional
 from pydantic import BaseModel, Field
 from datetime import date, datetime
 import structlog
@@ -29,6 +29,13 @@ class SpendingReportRequest(BaseModel):
     # Assente significa "tutti i conti insieme", che è la vista predefinita.
     account_id: Optional[str] = Field(
         None, description="Limita il report a un singolo conto"
+    )
+    # Assente o vuota significa "tutte le categorie". "none" sta per i
+    # movimenti senza categoria, come nel resto dell'app.
+    category_ids: Optional[List[str]] = Field(
+        None,
+        max_length=100,
+        description="Limita le uscite a queste categorie",
     )
 
 
@@ -73,7 +80,8 @@ async def get_spending_report(
             period=request.period,
             start_date=start_date,
             end_date=end_date,
-            account_id=getattr(request, "account_id", None),
+            account_id=request.account_id,
+            category_ids=request.category_ids,
         )
         
         logger.info(

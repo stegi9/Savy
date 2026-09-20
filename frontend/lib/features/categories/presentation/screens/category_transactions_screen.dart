@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/providers/app_providers.dart';
 import '../../../../core/providers/privacy_provider.dart';
+import '../../../../core/providers/report_filters.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/savy_palette.dart';
 import '../../../../core/utils/category_icons.dart';
@@ -41,7 +42,8 @@ class _CategoryTransactionsScreenState
   @override
   void initState() {
     super.initState();
-    _periodo = meseIntero(ref.read(reportMonthProvider));
+    // Si parte dal periodo del report, da cui quasi sempre si arriva.
+    _periodo = ref.read(reportPeriodProvider);
     _scorciatoia = stessoMese(_periodo.dal, DateTime.now())
         ? _Scorciatoia.questoMese
         : null;

@@ -7,15 +7,24 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/providers/app_providers.dart';
 import '../../../../core/providers/privacy_provider.dart';
+import '../../../../core/providers/report_filters.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/savy_palette.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/utils/periodi.dart';
 import '../../../../core/widgets/savy_widgets.dart';
 import '../../../accounts/presentation/providers/accounts_provider.dart';
-import '../../../accounts/presentation/widgets/account_selector.dart';
+import '../widgets/report_filters_bar.dart';
 
 double _num(dynamic v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
+
+/// «3 – 18 settembre 2026» da due date come le manda il server.
+String? _intervallo(Object? dal, Object? al) {
+  final d = DateTime.tryParse(dal?.toString() ?? '');
+  final a = DateTime.tryParse(al?.toString() ?? '');
+  if (d == null || a == null) return null;
+  return etichettaPeriodo((dal: d, al: a));
+}
 
 /// Apre i movimenti di una categoria del report; «none» per quelli senza.
 void _apriCategoria(BuildContext context, Map<String, dynamic> c) =>
@@ -30,8 +39,7 @@ class SpendingReportScreen extends ConsumerWidget {
     ref.watch(privacyProvider);
     final reportAsync = ref.watch(spendingReportProvider);
     final conto = ref.watch(currentAccountProvider);
-    final mese = ref.watch(reportMonthProvider);
-    final corrente = stessoMese(mese, DateTime.now());
+    final filtri = ref.watch(reportFiltersProvider);
 
     Widget g(Widget w) => Padding(
           padding: const EdgeInsets.symmetric(horizontal: kSavyGutter),
@@ -44,7 +52,7 @@ class SpendingReportScreen extends ConsumerWidget {
         child: RefreshIndicator(
           onRefresh: () async {
             ref.invalidate(spendingReportProvider);
-            ref.invalidate(deepDiveAnalyticsProvider);
+            ref.invalidate(deepDiveProvider);
           },
           child: ListView(
             padding: EdgeInsets.only(
@@ -55,15 +63,11 @@ class SpendingReportScreen extends ConsumerWidget {
               g(SavyLargeTitle(
                 title: 'Report spese',
                 subtitle:
-                    '${Fmt.monthYear(mese)} · ${conto?.name ?? 'tutti i conti'}',
+                    '${filtri.etichetta} · ${conto?.name ?? 'tutti i conti'}',
               )),
               // I filtri stanno fuori dall'area che si aggiorna, così
               // restano fermi mentre i dati sotto vengono ricaricati.
-              const _BarraMesi(),
-              const SizedBox(height: 10),
-              AccountFilterBar(
-                onChanged: (_) => ref.invalidate(spendingReportProvider),
-              ),
+              const ReportFiltersBar(),
               const SizedBox(height: 14),
               ...reportAsync.when(
                 loading: () => const [SavyLoading()],
@@ -87,12 +91,13 @@ class SpendingReportScreen extends ConsumerWidget {
                       g(SavyEmptyState(
                         icon: Icons.pie_chart_outline_rounded,
                         title: 'Nessuna spesa registrata',
-                        message: corrente
-                            ? 'Quando registri le prime uscite del mese, '
+                        message: filtri.inCorso
+                            ? 'Quando registri le prime uscite del periodo, '
                                 'qui trovi dove vanno i soldi.'
-                            : 'In ${Fmt.month(mese.month)} ${mese.year} non '
-                                'ci sono uscite. Scegli un altro mese qui '
-                                'sopra.',
+                            : 'In ${filtri.etichetta.toLowerCase()} non ci '
+                                'sono uscite'
+                                '${filtri.categorie.isEmpty ? '' : ' nelle categorie scelte'}'
+                                '. Cambia periodo o filtri qui sopra.',
                       )),
                     ];
                   }
@@ -104,17 +109,17 @@ class SpendingReportScreen extends ConsumerWidget {
                     g(_ElencoCategorie(categorie: categorie)),
                     g(const SavySectionLabel('Speso vs budget')),
                     g(_BudgetCategorie(categorie: categorie)),
-                    // L'analisi approfondita conosce solo il mese in corso
-                    // e tutti i conti insieme.
-                    if (conto == null && corrente) g(const _ConfrontoMese()),
-                    if (conto == null) g(_ConfrontoConti(mese: mese)),
+                    // Il confronto col periodo precedente vale per ogni
+                    // periodo scelto, non più solo per il mese in corso:
+                    // l'analisi ora riceve le stesse date del report.
+                    g(const _ConfrontoPeriodo()),
+                    if (conto == null) g(const _ConfrontoConti()),
                     const SizedBox(height: 16),
-                    g(_NotaCoach(
-                        categorie: categorie, totale: totale, mese: mese)),
+                    g(_NotaCoach(categorie: categorie, totale: totale)),
                     const SizedBox(height: 8),
                     Center(
                       child: SavyLink(
-                        label: 'Analisi approfondita',
+                        label: 'Report dettagliato',
                         onTap: () => context.push('/analytics/deep-dive'),
                       ),
                     ),
@@ -123,32 +128,6 @@ class SpendingReportScreen extends ConsumerWidget {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// I mesi da cui scegliere, dal più recente.
-class _BarraMesi extends ConsumerWidget {
-  const _BarraMesi();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final scelto = ref.watch(reportMonthProvider);
-    final mesi = mesiDisponibili();
-
-    return SizedBox(
-      height: 40,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: kSavyGutter),
-        itemCount: mesi.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
-        itemBuilder: (context, i) => SavyFilterPill(
-          label: nomeMese(mesi[i]),
-          selected: stessoMese(mesi[i], scelto),
-          onTap: () => ref.read(reportMonthProvider.notifier).state = mesi[i],
         ),
       ),
     );
@@ -451,22 +430,24 @@ class _BudgetCategorie extends StatelessWidget {
   }
 }
 
-/// Spesa di questo mese contro quella del mese scorso.
+/// La spesa del periodo scelto contro quella del periodo prima.
 ///
-/// Il confronto viene dall'analisi approfondita, che per ora considera
-/// sempre tutti i conti e il mese in corso: per questo compare solo senza
-/// filtro e sul mese di oggi.
-class _ConfrontoMese extends ConsumerWidget {
-  const _ConfrontoMese();
+/// I numeri vengono dal report dettagliato, che ora riceve le stesse date
+/// e gli stessi filtri di questa schermata: il confronto vale per il mese
+/// in corso come per un anno passato o un intervallo scelto a mano, dove
+/// «il periodo prima» è la finestra di pari durata che finisce il giorno
+/// precedente.
+class _ConfrontoPeriodo extends ConsumerWidget {
+  const _ConfrontoPeriodo();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.savy;
-    final dati = ref.watch(deepDiveAnalyticsProvider('monthly')).valueOrNull;
+    final filtri = ref.watch(reportFiltersProvider);
+    final dati = ref.watch(deepDiveProvider).valueOrNull;
     final d = dati?['data'] as Map?;
     if (d == null) return const SizedBox.shrink();
 
-    final adesso = DateTime.now();
     final attuale = _num(d['total_spent']);
     final precedente = _num(d['previous_total_spent']);
     final proiezione = _num(d['projected_end_of_month']);
@@ -510,12 +491,12 @@ class _ConfrontoMese extends ConsumerWidget {
           ),
         );
 
-    final mesePrima = DateTime(adesso.year, adesso.month - 1);
+    final dalAl = _intervallo(d['previous_start_date'], d['previous_end_date']);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SavySectionLabel('Rispetto al mese scorso'),
+        const SavySectionLabel('Rispetto al periodo precedente'),
         SavyCard(
           radius: 24,
           padding: const EdgeInsets.all(18),
@@ -538,7 +519,9 @@ class _ConfrontoMese extends ConsumerWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'finora',
+                      // Su un periodo chiuso «finora» sarebbe falso: quel
+                      // numero è il totale, non un parziale.
+                      filtri.inCorso ? 'finora' : 'in totale',
                       style: TextStyle(fontSize: 12.5, color: p.ink2),
                     ),
                   ),
@@ -554,14 +537,23 @@ class _ConfrontoMese extends ConsumerWidget {
                     ),
                 ],
               ),
-              barra(Fmt.capitalize(Fmt.monthShort(mesePrima.month)), precedente,
+              barra('Prima', precedente,
                   AppColors.primary.withValues(alpha: 0.3)),
-              barra(Fmt.capitalize(Fmt.monthShort(adesso.month)), attuale,
-                  AppColors.primary),
-              if (proiezione > 0) ...[
-                const SizedBox(height: 12),
+              barra('Adesso', attuale, AppColors.primary),
+              if (dalAl != null) ...[
+                const SizedBox(height: 10),
                 Text(
-                  'Di questo passo arrivi a ${Fmt.euro(proiezione)} a fine mese.',
+                  'Il periodo prima è $dalAl.',
+                  style: TextStyle(fontSize: 12, color: p.ink3),
+                ),
+              ],
+              // Una proiezione su un periodo già chiuso non proietta
+              // niente: coincide con il totale, e dirlo sarebbe rumore.
+              if (proiezione > 0 && filtri.inCorso) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Di questo passo arrivi a ${Fmt.euro(proiezione)} a fine '
+                  'periodo.',
                   style: TextStyle(fontSize: 12.5, color: p.ink3),
                 ),
               ],
@@ -573,14 +565,16 @@ class _ConfrontoMese extends ConsumerWidget {
   }
 }
 
-/// Report di un mese di un singolo conto, per il confronto affiancato.
+/// Il report di un singolo conto nel periodo scelto, per il confronto
+/// affiancato. Segue i filtri come tutto il resto della schermata.
 final accountReportProvider = FutureProvider.autoDispose
-    .family<Map<String, dynamic>, ({String accountId, DateTime mese})>(
-        (ref, chiave) async {
+    .family<Map<String, dynamic>, String>((ref, accountId) async {
+  final filtri = ref.watch(reportFiltersProvider);
   final dati = await ref.read(apiClientProvider).getSpendingReport(
-        accountId: chiave.accountId,
-        startDate: inizioMese(chiave.mese),
-        endDate: fineMese(chiave.mese),
+        accountId: accountId,
+        startDate: filtri.periodo.dal,
+        endDate: filtri.periodo.al,
+        categoryIds: filtri.categorieRichieste,
       );
   return ((dati['data'] as Map?) ?? const {}).cast<String, dynamic>();
 });
@@ -589,9 +583,7 @@ final accountReportProvider = FutureProvider.autoDispose
 /// ognuno nel mese. Il filtro in alto mostra un conto alla volta; qui si
 /// vedono insieme, che era l'altra metà della richiesta.
 class _ConfrontoConti extends ConsumerWidget {
-  final DateTime mese;
-
-  const _ConfrontoConti({required this.mese});
+  const _ConfrontoConti();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -601,9 +593,7 @@ class _ConfrontoConti extends ConsumerWidget {
 
     final report = {
       for (final c in conti)
-        c.id: ref
-            .watch(accountReportProvider((accountId: c.id, mese: mese)))
-            .valueOrNull,
+        c.id: ref.watch(accountReportProvider(c.id)).valueOrNull,
     };
     final caricato = report.values.whereType<Map>().length;
     double speso(String id) => _num(report[id]?['total_spent']);
@@ -628,11 +618,9 @@ class _ConfrontoConti extends ConsumerWidget {
                       if (i > 0) const SizedBox(height: 14),
                       InkWell(
                         borderRadius: BorderRadius.circular(12),
-                        onTap: () {
-                          ref.read(selectedAccountProvider.notifier).state =
-                              conti[i].id;
-                          ref.invalidate(spendingReportProvider);
-                        },
+                        onTap: () => ref
+                            .read(selectedAccountProvider.notifier)
+                            .state = conti[i].id,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -756,26 +744,27 @@ class _Barra extends StatelessWidget {
   }
 }
 
-class _NotaCoach extends StatelessWidget {
+class _NotaCoach extends ConsumerWidget {
   final List<Map<String, dynamic>> categorie;
   final double totale;
-  final DateTime mese;
 
   const _NotaCoach({
     required this.categorie,
     required this.totale,
-    required this.mese,
   });
 
-  String _nota() {
-    final nomeDelMese = Fmt.month(mese.month);
-    final sforate = categorie
-        .where((c) =>
-            _num(c['budget_monthly']) > 0 &&
-            _num(c['total_spent']) > _num(c['budget_monthly']))
-        .toList()
-      ..sort((a, b) => (_num(b['total_spent']) - _num(b['budget_monthly']))
-          .compareTo(_num(a['total_spent']) - _num(a['budget_monthly'])));
+  String _nota(FiltriReport filtri) {
+    // I budget sono mensili: confrontarli con la spesa di un anno o di
+    // una settimana direbbe sempre la stessa cosa, e sarebbe sbagliata.
+    final budgetConfrontabile = filtri.modo == ModoPeriodo.mese;
+    final sforate = <Map<String, dynamic>>[
+      if (budgetConfrontabile)
+        for (final c in categorie)
+          if (_num(c['budget_monthly']) > 0 &&
+              _num(c['total_spent']) > _num(c['budget_monthly']))
+            c,
+    ]..sort((a, b) => (_num(b['total_spent']) - _num(b['budget_monthly']))
+        .compareTo(_num(a['total_spent']) - _num(a['budget_monthly'])));
 
     if (sforate.isNotEmpty) {
       final c = sforate.first;
@@ -789,14 +778,16 @@ class _NotaCoach extends StatelessWidget {
     final prima = categorie.first;
     final quota =
         totale > 0 ? (_num(prima['total_spent']) / totale * 100).round() : 0;
-    final conBudget = categorie.any((c) => _num(c['budget_monthly']) > 0);
-    return 'La voce più pesante di $nomeDelMese è ${prima['category_name']}, con il '
-        '$quota% delle spese. '
+    final conBudget = budgetConfrontabile &&
+        categorie.any((c) => _num(c['budget_monthly']) > 0);
+    return 'La voce più pesante di ${filtri.etichetta.toLowerCase()} è '
+        '${prima['category_name']}, con il $quota% delle spese. '
         '${conBudget ? 'Tutte le categorie con un budget sono nei limiti.' : 'Imposta un budget per sapere quando stai esagerando.'}';
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final filtri = ref.watch(reportFiltersProvider);
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
       decoration: BoxDecoration(
@@ -821,7 +812,7 @@ class _NotaCoach extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            _nota(),
+            _nota(filtri),
             style: const TextStyle(
               fontSize: 14.5,
               height: 1.45,

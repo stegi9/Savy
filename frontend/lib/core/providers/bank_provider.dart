@@ -60,6 +60,7 @@ void aggiornaDopoBanca(WidgetRef ref) {
   ref.invalidate(transactionsProvider);
   ref.invalidate(dashboardDataProvider);
   ref.invalidate(spendingReportProvider);
+  ref.invalidate(deepDiveProvider);
   ref.invalidate(bankConnectionsProvider);
   ref.read(accountsProvider.notifier).refresh();
 }

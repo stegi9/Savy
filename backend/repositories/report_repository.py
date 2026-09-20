@@ -12,6 +12,31 @@ from models.category import UserCategory
 
 logger = structlog.get_logger()
 
+# Come nel resto dell'app, i movimenti senza categoria si indicano con
+# «none»: nel report sono una voce come le altre, e poterli isolare o
+# escludere è metà del motivo per cui il filtro per categoria esiste.
+SENZA_CATEGORIA = "none"
+
+
+def filtro_categorie(category_ids: Optional[List[str]]) -> list:
+    """
+    Le condizioni che tengono solo le categorie scelte.
+
+    Una lista vuota o assente non filtra niente: significa «tutte», che è
+    la vista predefinita. Filtrare su nessuna categoria darebbe un report
+    vuoto, che nessuno chiede di proposito.
+    """
+    if not category_ids:
+        return []
+
+    scelte = [c for c in category_ids if c != SENZA_CATEGORIA]
+    condizioni = []
+    if scelte:
+        condizioni.append(Transaction.category_id.in_(scelte))
+    if SENZA_CATEGORIA in category_ids:
+        condizioni.append(Transaction.category_id.is_(None))
+    return [or_(*condizioni)] if condizioni else []
+
 
 class ReportRepository:
     """Repository for generating spending reports."""
@@ -25,6 +50,7 @@ class ReportRepository:
         start_date: datetime,
         end_date: datetime,
         account_id: Optional[str] = None,
+        category_ids: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
         """
         Get spending grouped by category for a date range.
@@ -59,6 +85,7 @@ class ReportRepository:
                 .filter(
                     Transaction.user_id == user_id,
                     *([Transaction.account_id == account_id] if account_id else []),
+                    *filtro_categorie(category_ids),
                     Transaction.transaction_date >= start,
                     Transaction.transaction_date <= end,
                     # Only include EXPENSES, not income
@@ -110,6 +137,7 @@ class ReportRepository:
         start_date: datetime,
         end_date: datetime,
         account_id: Optional[str] = None,
+        category_ids: Optional[List[str]] = None,
     ) -> float:
         """
         Get total spending for a date range.
@@ -133,6 +161,7 @@ class ReportRepository:
                 .filter(
                     Transaction.user_id == user_id,
                     *([Transaction.account_id == account_id] if account_id else []),
+                    *filtro_categorie(category_ids),
                     Transaction.transaction_date >= start,
                     Transaction.transaction_date <= end,
                     # Only include EXPENSES
@@ -274,6 +303,7 @@ class ReportRepository:
         start_date: datetime,
         end_date: datetime,
         account_id: Optional[str] = None,
+        category_ids: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
         """
         Get cumulative spending by day for the period.
@@ -299,6 +329,7 @@ class ReportRepository:
                 .filter(
                     Transaction.user_id == user_id,
                     *([Transaction.account_id == account_id] if account_id else []),
+                    *filtro_categorie(category_ids),
                     Transaction.transaction_date >= start,
                     Transaction.transaction_date <= end,
                     Transaction.transaction_type == 'expense'

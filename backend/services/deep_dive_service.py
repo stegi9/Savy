@@ -2,7 +2,7 @@
 Service for deep dive analytics and AI insights.
 """
 from datetime import datetime, timedelta
-from typing import Dict, Any, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 import structlog
 from dateutil.relativedelta import relativedelta
 
@@ -10,6 +10,24 @@ from repositories.report_repository import ReportRepository
 from repositories.category_repository import CategoryRepository
 
 logger = structlog.get_logger()
+
+
+def _euro(valore: float) -> str:
+    """
+    «1.234,56 €», come lo scrive l'app.
+
+    Questi messaggi arrivano all'utente così come sono, dentro schede che
+    stanno accanto a importi formattati dall'app: un «€1234.56» in mezzo
+    si vedrebbe subito.
+    """
+    intero, _, decimali = f"{abs(valore):,.2f}".partition(".")
+    segno = "-" if valore < 0 else ""
+    return f"{segno}{intero.replace(',', '.')},{decimali} €"
+
+
+def _giorni(dal: datetime, al: datetime) -> int:
+    """Quanti giorni copre un periodo, estremi compresi. Mai meno di uno."""
+    return max(1, (al.date() - dal.date()).days + 1)
 
 
 class DeepDiveService:
@@ -24,6 +42,9 @@ class DeepDiveService:
         user_id: str,
         period: str = "monthly",
         account_id: Optional[str] = None,
+        start_date: Optional[datetime] = None,
+        end_date: Optional[datetime] = None,
+        category_ids: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """
         Generate deep dive analytics with AI insights.
@@ -31,30 +52,24 @@ class DeepDiveService:
         Args:
             user_id: User ID
             period: 'monthly', '3months', 'yearly'
+            account_id: Limita l'analisi a un conto solo
+            start_date, end_date: Un periodo preciso, che ha la precedenza
+                su `period`. È così che si guarda un anno passato o un
+                intervallo scelto a mano, con lo stesso filtro del report.
+            category_ids: Limita le uscite a queste categorie
             
         Returns:
             Deep dive analytics data
         """
         try:
-            # Calculate date ranges
-            end_date = datetime.now()
-            
-            if period == "monthly":
-                start_date = end_date.replace(day=1)
-                previous_start = (start_date - relativedelta(months=1))
-                previous_end = start_date - timedelta(days=1)
-            elif period == "3months":
-                start_date = end_date - relativedelta(months=3)
-                previous_start = start_date - relativedelta(months=3)
-                previous_end = start_date - timedelta(days=1)
-            else:  # yearly
-                start_date = end_date.replace(month=1, day=1)
-                previous_start = start_date - relativedelta(years=1)
-                previous_end = start_date - timedelta(days=1)
+            start_date, end_date, previous_start, previous_end = self._periodi(
+                period, start_date, end_date
+            )
             
             # Get current period spending by category
             current_categories = self.report_repo.get_spending_by_category(
                 account_id=account_id,
+                category_ids=category_ids,
                 user_id=user_id,
                 start_date=start_date,
                 end_date=end_date
@@ -63,6 +78,7 @@ class DeepDiveService:
             # Get previous period spending by category
             previous_categories = self.report_repo.get_spending_by_category(
                 account_id=account_id,
+                category_ids=category_ids,
                 user_id=user_id,
                 start_date=previous_start,
                 end_date=previous_end
@@ -86,16 +102,25 @@ class DeepDiveService:
                 end_date=end_date
             )
             
-            # Calculate spending velocity and projection
-            days_in_period = (end_date - start_date).days
-            days_elapsed = (datetime.now() - start_date).days
-            
-            if days_elapsed > 0:
-                spending_velocity = (total_spent / days_elapsed) / (previous_total / days_in_period) if previous_total > 0 else 1.0
-                projected_end_of_month = (total_spent / days_elapsed) * days_in_period
-            else:
-                spending_velocity = 1.0
-                projected_end_of_month = total_spent
+            # Il ritmo di spesa e la proiezione.
+            #
+            # I giorni si contano su ciascun periodo con la propria durata:
+            # confrontare la spesa al giorno di questo mese con quella del
+            # mese scorso divisa per i giorni di questo darebbe uno scarto
+            # inventato, fino al 10% fra un mese di 28 giorni e uno di 31.
+            # E i giorni trascorsi si fermano a oggi: su un periodo già
+            # finito valgono tutti, e la proiezione coincide con il totale
+            # invece di moltiplicarlo per il tempo passato da allora.
+            giorni_totali = _giorni(start_date, end_date)
+            giorni_trascorsi = _giorni(start_date, min(end_date, datetime.now()))
+            giorni_precedenti = _giorni(previous_start, previous_end)
+
+            ritmo = total_spent / giorni_trascorsi
+            ritmo_precedente = previous_total / giorni_precedenti
+            spending_velocity = (
+                ritmo / ritmo_precedente if ritmo_precedente > 0 else 1.0
+            )
+            projected_end_of_month = ritmo * giorni_totali
             
             # Build category comparisons with trends
             categories_comparison = []
@@ -130,7 +155,7 @@ class DeepDiveService:
                 # Get trend data (last 30 days for monthly, or proportional)
                 trend_start = max(start_date, end_date - timedelta(days=30))
                 trend_data = self.report_repo.get_category_trend(
-                account_id=account_id,
+                    account_id=account_id,
                     user_id=user_id,
                     category_id=cat_id,
                     start_date=trend_start,
@@ -152,6 +177,7 @@ class DeepDiveService:
             # Get cumulative spending data for current period
             current_cumulative = self.report_repo.get_daily_cumulative_spending(
                 account_id=account_id,
+                category_ids=category_ids,
                 user_id=user_id,
                 start_date=start_date,
                 end_date=end_date
@@ -160,6 +186,7 @@ class DeepDiveService:
             # Get cumulative spending data for previous period (for comparison)
             previous_cumulative = self.report_repo.get_daily_cumulative_spending(
                 account_id=account_id,
+                category_ids=category_ids,
                 user_id=user_id,
                 start_date=previous_start,
                 end_date=previous_end
@@ -179,6 +206,11 @@ class DeepDiveService:
                 'period': period,
                 'start_date': start_date.isoformat(),
                 'end_date': end_date.isoformat(),
+                # Il periodo di confronto, che con un intervallo scelto a
+                # mano non si può indovinare dal nome: l'app lo scrive
+                # accanto ai numeri del confronto.
+                'previous_start_date': previous_start.isoformat(),
+                'previous_end_date': previous_end.isoformat(),
                 'total_spent': total_spent,
                 'total_income': total_income,
                 'net_balance': total_income - total_spent,
@@ -196,6 +228,37 @@ class DeepDiveService:
             logger.error("generate_deep_dive_failed", error=str(e), user_id=user_id)
             raise
     
+    @staticmethod
+    def _periodi(
+        period: str,
+        start_date: Optional[datetime],
+        end_date: Optional[datetime],
+    ) -> Tuple[datetime, datetime, datetime, datetime]:
+        """
+        Il periodo da analizzare e quello con cui confrontarlo.
+
+        Con un intervallo esplicito il confronto è con la finestra di pari
+        durata che finisce il giorno prima: è l'unico paragone sensato per
+        un periodo scelto a mano, dove «il mese scorso» non vuol dire
+        niente. Senza intervallo restano le tre scorciatoie di sempre.
+        """
+        if start_date and end_date:
+            precedente_fine = start_date - timedelta(days=1)
+            durata = timedelta(days=_giorni(start_date, end_date) - 1)
+            return start_date, end_date, precedente_fine - durata, precedente_fine
+
+        end_date = datetime.now()
+        if period == "monthly":
+            start_date = end_date.replace(day=1)
+            previous_start = start_date - relativedelta(months=1)
+        elif period == "3months":
+            start_date = end_date - relativedelta(months=3)
+            previous_start = start_date - relativedelta(months=3)
+        else:  # yearly
+            start_date = end_date.replace(month=1, day=1)
+            previous_start = start_date - relativedelta(years=1)
+        return start_date, end_date, previous_start, start_date - timedelta(days=1)
+
     def _generate_ai_insights(
         self,
         total_spent: float,
@@ -230,7 +293,7 @@ class DeepDiveService:
             insights.append({
                 'insight_type': 'warning',
                 'title': 'Proiezione spesa elevata',
-                'message': f'Al ritmo attuale, la spesa proiettata è di €{projected_end_of_month:.2f}.',
+                'message': f'Al ritmo attuale, la spesa proiettata è di {_euro(projected_end_of_month)}.',
                 'category_id': None
             })
         
@@ -240,14 +303,14 @@ class DeepDiveService:
                 insights.append({
                     'insight_type': 'warning',
                     'title': f'{anomaly["category_name"]}: spesa aumentata',
-                    'message': f'Hai speso €{anomaly["current"]:.2f} (+{anomaly["change"]:.1f}% rispetto al periodo precedente).',
+                    'message': f'Hai speso {_euro(anomaly["current"])} (+{anomaly["change"]:.1f}% rispetto al periodo precedente).',
                     'category_id': anomaly['category_id']
                 })
             else:
                 insights.append({
                     'insight_type': 'success',
                     'title': f'{anomaly["category_name"]}: spesa ridotta',
-                    'message': f'Hai risparmiato €{anomaly["previous"] - anomaly["current"]:.2f} ({abs(anomaly["change"]):.1f}% in meno).',
+                    'message': f'Hai risparmiato {_euro(anomaly["previous"] - anomaly["current"])} ({abs(anomaly["change"]):.1f}% in meno).',
                     'category_id': anomaly['category_id']
                 })
         
@@ -256,14 +319,14 @@ class DeepDiveService:
             insights.append({
                 'insight_type': 'success',
                 'title': 'Bilancio positivo',
-                'message': f'Ottimo lavoro! Il tuo bilancio netto è di €{net_balance:.2f}.',
+                'message': f'Il bilancio del periodo è positivo di {_euro(net_balance)}.',
                 'category_id': None
             })
         elif net_balance < -100:
             insights.append({
                 'insight_type': 'warning',
                 'title': 'Attenzione al bilancio',
-                'message': f'Le tue uscite superano le entrate di €{abs(net_balance):.2f}.',
+                'message': f'Le uscite superano le entrate di {_euro(abs(net_balance))}.',
                 'category_id': None
             })
         

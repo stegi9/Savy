@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/accounts/presentation/providers/accounts_provider.dart';
 import '../constants/env.dart';
-import '../utils/periodi.dart';
 import 'auth_provider.dart';
+import 'report_filters.dart';
 import '../services/api_client.dart';
 import '../services/storage_helper.dart';
 
@@ -118,13 +118,6 @@ final userSettingsProvider = FutureProvider<Map<String, dynamic>>((ref) async {
   return await apiClient.getUserSettings();
 });
 
-/// Il mese del report, sempre il primo giorno. Parte da quello in corso.
-///
-/// Condiviso fra il report e le categorie: scelto agosto nel report, le
-/// categorie mostrano quanto si è speso in agosto.
-final reportMonthProvider =
-    StateProvider<DateTime>((ref) => inizioMese(DateTime.now()));
-
 // Spending Report Provider
 final spendingReportProvider =
     FutureProvider<Map<String, dynamic>>((ref) async {
@@ -136,22 +129,35 @@ final spendingReportProvider =
   // pillole del conto cambiavano selezione ma i numeri restavano quelli
   // di tutti i conti.
   final conto = ref.watch(selectedAccountProvider);
-  final mese = ref.watch(reportMonthProvider);
+  final filtri = ref.watch(reportFiltersProvider);
   return await apiClient.getSpendingReport(
     accountId: conto,
-    startDate: inizioMese(mese),
-    endDate: fineMese(mese),
+    startDate: filtri.periodo.dal,
+    endDate: filtri.periodo.al,
+    categoryIds: filtri.categorieRichieste,
   );
 });
 
-// Deep Dive Analytics Provider (with period parameter)
-final deepDiveAnalyticsProvider =
-    FutureProvider.family<Map<String, dynamic>, String>((ref, period) async {
+/// L'analisi approfondita dello stesso periodo che si sta guardando nel
+/// report.
+///
+/// Prima aveva un suo selettore con tre voci fisse — mese, tre mesi, anno
+/// in corso — e ignorava sia il conto sia le categorie: i numeri delle due
+/// schermate potevano parlare di periodi diversi senza che si capisse
+/// perché. Ora la sorgente del periodo è una sola.
+final deepDiveProvider = FutureProvider<Map<String, dynamic>>((ref) async {
   if (!await _isAuthenticated()) {
     return {};
   }
   final apiClient = ref.watch(apiClientProvider);
-  return await apiClient.getDeepDiveAnalytics(period: period);
+  final conto = ref.watch(selectedAccountProvider);
+  final filtri = ref.watch(reportFiltersProvider);
+  return await apiClient.getDeepDiveAnalytics(
+    accountId: conto,
+    startDate: filtri.periodo.dal,
+    endDate: filtri.periodo.al,
+    categoryIds: filtri.categorieRichieste,
+  );
 });
 
 /// Dopo aver creato, modificato o eliminato un movimento cambiano la lista,
@@ -161,5 +167,6 @@ void aggiornaDopoMovimento(WidgetRef ref) {
   ref.invalidate(categoryTransactionsProvider);
   ref.invalidate(dashboardDataProvider);
   ref.invalidate(spendingReportProvider);
+  ref.invalidate(deepDiveProvider);
   ref.read(accountsProvider.notifier).refresh();
 }

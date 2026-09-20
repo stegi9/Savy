@@ -531,6 +531,8 @@ class SpendingReportData(BaseModel):
     period: str
     start_date: str
     end_date: str
+    # Le categorie a cui il report è stato ristretto, o None per tutte.
+    category_ids: Optional[List[str]] = None
     total_spent: float
     total_income: float
     net_balance: float
@@ -554,6 +556,16 @@ class DeepDiveRequest(BaseModel):
     # Assente significa "tutti i conti insieme", che è la vista predefinita.
     account_id: Optional[str] = Field(
         None, description="Limita l'analisi a un singolo conto"
+    )
+    # Un periodo preciso ha la precedenza su `period`: è così che l'app
+    # chiede un anno passato o un intervallo scelto a mano, con lo stesso
+    # filtro con cui sta guardando il report.
+    start_date: Optional[date] = Field(None, description="Inizio del periodo")
+    end_date: Optional[date] = Field(None, description="Fine del periodo")
+    # Assente o vuota significa "tutte le categorie"; "none" sta per i
+    # movimenti senza categoria.
+    category_ids: Optional[List[str]] = Field(
+        None, max_length=100, description="Limita le uscite a queste categorie"
     )
 
 
@@ -596,6 +608,10 @@ class DeepDiveData(BaseModel):
     period: str
     start_date: str
     end_date: str
+    # Il periodo con cui ci si confronta: con un intervallo scelto a mano
+    # non si può indovinare dal nome del periodo.
+    previous_start_date: str
+    previous_end_date: str
     total_spent: float
     total_income: float
     net_balance: float

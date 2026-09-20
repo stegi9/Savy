@@ -4,11 +4,11 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/providers/app_providers.dart';
 import '../../../../core/providers/privacy_provider.dart';
+import '../../../../core/providers/report_filters.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/savy_palette.dart';
 import '../../../../core/utils/category_icons.dart';
 import '../../../../core/utils/formatters.dart';
-import '../../../../core/utils/periodi.dart';
 import '../../../../core/widgets/savy_widgets.dart';
 import '../widgets/edit_category_sheet.dart';
 
@@ -37,8 +37,8 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
           in ((report['categories'] as List?) ?? const []).whereType<Map>())
         if (r['category_id'] != null) r['category_id'].toString(): r,
     };
-    // Il mese è quello scelto nel report: i numeri sono gli stessi.
-    final mese = nomeMese(ref.watch(reportMonthProvider)).toLowerCase();
+    // Il periodo è quello scelto nel report: i numeri sono gli stessi.
+    final mese = ref.watch(reportFiltersProvider).etichetta.toLowerCase();
 
     return Scaffold(
       body: SavyBackground(

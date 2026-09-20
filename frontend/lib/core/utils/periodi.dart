@@ -31,6 +31,18 @@ List<DateTime> mesiDisponibili({DateTime? oggi}) {
   return mesi.isEmpty ? [ultimo] : mesi;
 }
 
+/// Il primo e l'ultimo giorno di un anno.
+Periodo annoIntero(int anno) =>
+    (dal: DateTime(anno), al: DateTime(anno, 12, 31));
+
+/// Gli anni in cui possono esserci movimenti, dal più recente.
+List<int> anniDisponibili({DateTime? oggi}) {
+  final ultimo = (oggi ?? DateTime.now()).year;
+  return [
+    for (var a = ultimo; a >= kMovimentiDal.year; a--) a,
+  ];
+}
+
 /// «2026-09-01», come lo vuole il backend.
 String isoGiorno(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';

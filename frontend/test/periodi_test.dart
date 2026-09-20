@@ -27,6 +27,18 @@ void main() {
     });
   });
 
+  group('anni', () {
+    test('si sceglie solo dagli anni in cui ci sono movimenti', () {
+      expect(anniDisponibili(oggi: DateTime(2028, 3, 1)), [2028, 2027, 2026]);
+      expect(anniDisponibili(oggi: DateTime(2026, 9, 20)), [2026]);
+    });
+
+    test('un anno va da gennaio a dicembre', () {
+      expect(
+          annoIntero(2026), (dal: DateTime(2026), al: DateTime(2026, 12, 31)));
+    });
+  });
+
   group('periodi', () {
     test('un mese intero', () {
       expect(etichettaPeriodo(meseIntero(DateTime(2026, 9, 4))),

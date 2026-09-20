@@ -1,12 +1,37 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'dart:math' as math;
-import '../../../../core/theme/app_colors.dart';
+
 import '../../../../core/providers/app_providers.dart';
-import '../../../../core/l10n/app_strings.dart';
+import '../../../../core/providers/privacy_provider.dart';
+import '../../../../core/providers/report_filters.dart';
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/savy_palette.dart';
+import '../../../../core/utils/formatters.dart';
+import '../../../../core/widgets/savy_widgets.dart';
+import '../../../accounts/presentation/providers/accounts_provider.dart';
+import '../../../reports/presentation/widgets/report_filters_bar.dart';
 import '../widgets/cumulative_chart_widgets.dart';
 
+double _num(dynamic v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
+
+/// Apre i movimenti di una categoria, come fa il report.
+void _apriCategoria(BuildContext context, String? categoryId) =>
+    context.push('/categories/${categoryId ?? 'none'}/movimenti');
+
+/// Quale grafico si sta guardando.
+enum _Vista { distribuzione, andamento, confronto }
+
+/// Il report dettagliato: gli stessi numeri del report, guardati più da
+/// vicino.
+///
+/// Usa la barra dei filtri del report, non una sua: prima aveva un
+/// selettore con tre voci fisse — mese, tre mesi, anno in corso — e
+/// ignorava sia il conto sia le categorie, quindi bastava passare da una
+/// schermata all'altra per leggere due totali diversi senza capire
+/// perché.
 class DeepDiveScreen extends ConsumerStatefulWidget {
   const DeepDiveScreen({super.key});
 
@@ -15,52 +40,105 @@ class DeepDiveScreen extends ConsumerStatefulWidget {
 }
 
 class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
-  String _selectedPeriod = 'monthly';
-  int _selectedTabIndex = 0;
-  String? _selectedCategoryId;
+  _Vista _vista = _Vista.distribuzione;
 
   @override
   Widget build(BuildContext context) {
-    final analyticsAsync =
-        ref.watch(deepDiveAnalyticsProvider(_selectedPeriod));
-    final theme = Theme.of(context);
+    ref.watch(privacyProvider);
+    final analisi = ref.watch(deepDiveProvider);
+    final filtri = ref.watch(reportFiltersProvider);
+    final conto = ref.watch(currentAccountProvider);
+
+    Widget g(Widget w) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: kSavyGutter),
+          child: w,
+        );
 
     return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: Text(AppStrings.get('analyticsTitle')),
-        backgroundColor: theme.colorScheme.primary,
-        foregroundColor: theme.colorScheme.onPrimary,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: () {
-              ref.invalidate(deepDiveAnalyticsProvider(_selectedPeriod));
-            },
-          ),
-        ],
-      ),
-      body: analyticsAsync.when(
-        data: (response) {
-          final data = response['data'] ?? {};
-          return _buildContent(data, theme);
-        },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, s) => Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+      body: SavyBackground(
+        washes: false,
+        child: RefreshIndicator(
+          onRefresh: () async => ref.invalidate(deepDiveProvider),
+          child: ListView(
+            padding: EdgeInsets.only(
+              top: MediaQuery.paddingOf(context).top,
+              bottom: savyBottomSpace(context),
+            ),
             children: [
-              Icon(Icons.error_outline,
-                  size: 64, color: theme.colorScheme.error),
-              const SizedBox(height: 16),
-              Text('${AppStrings.get('error')}: $e',
-                  style: TextStyle(color: theme.colorScheme.error)),
-              const SizedBox(height: 16),
-              ElevatedButton(
-                onPressed: () =>
-                    ref.invalidate(deepDiveAnalyticsProvider(_selectedPeriod)),
-                child: const Text(
-                    'Riprova'), // 'Retry' key could be added, or use generic
+              g(const SavyTopBar(
+                title: 'Report dettagliato',
+                fallbackRoute: '/reports',
+              )),
+              g(SavyLargeTitle(
+                title: filtri.etichetta,
+                subtitle: conto?.name ?? 'tutti i conti',
+              )),
+              const ReportFiltersBar(),
+              const SizedBox(height: 14),
+              ...analisi.when(
+                loading: () => const [SavyLoading()],
+                error: (_, __) => [
+                  SavyErrorState(
+                      onRetry: () => ref.invalidate(deepDiveProvider))
+                ],
+                data: (risposta) {
+                  final d = ((risposta['data'] as Map?) ?? const {})
+                      .cast<String, dynamic>();
+                  if (d.isEmpty) {
+                    return [
+                      g(const SavyEmptyState(
+                        icon: Icons.insights_outlined,
+                        title: 'Non c\'è ancora niente da analizzare',
+                        message: 'Registra qualche movimento e torna qui.',
+                      )),
+                    ];
+                  }
+
+                  final categorie = ((d['categories_comparison'] as List?) ??
+                          const [])
+                      .whereType<Map>()
+                      .map((c) => c.cast<String, dynamic>())
+                      .where((c) => _num(c['current_amount']) > 0)
+                      .toList()
+                    ..sort((a, b) => _num(b['current_amount'])
+                        .compareTo(_num(a['current_amount'])));
+
+                  return [
+                    g(_Numeri(dati: d, inCorso: filtri.inCorso)),
+                    ..._sezioneRilievi(d, g),
+                    g(const SavySectionLabel('Come guardarlo')),
+                    g(SavySegmented<_Vista>(
+                      value: _vista,
+                      segments: const [
+                        SavySegment(_Vista.distribuzione, 'Distribuzione'),
+                        SavySegment(_Vista.andamento, 'Andamento'),
+                        SavySegment(_Vista.confronto, 'Confronto'),
+                      ],
+                      onChanged: (v) => setState(() => _vista = v),
+                    )),
+                    const SizedBox(height: 14),
+                    g(switch (_vista) {
+                      _Vista.distribuzione =>
+                        _Distribuzione(categorie: categorie),
+                      _Vista.andamento =>
+                        _Andamento(dati: d, inCorso: filtri.inCorso),
+                      _Vista.confronto => _Confronto(
+                          categorie: categorie,
+                          periodoPrima: _intervallo(
+                            d['previous_start_date'],
+                            d['previous_end_date'],
+                          ),
+                        ),
+                    }),
+                    const SizedBox(height: 18),
+                    Center(
+                      child: SavyLink(
+                        label: 'Torna al report',
+                        onTap: () => context.go('/reports'),
+                      ),
+                    ),
+                  ];
+                },
               ),
             ],
           ),
@@ -69,126 +147,90 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
     );
   }
 
-  Widget _buildContent(Map<String, dynamic> data, ThemeData theme) {
-    return SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Period Selector
-          _buildPeriodSelector(theme),
+  List<Widget> _sezioneRilievi(
+      Map<String, dynamic> d, Widget Function(Widget) g) {
+    final rilievi = ((d['ai_insights'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((r) => r.cast<String, dynamic>())
+        .toList();
+    if (rilievi.isEmpty) return const [];
 
-          // Summary Cards
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: _buildSummaryCards(data, theme),
+    return [
+      g(SavySectionLabel(
+        'Cosa salta all\'occhio',
+        trailing: SavyLink(
+          label: 'Chiedi al coach',
+          fontSize: 13,
+          onTap: () => context.go('/chat'),
+        ),
+      )),
+      SizedBox(
+        height: 132,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: kSavyGutter),
+          itemCount: rilievi.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 10),
+          itemBuilder: (context, i) => _Rilievo(
+            rilievo: rilievi[i],
+            onTap: rilievi[i]['category_id'] == null
+                ? null
+                : () => _apriCategoria(
+                    context, rilievi[i]['category_id'] as String?),
           ),
-
-          // AI Insights (horizontal scrollable)
-          _buildAIInsightsSection(data, theme),
-
-          // Visualization Tabs
-          _buildVisualizationTabs(theme),
-
-          // Main Chart Area
-          _buildChartArea(data, theme),
-
-          const SizedBox(height: 24),
-        ],
+        ),
       ),
-    );
+    ];
   }
+}
 
-  Widget _buildPeriodSelector(ThemeData theme) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      color: theme.cardColor,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.calendar_today,
-                  size: 18, color: theme.colorScheme.primary),
-              const SizedBox(width: 8),
-              Text(
-                AppStrings.get('selectPeriod'),
-                style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: theme.colorScheme.onSurface),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          SegmentedButton<String>(
-            segments: [
-              ButtonSegment(
-                value: 'monthly',
-                label: Text(AppStrings.get('periodMonth')),
-              ),
-              ButtonSegment(
-                value: '3months',
-                label: Text(AppStrings.get('period3Months')),
-              ),
-              ButtonSegment(
-                value: 'yearly',
-                label: Text(AppStrings.get('periodYear')),
-              ),
-            ],
-            selected: {_selectedPeriod},
-            onSelectionChanged: (Set<String> newSelection) {
-              setState(() {
-                _selectedPeriod = newSelection.first;
-                _selectedCategoryId = null;
-              });
-            },
-            style: ButtonStyle(
-              backgroundColor: WidgetStateProperty.resolveWith((states) {
-                if (states.contains(WidgetState.selected)) {
-                  return theme.colorScheme.primary;
-                }
-                return Colors.transparent;
-              }),
-              foregroundColor: WidgetStateProperty.resolveWith((states) {
-                if (states.contains(WidgetState.selected)) {
-                  return theme.colorScheme.onPrimary;
-                }
-                return theme.colorScheme.onSurface;
-              }),
-              side: WidgetStateProperty.all(
-                  BorderSide(color: theme.colorScheme.outline)),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+/// «3 – 18 settembre 2026» da due date come le manda il server.
+String? _intervallo(Object? dal, Object? al) {
+  final d = DateTime.tryParse(dal?.toString() ?? '');
+  final a = DateTime.tryParse(al?.toString() ?? '');
+  if (d == null || a == null) return null;
+  String due(int n) => n.toString().padLeft(2, '0');
+  return '${due(d.day)}/${due(d.month)} – '
+      '${due(a.day)}/${due(a.month)}/${a.year}';
+}
 
-  Widget _buildSummaryCards(Map<String, dynamic> data, ThemeData theme) {
-    final totalSpent = (data['total_spent'] as num?)?.toDouble() ?? 0.0;
-    final totalIncome = (data['total_income'] as num?)?.toDouble() ?? 0.0;
-    final netBalance = (data['net_balance'] as num?)?.toDouble() ?? 0.0;
-    final velocity = (data['spending_velocity'] as num?)?.toDouble() ?? 0.0;
+// =============================================================================
+// I NUMERI IN CIMA
+// =============================================================================
+
+class _Numeri extends StatelessWidget {
+  final Map<String, dynamic> dati;
+  final bool inCorso;
+
+  const _Numeri({required this.dati, required this.inCorso});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    final uscite = _num(dati['total_spent']);
+    final entrate = _num(dati['total_income']);
+    final bilancio = _num(dati['net_balance']);
+    final ritmo = _num(dati['spending_velocity']);
 
     return Column(
       children: [
         Row(
           children: [
             Expanded(
-              child: _SummaryCard(
-                title: AppStrings.get('totalSpent'),
-                value: '€${totalSpent.toStringAsFixed(2)}',
-                icon: Icons.arrow_upward,
-                color: theme.colorScheme.error,
+              child: _Numero(
+                etichetta: 'Uscite',
+                valore: Fmt.euro(uscite),
+                icona: Icons.arrow_upward_rounded,
+                colore: p.negative,
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: _SummaryCard(
-                title: AppStrings.get('totalIncome'),
-                value: '€${totalIncome.toStringAsFixed(2)}',
-                icon: Icons.arrow_downward,
-                color: AppColors.success,
+              child: _Numero(
+                etichetta: 'Entrate',
+                valore: Fmt.euro(entrate),
+                icona: Icons.arrow_downward_rounded,
+                colore: p.positive,
               ),
             ),
           ],
@@ -197,390 +239,234 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
         Row(
           children: [
             Expanded(
-              child: _SummaryCard(
-                title: AppStrings.get('netBalance'),
-                value:
-                    '${netBalance >= 0 ? '+' : ''}€${netBalance.toStringAsFixed(2)}',
-                icon: netBalance >= 0 ? Icons.trending_up : Icons.trending_down,
-                color: netBalance >= 0
-                    ? AppColors.success
-                    : theme.colorScheme.error,
+              child: _Numero(
+                etichetta: 'Bilancio',
+                valore: Fmt.euro(bilancio, signed: true),
+                icona: bilancio >= 0
+                    ? Icons.trending_up_rounded
+                    : Icons.trending_down_rounded,
+                colore: bilancio >= 0 ? p.positive : p.negative,
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: _SummaryCard(
-                title: AppStrings.get('spendingVelocity'),
-                value:
-                    '${velocity >= 0 ? '+' : ''}${velocity.toStringAsFixed(1)}%',
-                icon: Icons.speed,
-                color: velocity >= 0 ? AppColors.warning : AppColors.success,
-                subtitle: velocity >= 0
-                    ? AppStrings.get('velocityFaster')
-                    : AppStrings.get('velocitySlower'),
+              child: _Numero(
+                etichetta: 'Ritmo di spesa',
+                // Il ritmo è già una percentuale di scarto: zero significa
+                // «come prima», e scriverlo con il segno lo rende leggibile
+                // senza spiegazioni.
+                valore: '${ritmo > 0 ? '+' : ritmo < 0 ? '−' : ''}'
+                    '${ritmo.abs().toStringAsFixed(0)}%',
+                icona: Icons.speed_rounded,
+                colore: ritmo > 0 ? p.warn : p.positive,
+                nota: ritmo.abs() < 1
+                    ? 'come nel periodo prima'
+                    : ritmo > 0
+                        ? 'più veloce di prima'
+                        : 'più lento di prima',
               ),
             ),
           ],
         ),
-      ],
-    );
-  }
-
-  Widget _buildAIInsightsSection(Map<String, dynamic> data, ThemeData theme) {
-    final insights =
-        (data['ai_insights'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-
-    if (insights.isEmpty) return const SizedBox();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: Row(
-            children: [
-              Icon(Icons.auto_awesome,
-                  size: 20, color: theme.colorScheme.primary),
-              const SizedBox(width: 8),
-              Text(
-                AppStrings.get('aiInsights'),
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: theme.colorScheme.onSurface,
+        if (inCorso && _num(dati['projected_end_of_month']) > uscite) ...[
+          const SizedBox(height: 12),
+          SavyCard(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                Icon(Icons.flag_outlined, size: 18, color: p.warn),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Di questo passo il periodo si chiude a '
+                    '${Fmt.euro(_num(dati['projected_end_of_month']))}.',
+                    style:
+                        TextStyle(fontSize: 13.5, height: 1.4, color: p.ink2),
+                  ),
                 ),
-              ),
-              const Spacer(),
-              TextButton.icon(
-                onPressed: () => context.push('/chat'),
-                icon: const Icon(Icons.chat_bubble_outline, size: 18),
-                label: Text(AppStrings.get('askCoach')),
-                style: TextButton.styleFrom(
-                  foregroundColor: theme.colorScheme.primary,
-                ),
-              ),
-            ],
-          ),
-        ),
-        SizedBox(
-          height: 120,
-          child: ListView.builder(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            itemCount: insights.length,
-            itemBuilder: (context, index) {
-              return _AIInsightCard(insight: insights[index]);
-            },
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildVisualizationTabs(ThemeData theme) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-      decoration: BoxDecoration(
-        color: theme.cardColor,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: SegmentedButton<int>(
-          segments: [
-            ButtonSegment(
-              value: 0,
-              label: FittedBox(
-                  child: Text(AppStrings.get('distribution'), maxLines: 1)),
-              icon: const Icon(Icons.pie_chart, size: 18),
+              ],
             ),
-            ButtonSegment(
-              value: 1,
-              label:
-                  FittedBox(child: Text(AppStrings.get('trend'), maxLines: 1)),
-              icon: const Icon(Icons.show_chart, size: 18),
-            ),
-            ButtonSegment(
-              value: 2,
-              label: FittedBox(
-                  child: Text(AppStrings.get('comparison'), maxLines: 1)),
-              icon: const Icon(Icons.bar_chart, size: 18),
-            ),
-          ],
-          selected: {_selectedTabIndex},
-          onSelectionChanged: (Set<int> newSelection) {
-            setState(() => _selectedTabIndex = newSelection.first);
-          },
-          style: ButtonStyle(
-            backgroundColor: WidgetStateProperty.resolveWith((states) {
-              if (states.contains(WidgetState.selected)) {
-                return theme.colorScheme.primary;
-              }
-              return Colors.transparent;
-            }),
-            foregroundColor: WidgetStateProperty.resolveWith((states) {
-              if (states.contains(WidgetState.selected)) {
-                return theme.colorScheme.onPrimary;
-              }
-              return theme.colorScheme.onSurface;
-            }),
-            side: WidgetStateProperty.all(
-                BorderSide(color: theme.colorScheme.outline)),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildChartArea(Map<String, dynamic> data, ThemeData theme) {
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: _buildSelectedChart(data, theme),
-    );
-  }
-
-  Widget _buildSelectedChart(Map<String, dynamic> data, ThemeData theme) {
-    switch (_selectedTabIndex) {
-      case 0:
-        return _buildTreemapChart(data, theme);
-      case 1:
-        return _buildCumulativeLineChart(data, theme);
-      case 2:
-        return _buildComparisonChart(data, theme);
-      default:
-        return const SizedBox();
-    }
-  }
-
-  Widget _buildTreemapChart(Map<String, dynamic> data, ThemeData theme) {
-    final categories = (data['categories_comparison'] as List?)
-            ?.cast<Map<String, dynamic>>() ??
-        [];
-
-    if (categories.isEmpty) {
-      return _buildEmptyState(AppStrings.get('noData'), theme);
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: theme.cardColor,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            AppStrings.get('expensesDistribution'),
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-              color: theme.colorScheme.onSurface,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            AppStrings.get('tapForDetails'),
-            style:
-                const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-          ),
-          const SizedBox(height: 24),
-          _ImprovedTreemapWidget(
-            categories: categories,
-            onCategoryTap: (categoryId) {
-              setState(() {
-                _selectedCategoryId =
-                    _selectedCategoryId == categoryId ? null : categoryId;
-              });
-            },
-            selectedCategoryId: _selectedCategoryId,
           ),
         ],
-      ),
+      ],
     );
   }
+}
 
-  Widget _buildCumulativeLineChart(Map<String, dynamic> data, ThemeData theme) {
-    final currentCumulative =
-        (data['current_cumulative'] as List?)?.cast<Map<String, dynamic>>() ??
-            [];
-    final previousCumulative =
-        (data['previous_cumulative'] as List?)?.cast<Map<String, dynamic>>() ??
-            [];
-    final projected =
-        (data['projected_end_of_month'] as num?)?.toDouble() ?? 0.0;
-    final totalSpent = (data['total_spent'] as num?)?.toDouble() ?? 0.0;
+class _Numero extends StatelessWidget {
+  final String etichetta;
+  final String valore;
+  final IconData icona;
+  final Color colore;
+  final String? nota;
 
-    if (currentCumulative.isEmpty) {
-      return _buildEmptyState(AppStrings.get('noData'), theme);
-    }
+  const _Numero({
+    required this.etichetta,
+    required this.valore,
+    required this.icona,
+    required this.colore,
+    this.nota,
+  });
 
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: theme.cardColor,
-        borderRadius: BorderRadius.circular(20),
-      ),
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    return SavyCard(
+      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      AppStrings.get('cumulativeTrend'),
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                        color: theme.colorScheme.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      AppStrings.get('comparePrevious'),
-                      style: const TextStyle(
-                          fontSize: 12, color: AppColors.textSecondary),
-                    ),
-                  ],
-                ),
+              SavyIconTile(
+                icon: icona,
+                color: colore,
+                size: 28,
+                radius: 9,
+                iconSize: 15,
               ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: AppColors.warning.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                      color: AppColors.warning.withValues(alpha: 0.3)),
-                ),
-                child: Column(
-                  children: [
-                    Text(
-                      AppStrings.get('projection'),
-                      style: const TextStyle(
-                        fontSize: 10,
-                        color: AppColors.warning,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    Text(
-                      '€${projected.toStringAsFixed(0)}',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.warning,
-                      ),
-                    ),
-                  ],
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  etichetta,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12.5, color: p.ink3),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 24),
-          CumulativeLineChartWidget(
-            currentData: currentCumulative,
-            previousData: previousCumulative,
-            projected: projected,
-            totalSpent: totalSpent,
+          const SizedBox(height: 10),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              valore,
+              style: TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.5,
+                color: colore,
+              ),
+            ),
+          ),
+          if (nota != null) ...[
+            const SizedBox(height: 3),
+            Text(
+              nota!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11.5, color: p.ink3),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _Rilievo extends StatelessWidget {
+  final Map<String, dynamic> rilievo;
+  final VoidCallback? onTap;
+
+  const _Rilievo({required this.rilievo, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    final (colore, icona) = switch (rilievo['insight_type']) {
+      'warning' => (p.warn, Icons.warning_amber_rounded),
+      'success' => (p.positive, Icons.check_circle_outline_rounded),
+      _ => (AppColors.primary, Icons.info_outline_rounded),
+    };
+
+    return SizedBox(
+      width: 268,
+      child: SavyCard(
+        padding: const EdgeInsets.all(14),
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icona, size: 19, color: colore),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    rilievo['title']?.toString() ?? '',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: colore,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 7),
+            Expanded(
+              child: Text(
+                rilievo['message']?.toString() ?? '',
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12.5, height: 1.4, color: p.ink2),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// =============================================================================
+// I TRE MODI DI GUARDARLO
+// =============================================================================
+
+/// Una tessera per categoria, grande quanto la sua quota di spesa.
+class _Distribuzione extends StatelessWidget {
+  final List<Map<String, dynamic>> categorie;
+
+  const _Distribuzione({required this.categorie});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    if (categorie.isEmpty) return const _Niente();
+
+    final totale =
+        categorie.fold<double>(0, (s, c) => s + _num(c['current_amount']));
+
+    return SavyCard(
+      radius: 24,
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Dove sono andati i soldi',
+            style: TextStyle(
+                fontSize: 16, fontWeight: FontWeight.w700, color: p.ink),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            'Tocca una categoria per vederne i movimenti.',
+            style: TextStyle(fontSize: 12.5, color: p.ink3),
           ),
           const SizedBox(height: 16),
           Wrap(
-            spacing: 24,
-            runSpacing: 8,
-            alignment: WrapAlignment.center,
+            spacing: 10,
+            runSpacing: 10,
             children: [
-              LegendItem(
-                color: theme.colorScheme.primary,
-                label: AppStrings.get('currentPeriod'),
-                isArea: true,
-              ),
-              LegendItem(
-                color: AppColors.textSecondary,
-                label: AppStrings.get('previousPeriod'),
-                isDashed: true,
-              ),
-              LegendItem(
-                color: AppColors.warning,
-                label: AppStrings.get('projection'),
-                isDashed: true,
-              ),
+              for (final c in categorie)
+                _Tessera(
+                  categoria: c,
+                  quota: totale > 0 ? _num(c['current_amount']) / totale : 0,
+                ),
             ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildComparisonChart(Map<String, dynamic> data, ThemeData theme) {
-    final categories = (data['categories_comparison'] as List?)
-            ?.cast<Map<String, dynamic>>() ??
-        [];
-
-    if (categories.isEmpty) {
-      return _buildEmptyState(AppStrings.get('noData'), theme);
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: theme.cardColor,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            AppStrings.get('periodComparison'),
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-              color: theme.colorScheme.onSurface,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            AppStrings.get('comparePrevious'),
-            style:
-                const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-          ),
-          const SizedBox(height: 24),
-          _ComparisonBarsWidget(
-            categories: categories,
-            onCategoryTap: (categoryId) {
-              setState(() {
-                _selectedCategoryId =
-                    _selectedCategoryId == categoryId ? null : categoryId;
-              });
-            },
-            selectedCategoryId: _selectedCategoryId,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildEmptyState(String message, ThemeData theme) {
-    return Container(
-      height: 300,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: theme.cardColor,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.inbox_outlined,
-              size: 64, color: AppColors.textSecondary.withValues(alpha: 0.5)),
-          const SizedBox(height: 16),
-          Text(
-            message,
-            style:
-                const TextStyle(fontSize: 16, color: AppColors.textSecondary),
           ),
         ],
       ),
@@ -588,81 +474,221 @@ class _DeepDiveScreenState extends ConsumerState<DeepDiveScreen> {
   }
 }
 
-// ============================================================================
-// WIDGETS
-// ============================================================================
+class _Tessera extends StatelessWidget {
+  final Map<String, dynamic> categoria;
+  final double quota;
 
-class _SummaryCard extends StatelessWidget {
-  final String title;
-  final String value;
-  final IconData icon;
-  final Color color;
-  final String? subtitle;
-
-  const _SummaryCard({
-    required this.title,
-    required this.value,
-    required this.icon,
-    required this.color,
-    this.subtitle,
-  });
+  const _Tessera({required this.categoria, required this.quota});
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: theme.cardColor,
+    final colore = Fmt.hexColor(categoria['color'] as String?);
+    // Le tessere grandi prendono tutta la riga, le piccole si affiancano:
+    // la dimensione dice la quota senza bisogno di leggerla.
+    final larghezza =
+        quota >= 0.4 ? double.infinity : _larghezzaTessera(context, quota);
+    final anomalia = categoria['is_anomaly'] == true;
+    final variazione = _num(categoria['change_percentage']);
+
+    return SizedBox(
+      width: larghezza,
+      child: Material(
+        color: colore,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withValues(alpha: 0.2)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () =>
+              _apriCategoria(context, categoria['category_id'] as String?),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        categoria['category_name']?.toString() ?? 'Categoria',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    if (anomalia)
+                      Icon(
+                        variazione > 0
+                            ? Icons.trending_up_rounded
+                            : Icons.trending_down_rounded,
+                        size: 16,
+                        color: Colors.white.withValues(alpha: 0.9),
+                      ),
+                  ],
                 ),
-                child: Icon(icon, size: 18, color: color),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textSecondary,
-                    fontWeight: FontWeight.w500,
+                const SizedBox(height: 8),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    Fmt.euro(_num(categoria['current_amount']), round: true),
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                 ),
+                Text(
+                  '${(quota * 100).round()}% delle uscite',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: Colors.white.withValues(alpha: 0.85),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// La larghezza di una tessera che pesa [quota], entro la scheda.
+///
+/// Due colonne per le categorie medie, tre per le briciole: sotto una
+/// certa larghezza l'importo non ci starebbe, e tutte le tessere
+/// finirebbero a sembrare uguali comunque.
+double _larghezzaTessera(BuildContext context, double quota) {
+  final disponibile = MediaQuery.sizeOf(context).width - kSavyGutter * 2 - 36;
+  return quota >= 0.15
+      ? (disponibile - 10) / 2
+      : math.max(96, (disponibile - 20) / 3);
+}
+
+/// La spesa che si accumula giorno per giorno, contro il periodo prima.
+class _Andamento extends StatelessWidget {
+  final Map<String, dynamic> dati;
+  final bool inCorso;
+
+  const _Andamento({required this.dati, required this.inCorso});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    final attuale = ((dati['current_cumulative'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => e.cast<String, dynamic>())
+        .toList();
+    if (attuale.isEmpty) return const _Niente();
+
+    final precedente = ((dati['previous_cumulative'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => e.cast<String, dynamic>())
+        .toList();
+    final proiezione = _num(dati['projected_end_of_month']);
+
+    return SavyCard(
+      radius: 24,
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Quanto si accumula, giorno per giorno',
+            style: TextStyle(
+                fontSize: 16, fontWeight: FontWeight.w700, color: p.ink),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            inCorso
+                ? 'La linea tratteggiata è dove si arriva di questo passo.'
+                : 'A confronto con il periodo di pari durata precedente.',
+            style: TextStyle(fontSize: 12.5, color: p.ink3),
+          ),
+          const SizedBox(height: 16),
+          CumulativeLineChartWidget(
+            currentData: attuale,
+            previousData: precedente,
+            projected: proiezione,
+            totalSpent: _num(dati['total_spent']),
+            showProjection: inCorso && proiezione > 0,
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 20,
+            runSpacing: 8,
+            alignment: WrapAlignment.center,
+            children: [
+              const LegendItem(
+                color: AppColors.primary,
+                label: 'Questo periodo',
+                isArea: true,
               ),
+              LegendItem(
+                color: p.ink3,
+                label: 'Periodo prima',
+                isDashed: true,
+              ),
+              if (inCorso && proiezione > 0)
+                const LegendItem(
+                  color: AppColors.warning,
+                  label: 'Proiezione',
+                  isDashed: true,
+                ),
             ],
           ),
-          const SizedBox(height: 12),
+        ],
+      ),
+    );
+  }
+}
+
+/// Ogni categoria adesso e nel periodo prima, una barra sotto l'altra.
+class _Confronto extends StatelessWidget {
+  final List<Map<String, dynamic>> categorie;
+  final String? periodoPrima;
+
+  const _Confronto({required this.categorie, this.periodoPrima});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    if (categorie.isEmpty) return const _Niente();
+
+    final massimo = categorie.fold<double>(
+      1,
+      (m, c) => math.max(
+        m,
+        math.max(_num(c['current_amount']), _num(c['previous_amount'])),
+      ),
+    );
+
+    return SavyCard(
+      radius: 24,
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
           Text(
-            value,
+            'Categoria per categoria',
             style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: color,
-            ),
+                fontSize: 16, fontWeight: FontWeight.w700, color: p.ink),
           ),
-          if (subtitle != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              subtitle!,
-              style: const TextStyle(
-                fontSize: 10,
-                color: AppColors.textSecondary,
-              ),
-            ),
+          const SizedBox(height: 3),
+          Text(
+            periodoPrima == null
+                ? 'La barra chiara è il periodo precedente.'
+                : 'La barra chiara è il periodo precedente ($periodoPrima).',
+            style: TextStyle(fontSize: 12.5, color: p.ink3),
+          ),
+          const SizedBox(height: 16),
+          for (var i = 0; i < categorie.length; i++) ...[
+            if (i > 0) const SizedBox(height: 16),
+            _RigaConfronto(categoria: categorie[i], massimo: massimo),
           ],
         ],
       ),
@@ -670,80 +696,79 @@ class _SummaryCard extends StatelessWidget {
   }
 }
 
-class _AIInsightCard extends StatelessWidget {
-  final Map<String, dynamic> insight;
+class _RigaConfronto extends StatelessWidget {
+  final Map<String, dynamic> categoria;
+  final double massimo;
 
-  const _AIInsightCard({required this.insight});
+  const _RigaConfronto({required this.categoria, required this.massimo});
 
   @override
   Widget build(BuildContext context) {
-    final type = insight['insight_type'] as String;
-    final title = insight['title'] as String;
-    final message = insight['message'] as String;
-    final theme = Theme.of(context);
+    final p = context.savy;
+    final adesso = _num(categoria['current_amount']);
+    final prima = _num(categoria['previous_amount']);
+    final colore = Fmt.hexColor(categoria['color'] as String?);
+    final variazione =
+        prima > 0 ? ((adesso - prima) / prima * 100).round() : null;
 
-    Color color;
-    IconData icon;
-    switch (type) {
-      case 'warning':
-        color = AppColors.warning;
-        icon = Icons.warning_amber_rounded;
-        break;
-      case 'success':
-        color = AppColors.success;
-        icon = Icons.check_circle_rounded;
-        break;
-      default:
-        color = theme.colorScheme.primary;
-        icon = Icons.info_rounded;
-    }
-
-    return Container(
-      width: 280,
-      margin: const EdgeInsets.only(right: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [color.withValues(alpha: 0.1), color.withValues(alpha: 0.05)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
-      ),
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => _apriCategoria(context, categoria['category_id'] as String?),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(icon, size: 24, color: color),
-              const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  title,
+                  categoria['category_name']?.toString() ?? 'Categoria',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: color,
+                    fontWeight: FontWeight.w600,
+                    color: p.ink,
                   ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (variazione != null && variazione != 0)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Text(
+                    '${variazione > 0 ? '+' : '−'}${variazione.abs()}%',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: variazione > 0 ? p.negative : p.positive,
+                    ),
+                  ),
+                ),
+              Text(
+                Fmt.euro(adesso),
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: p.ink,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: Text(
-              message,
-              style: TextStyle(
-                fontSize: 12,
-                color: theme.colorScheme.onSurface,
-                height: 1.4,
-              ),
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-            ),
+          const SizedBox(height: 7),
+          SavyProgressBar(
+            value: prima / massimo,
+            height: 8,
+            color: colore.withValues(alpha: 0.35),
+          ),
+          const SizedBox(height: 4),
+          SavyProgressBar(
+            value: adesso / massimo,
+            height: 8,
+            color: colore,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            prima > 0 ? 'prima: ${Fmt.euro(prima)}' : 'prima: niente',
+            style: TextStyle(fontSize: 11.5, color: p.ink3),
           ),
         ],
       ),
@@ -751,298 +776,16 @@ class _AIInsightCard extends StatelessWidget {
   }
 }
 
-class _ImprovedTreemapWidget extends StatelessWidget {
-  final List<Map<String, dynamic>> categories;
-  final Function(String) onCategoryTap;
-  final String? selectedCategoryId;
-
-  const _ImprovedTreemapWidget({
-    required this.categories,
-    required this.onCategoryTap,
-    this.selectedCategoryId,
-  });
+class _Niente extends StatelessWidget {
+  const _Niente();
 
   @override
   Widget build(BuildContext context) {
-    // Sort by amount descending
-    final sortedCategories = List<Map<String, dynamic>>.from(categories)
-      ..sort((a, b) {
-        final aAmount = (a['current_amount'] as num?)?.toDouble() ?? 0.0;
-        final bAmount = (b['current_amount'] as num?)?.toDouble() ?? 0.0;
-        return bAmount.compareTo(aAmount);
-      });
-
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        childAspectRatio: 1.2,
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
-      ),
-      itemCount: sortedCategories.length,
-      itemBuilder: (context, index) {
-        final cat = sortedCategories[index];
-        final amount = (cat['current_amount'] as num?)?.toDouble() ?? 0.0;
-        final name = cat['category_name'] as String;
-        final colorHex = cat['color'] as String? ?? '#3B82F6';
-        final isAnomaly = cat['is_anomaly'] as bool? ?? false;
-        final categoryId = cat['category_id'] as String?;
-        final isSelected = categoryId == selectedCategoryId;
-        final changePercentage =
-            (cat['change_percentage'] as num?)?.toDouble() ?? 0.0;
-
-        Color color = _hexToColor(colorHex);
-        if (isAnomaly) {
-          color = changePercentage > 0 ? AppColors.error : AppColors.success;
-        }
-
-        return GestureDetector(
-          onTap: () {
-            if (categoryId != null) onCategoryTap(categoryId);
-          },
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: color,
-              borderRadius: BorderRadius.circular(16),
-              border:
-                  isSelected ? Border.all(color: Colors.white, width: 3) : null,
-              boxShadow: isSelected
-                  ? [
-                      BoxShadow(
-                          color: color.withValues(alpha: 0.5),
-                          blurRadius: 12,
-                          offset: const Offset(0, 4))
-                    ]
-                  : [
-                      BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.1),
-                          blurRadius: 4,
-                          offset: const Offset(0, 2))
-                    ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        name,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (isAnomaly)
-                      Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Icon(
-                          changePercentage > 0
-                              ? Icons.trending_up
-                              : Icons.trending_down,
-                          color: Colors.white,
-                          size: 14,
-                        ),
-                      ),
-                  ],
-                ),
-                Text(
-                  '€${amount.toStringAsFixed(0)}',
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
+    return const SavyEmptyState(
+      icon: Icons.inbox_outlined,
+      title: 'Niente da mostrare',
+      message: 'In questo periodo non ci sono uscite da confrontare. '
+          'Cambia periodo o filtri qui sopra.',
     );
-  }
-
-  Color _hexToColor(String hex) {
-    final hexCode = hex.replaceAll('#', '');
-    return Color(int.parse('FF$hexCode', radix: 16));
-  }
-}
-
-class _ComparisonBarsWidget extends StatelessWidget {
-  final List<Map<String, dynamic>> categories;
-  final Function(String) onCategoryTap;
-  final String? selectedCategoryId;
-
-  const _ComparisonBarsWidget({
-    required this.categories,
-    required this.onCategoryTap,
-    this.selectedCategoryId,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    // Sort by current amount descending
-    final sortedCategories = List<Map<String, dynamic>>.from(categories)
-      ..sort((a, b) {
-        final aAmount = (a['current_amount'] as num?)?.toDouble() ?? 0.0;
-        final bAmount = (b['current_amount'] as num?)?.toDouble() ?? 0.0;
-        return bAmount.compareTo(aAmount);
-      });
-
-    final maxVal = sortedCategories.fold(0.0, (prev, cat) {
-      final current = (cat['current_amount'] as num?)?.toDouble() ?? 0.0;
-      final previous = (cat['previous_amount'] as num?)?.toDouble() ?? 0.0;
-      return math.max(prev, math.max(current, previous));
-    });
-
-    return ListView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: sortedCategories.length,
-      itemBuilder: (context, index) {
-        final cat = sortedCategories[index];
-        final currentAmount =
-            (cat['current_amount'] as num?)?.toDouble() ?? 0.0;
-        final previousAmount =
-            (cat['previous_amount'] as num?)?.toDouble() ?? 0.0;
-        final name = cat['category_name'] as String;
-        final colorHex = cat['color'] as String? ?? '#3B82F6';
-        final categoryId = cat['category_id'] as String?;
-        final isSelected = categoryId == selectedCategoryId;
-
-        final color = _hexToColor(colorHex);
-
-        return GestureDetector(
-          onTap: () {
-            if (categoryId != null) onCategoryTap(categoryId);
-          },
-          child: Container(
-            margin: const EdgeInsets.only(bottom: 16),
-            padding: const EdgeInsets.all(12),
-            decoration: isSelected
-                ? BoxDecoration(
-                    color: color.withValues(alpha: 0.05),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: color.withValues(alpha: 0.3)),
-                  )
-                : null,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      name,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 14,
-                        color: theme.colorScheme.onSurface,
-                      ),
-                    ),
-                    Text(
-                      '€${currentAmount.toStringAsFixed(0)}',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                        color: theme.colorScheme.onSurface,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Stack(
-                  children: [
-                    // Background track
-                    Container(
-                      height: 12,
-                      width: double.infinity,
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                    ),
-                    // Previous period marker (if larger)
-                    if (previousAmount > currentAmount)
-                      FractionallySizedBox(
-                        widthFactor: (previousAmount / maxVal).clamp(0.0, 1.0),
-                        child: Container(
-                          height: 12,
-                          decoration: BoxDecoration(
-                            color:
-                                AppColors.textSecondary.withValues(alpha: 0.3),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                        ),
-                      ),
-                    // Current period bar
-                    FractionallySizedBox(
-                      widthFactor: (currentAmount / maxVal).clamp(0.0, 1.0),
-                      child: Container(
-                        height: 12,
-                        decoration: BoxDecoration(
-                          color: color,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                      ),
-                    ),
-                    // Previous period marker (if smaller/overlay)
-                    if (previousAmount <= currentAmount && previousAmount > 0)
-                      FractionallySizedBox(
-                        widthFactor: (previousAmount / maxVal).clamp(0.0, 1.0),
-                        child: Container(
-                          height: 12,
-                          decoration: BoxDecoration(
-                            border: Border(
-                              right: BorderSide(
-                                color: AppColors.textSecondary
-                                    .withValues(alpha: 0.5),
-                                width: 2,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                if (isSelected)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(
-                      'Precedente: €${previousAmount.toStringAsFixed(0)}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSecondary,
-                        fontStyle: FontStyle.italic,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Color _hexToColor(String hex) {
-    final hexCode = hex.replaceAll('#', '');
-    return Color(int.parse('FF$hexCode', radix: 16));
   }
 }
