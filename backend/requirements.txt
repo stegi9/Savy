@@ -31,8 +31,17 @@ argon2-cffi==23.1.0
 # Le versioni qui sotto non sono decorative: sono il minimo che non compare
 # in pip-audit. Il controllo gira in CI (.github/workflows/sicurezza.yml),
 # quindi un downgrade fa fallire la build invece di passare inosservato.
-pyjwt==2.13.0
+pyjwt[crypto]==2.13.0
 python-dotenv==1.2.2
+
+# Dipendenza diretta, non di rimbalzo: services/enable_banking.py carica la
+# chiave PEM dell'utente con load_pem_private_key, e la firma RS256 verso
+# Enable Banking passa di qui. Finché c'era python-jose[cryptography]
+# arrivava per conto suo e non era dichiarata: toglierlo ha fatto partire
+# un'installazione pulita senza, e il backend non importava nemmeno. È il
+# motivo per cui la CI installa da requirements.txt e non dal venv di
+# sviluppo, dove una libreria tolta resta comunque sul disco.
+cryptography>=44.0.0
 
 # Logging
 structlog==24.4.0
