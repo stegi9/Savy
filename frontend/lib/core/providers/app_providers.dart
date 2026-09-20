@@ -26,6 +26,19 @@ Future<bool> _isAuthenticated() async {
   return token != null && token.isNotEmpty;
 }
 
+/// Se questo server sa far entrare con Google.
+///
+/// Non richiede di essere autenticati: serve proprio a chi non lo è
+/// ancora. Se la richiesta non riesce si risponde «no»: meglio un modo di
+/// entrare in meno che un pulsante che non può funzionare.
+final googleLoginEnabledProvider = FutureProvider<bool>((ref) async {
+  try {
+    return await ref.watch(apiClientProvider).googleLoginEnabled();
+  } catch (_) {
+    return false;
+  }
+});
+
 // Dashboard Data Provider
 final dashboardDataProvider = FutureProvider<Map<String, dynamic>>((ref) async {
   // Check authentication first

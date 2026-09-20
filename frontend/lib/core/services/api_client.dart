@@ -247,6 +247,40 @@ class ApiClient {
     return response.data;
   }
 
+  // --------------------------------------------------------------------------
+  // ACCESSO CON GOOGLE
+  // --------------------------------------------------------------------------
+
+  /// Se questo server sa far entrare con Google.
+  ///
+  /// Dipende da due variabili d'ambiente del backend: senza, il pulsante
+  /// non va mostrato affatto, invece di comparire e fallire al tocco.
+  Future<bool> googleLoginEnabled() async {
+    final response = await _dio.get('/auth/google/config');
+    return (response.data as Map?)?['enabled'] == true;
+  }
+
+  /// Apre un accesso con Google e restituisce la pagina da aprire, lo
+  /// `state` e il segreto con cui ritirare la sessione.
+  Future<Map<String, dynamic>> startGoogleLogin() async {
+    final response = await _dio.post('/auth/google/start', data: {
+      'device_name': deviceName,
+    });
+    return (response.data as Map).cast<String, dynamic>();
+  }
+
+  /// A che punto è l'accesso: `waiting`, `error` o `ready` con i token.
+  Future<Map<String, dynamic>> googleSession({
+    required String state,
+    required String pollToken,
+  }) async {
+    final response = await _dio.post('/auth/google/session', data: {
+      'state': state,
+      'poll_token': pollToken,
+    });
+    return (response.data as Map).cast<String, dynamic>();
+  }
+
   /// Chiude la sessione di questo dispositivo sul server.
   ///
   /// Se la rete manca si va avanti lo stesso: la sessione locale viene

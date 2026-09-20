@@ -12,7 +12,16 @@ class User(Base):
     
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     email = Column(String(255), unique=True, nullable=False, index=True)  # For authentication
-    hashed_password = Column(String(255), nullable=False)  # Bcrypt hash
+    # Ammette NULL da quando si può entrare con Google: chi ha creato
+    # l'account così non ha mai scelto una password, e inventargliene una
+    # finta significherebbe tenere in giro un hash che non apre niente e
+    # non si può distinguere da uno vero. Chi vuole anche la password la
+    # imposta dal recupero password, che accetta questi account.
+    hashed_password = Column(String(255), nullable=True)  # Argon2
+    # L'identificativo dell'utente presso Google (il claim «sub»). È ciò
+    # che resta uguale anche se cambia l'indirizzo email, quindi è da qui
+    # che si riconosce chi torna.
+    google_sub = Column(String(64), unique=True, nullable=True, index=True)
     full_name = Column(String(255), nullable=False)
     # Residuo del periodo in cui esisteva un solo conto. Il saldo vero si
     # ricava ora dai conti; questo campo resta perché le installazioni

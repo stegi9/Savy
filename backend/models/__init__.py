@@ -9,6 +9,7 @@ from .recurring_bill import RecurringBill
 from .optimization_lead import OptimizationLead
 from .refresh_token import RefreshToken
 from .bank import BankAccountLink, BankAuthRequest, BankConnection
+from .google_auth import GoogleAuthRequest
 
 __all__ = [
     "User",
@@ -21,4 +22,5 @@ __all__ = [
     "BankAuthRequest",
     "BankConnection",
     "BankAccountLink",
+    "GoogleAuthRequest",
 ]

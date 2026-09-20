@@ -22,7 +22,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.types import ASGIApp
 
 from config import settings
-from utils.pagina_banca import IMPRONTA_STILE
+from utils.pagina_ritorno import IMPRONTA_STILE
 
 # Su ogni risposta, JSON compreso.
 SEMPRE = {
@@ -46,7 +46,7 @@ SEMPRE = {
     "Cross-Origin-Resource-Policy": "cross-origin",
 }
 
-# Solo sulle pagine HTML: le due del ritorno dalla banca.
+# Solo sulle pagine HTML: quelle del ritorno dalla banca e da Google.
 SOLO_HTML = {
     # La pagina non carica niente da fuori e non ha script: l'unica cosa
     # che le serve è il proprio <style>. Non si concede però

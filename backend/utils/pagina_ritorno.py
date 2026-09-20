@@ -1,5 +1,11 @@
 """
-Lo stile delle pagine del ritorno dalla banca, e la sua impronta.
+Lo stile delle pagine su cui si torna da un servizio esterno, e la sua
+impronta.
+
+Sono le pagine che chiudono un giro fuori dall'app: il ritorno dalla banca
+dopo l'autorizzazione e il ritorno da Google dopo l'accesso. Le vede un
+browser qualunque, spesso su un dispositivo diverso da quello dell'utente,
+e dicono soltanto com'è andata e che si può tornare su Savy.
 
 Le due cose stanno insieme di proposito. La CSP di quelle pagine non dice
 «fidati di qualunque stile in linea» ma «fidati esattamente di questo», e
@@ -15,6 +21,9 @@ l'attributo `class` dell'elemento: il foglio di stile è sempre lo stesso.
 """
 import base64
 import hashlib
+from html import escape
+
+from fastapi.responses import HTMLResponse
 
 STILE = """
 body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
@@ -44,3 +53,23 @@ def _impronta(css: str) -> str:
 
 
 IMPRONTA_STILE = _impronta(STILE)
+
+
+def pagina(titolo: str, testo: str, ok: bool) -> HTMLResponse:
+    """
+    La pagina su cui l'utente atterra tornando da un servizio esterno.
+
+    Lo stile arriva dalla costante qui sopra e non viene riscritto qui: la
+    CSP di questa pagina ne autorizza l'impronta e non gli stili in linea
+    in generale, quindi un CSS scritto altrove finirebbe fuori
+    dall'impronta e il browser lo scarterebbe senza dire niente.
+    """
+    esito = "ok" if ok else "ko"
+    simbolo = "✓" if ok else "!"
+    html = f"""<!doctype html>
+<html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Savy · {escape(titolo)}</title>
+<style>{STILE}</style></head>
+<body><main><div class="s {esito}">{simbolo}</div><h1>{escape(titolo)}</h1><p>{escape(testo)}</p></main></body></html>"""
+    return HTMLResponse(html)

@@ -161,7 +161,7 @@ class TestPagineDellaBanca:
         Il browser calcola lo SHA-256 del contenuto del tag <style> esatto,
         byte per byte, e lo confronta con quello dichiarato nella CSP. Se
         qualcuno ritocca il CSS della pagina senza passare da
-        utils/pagina_banca, le due cose si allontanano e la pagina arriva
+        utils/pagina_ritorno, le due cose si allontanano e la pagina arriva
         senza stile — e non c'è nessun errore che lo dica, si vede solo
         guardandola. Qui invece si vede subito.
         """

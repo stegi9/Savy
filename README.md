@@ -95,6 +95,15 @@ niente.
 dispositivo e viaggia solo nelle richieste che la usano. Senza chiave tutto
 funziona lo stesso, con le regole e il motore a regole del coach.
 
+**Accesso.** Email e password, oppure Google. Con Google si esce nel
+browser e si torna su una pagina del backend, come per la banca: è l'unico
+indirizzo di ritorno raggiungibile allo stesso modo da APK, PWA e web.
+L'app riconosce chi torna da un segreto che non è mai comparso in un URL.
+Le credenziali di Google stanno sul server (`GOOGLE_CLIENT_ID` e
+`GOOGLE_CLIENT_SECRET`): senza, il pulsante non compare e si entra con la
+password. Chi entra con Google non ha una password finché non la imposta
+dal recupero.
+
 **Sessioni.** Un refresh token per dispositivo, in `refresh_tokens`:
 accedere dal web non disconnette il telefono, e da Impostazioni si può
 scollegare un dispositivo solo.
@@ -102,7 +111,7 @@ scollegare un dispositivo solo.
 **Aggiornamento dell'APK.** La CI pubblica l'APK accanto alla PWA con un
 manifesto `app/latest.json`. L'app lo legge all'avvio e, se la build online
 è più recente, propone di scaricarla e installarla. Serve che l'APK sia
-firmato con la stessa chiave: vedi [DEPLOY.md](DEPLOY.md), sezione 4.
+firmato con la stessa chiave: vedi [DEPLOY.md](DEPLOY.md), sezione 5.
 
 ## Pubblicare
 

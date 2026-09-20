@@ -131,7 +131,54 @@ e l'app sembra rotta senza dire perché. Render riavvia da solo.
 
 ---
 
-## 4. APK per gli amici con Android
+## 4. Accesso con Google (facoltativo)
+
+Senza questa sezione Savy funziona: si entra con email e password, e il
+pulsante «Continua con Google» non compare nemmeno. Serve se lo vuoi.
+
+Le credenziali sono del server, non dell'utente: Google le lega
+all'indirizzo di ritorno, che è quello del backend ed è lo stesso per
+tutti.
+
+1. Vai su [console.cloud.google.com](https://console.cloud.google.com),
+   crea un progetto e apri **API e servizi → Schermata consenso OAuth**.
+   Tipo di utente **Esterno**, nome dell'app «Savy», email di assistenza
+   la tua. Non servono ambiti: quelli che Savy chiede — nome e indirizzo
+   email — sono gli ambiti di base, che non vanno dichiarati né
+   verificati.
+2. **Credenziali → Crea credenziali → ID client OAuth**, tipo
+   **Applicazione web**. In *URI di reindirizzamento autorizzati* incolla
+   esattamente:
+
+   ```
+   https://savy-api.onrender.com/api/v1/auth/google/callback
+   ```
+
+   Un carattere di differenza e Google rifiuta l'accesso con
+   `redirect_uri_mismatch`.
+3. Google mostra un ID client e un client secret. Mettili su Render,
+   **Environment**:
+
+   | Variabile | Valore |
+   |---|---|
+   | `GOOGLE_CLIENT_ID` | `...apps.googleusercontent.com` |
+   | `GOOGLE_CLIENT_SECRET` | il segreto mostrato da Google |
+
+   Il backend le legge all'avvio: finché mancano entrambe risponde
+   «spento» all'app, che non mostra il pulsante.
+4. Finché la schermata di consenso è in **Test**, solo gli account
+   elencati fra gli *Utenti di test* possono entrare. Per aprirla a tutti
+   la si pubblica, e per i soli ambiti di base Google non chiede nessuna
+   verifica.
+
+Chi entra con Google non ha una password: se un giorno ne vuole una, la
+imposta da «Password dimenticata?». E chi si era già registrato con email
+e password ritrova lo stesso account, purché l'indirizzo sia lo stesso e
+Google lo dia per verificato.
+
+---
+
+## 5. APK per gli amici con Android
 
 L'APK lo compila GitHub Actions a ogni push su `main`, lo firma con la tua
 chiave e lo pubblica su Cloudflare accanto alla PWA, in `/app/savy.apk`,

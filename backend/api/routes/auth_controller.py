@@ -10,6 +10,7 @@ from datetime import datetime
 
 from db.database import get_db
 from repositories.user_repository import UserRepository
+from services.registrazione import nuovo_utente
 from services.session_service import SessionService
 from utils.security import (
     hash_password, 
@@ -89,30 +90,16 @@ async def register(
     verification_token, verification_expires = create_email_verification_token()
     
     try:
-        user = user_repo.create({
-            "email": request.email,
-            "hashed_password": hashed_password,
-            "full_name": request.full_name,
-            "current_balance": 0.00,
-            "monthly_budget": 2000.00,
-            "currency": "EUR",
-            "email_verified": False,
-            "email_verification_token": verification_token,
-            "email_verification_expires": verification_expires
-        })
-        
-        # Initialize default categories
-        from repositories.category_repository import CategoryRepository
-        category_repo = CategoryRepository(db)
-        category_repo.initialize_system_categories(user.id)
-        
+        user = nuovo_utente(
+            db,
+            email=request.email,
+            full_name=request.full_name,
+            hashed_password=hashed_password,
+            email_verification_token=verification_token,
+            email_verification_expires=verification_expires,
+        )
+
         logger.info("registration_successful", user_id=user.id, email=request.email)
-        
-        # Ogni utente nasce con un conto: senza, la prima spesa non avrebbe
-        # dove andare. Creandolo qui l'invariante "esiste sempre almeno un
-        # conto" vale da subito, invece che dalla prima apertura dell'elenco.
-        from services.account_service import AccountService
-        AccountService(db).ensure_default(user.id, currency=user.currency or "EUR")
 
         # Send verification email in background
         background_tasks.add_task(send_verification_email, request.email, verification_token)
@@ -163,6 +150,15 @@ async def login(
         logger.warning("login_failed_user_not_found", email=request.email)
         raise InvalidCredentialsException()
     
+    # Chi è entrato solo con Google non ha una password da confrontare.
+    # L'errore resta lo stesso degli altri casi: dire «questo account usa
+    # Google» racconterebbe a chiunque provi un indirizzo se esiste. Il
+    # suggerimento lo dà l'app, che accanto all'errore mostra il pulsante
+    # di Google.
+    if not user.hashed_password:
+        logger.warning("login_failed_solo_google", email=request.email)
+        raise InvalidCredentialsException()
+
     # Verify password
     if not verify_password(request.password, user.hashed_password):
         logger.warning("login_failed_invalid_password", email=request.email)

@@ -14,6 +14,7 @@ from db.database import init_db, get_db
 from api.routes import (
     account_router,
     auth_router,
+    google_router,
     category_router,
     chat_router,
     report_router,
@@ -286,6 +287,7 @@ async def detailed_health_check(db: Session = Depends(get_db)):
 
 app.include_router(account_router, prefix=settings.api_v1_prefix)
 app.include_router(auth_router, prefix=settings.api_v1_prefix)
+app.include_router(google_router, prefix=settings.api_v1_prefix)
 app.include_router(category_router, prefix=settings.api_v1_prefix)
 app.include_router(chat_router, prefix=settings.api_v1_prefix)
 app.include_router(report_router, prefix=settings.api_v1_prefix)

@@ -37,6 +37,9 @@ PERCORSI_SENSIBILI = (
     "/api/v1/auth/password-reset/confirm",
     "/api/v1/auth/resend-verification",
     "/api/v1/auth/verify-email",
+    # Avviare un accesso con Google non richiede credenziali e lascia una
+    # riga d'attesa: senza un limite, riempirla è gratis.
+    "/api/v1/auth/google/start",
 )
 
 

@@ -6,6 +6,7 @@ import '../../../../core/providers/app_providers.dart';
 import '../../../../core/providers/auth_provider.dart';
 import '../../../../core/theme/savy_palette.dart';
 import '../../../../core/widgets/savy_widgets.dart';
+import '../widgets/accesso_google.dart';
 
 /// Accesso e registrazione nella stessa pagina.
 class LoginScreen extends ConsumerStatefulWidget {
@@ -23,6 +24,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   bool _isLoading = false;
   bool _isRegisterMode = false;
   bool _passwordVisibile = false;
+
+  /// Vero dopo un accesso rifiutato: fa comparire il suggerimento su
+  /// Google. Il server non può dirlo — rivelerebbe a chiunque provi un
+  /// indirizzo se quell'account esiste — quindi lo dice l'app, a chi ha
+  /// appena sbagliato, senza sapere nulla dell'account.
+  bool _passwordRifiutata = false;
 
   @override
   void dispose() {
@@ -60,10 +67,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
       if (mounted) context.go('/dashboard');
     } catch (e) {
-      if (mounted) savySnack(context, 'Email o password errati', error: true);
+      if (mounted) {
+        setState(() => _passwordRifiutata = true);
+        savySnack(context, 'Email o password errati', error: true);
+      }
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  /// Entra con la sessione che il server ha emesso dopo Google.
+  Future<void> _entraConGoogle(Map<String, dynamic> sessione) async {
+    await ref.read(authStateProvider.notifier).login(
+          sessione['access_token'] as String,
+          sessione['user_id'] as String? ?? '',
+          refreshToken: sessione['refresh_token'] as String?,
+        );
+    ref.invalidate(dashboardDataProvider);
+    if (mounted) context.go('/dashboard');
   }
 
   Future<void> _register() async {
@@ -122,7 +143,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   void _cambiaModo(bool registrazione) {
     if (_isRegisterMode == registrazione) return;
-    setState(() => _isRegisterMode = registrazione);
+    setState(() {
+      _isRegisterMode = registrazione;
+      _passwordRifiutata = false;
+    });
   }
 
   @override
@@ -303,6 +327,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                   _isRegisterMode ? 'Crea account' : 'Accedi',
                               loading: _isLoading,
                               onPressed: invio,
+                            ),
+                            if (_passwordRifiutata && !_isRegisterMode)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 12),
+                                child: Text(
+                                  'Se avevi creato l\'account con Google, '
+                                  'entra da qui sotto: quella volta non hai '
+                                  'scelto nessuna password.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                      fontSize: 12.5,
+                                      height: 1.45,
+                                      color: p.ink3),
+                                ),
+                              ),
+                            PulsanteGoogle(
+                              disabilitato: _isLoading,
+                              onAccesso: _entraConGoogle,
                             ),
                             const Spacer(),
                             Padding(

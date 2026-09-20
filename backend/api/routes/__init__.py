@@ -11,6 +11,7 @@ from .transaction_controller import router as transaction_router
 from .user_controller import router as user_router
 from .bill_controller import router as bill_router
 from .deep_dive_controller import router as deep_dive_router
+from .google_controller import router as google_router
 
 __all__ = [
     "account_router",
@@ -23,5 +24,6 @@ __all__ = [
     "user_router",
     "bill_router",
     "deep_dive_router",
+    "google_router",
 ]
 

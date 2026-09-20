@@ -21,7 +21,6 @@ interpreterebbe come sessione di Savy scaduta e farebbe uscire l'utente.
 import secrets
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from html import escape
 from typing import Optional
 
 import structlog
@@ -32,7 +31,7 @@ from sqlalchemy.orm import Session
 
 from api.dependencies.auth import get_current_user
 from config import settings
-from utils.pagina_banca import STILE as STILE_PAGINA
+from utils.pagina_ritorno import pagina as _pagina
 from db.database import get_db
 from models.bank import BankAccountLink, BankAuthRequest, BankConnection
 from models.user import User
@@ -349,22 +348,6 @@ async def start_auth(
 
     logger.info("bank_auth_started", user_id=current_user.id, aspsp=banca["name"])
     return {"url": risposta.get("url"), "state": stato, "consent_days": giorni}
-
-
-def _pagina(titolo: str, testo: str, ok: bool) -> HTMLResponse:
-    # Lo stile arriva da utils/pagina_banca perché la CSP di questa pagina
-    # ne autorizza l'impronta e non gli stili in linea in generale:
-    # riscriverlo qui lo lascerebbe fuori dall'impronta, e il browser lo
-    # scarterebbe senza dire niente.
-    esito = "ok" if ok else "ko"
-    simbolo = "✓" if ok else "!"
-    html = f"""<!doctype html>
-<html lang="it"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Savy · {escape(titolo)}</title>
-<style>{STILE_PAGINA}</style></head>
-<body><main><div class="s {esito}">{simbolo}</div><h1>{escape(titolo)}</h1><p>{escape(testo)}</p></main></body></html>"""
-    return HTMLResponse(html)
 
 
 @router.get("/callback", name="bank_callback", response_class=HTMLResponse)

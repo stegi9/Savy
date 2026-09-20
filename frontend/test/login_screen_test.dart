@@ -9,6 +9,7 @@ import 'helpers/test_app.dart';
 /// Client finto: accetta una sola coppia di credenziali.
 class MockApiClient extends ApiClient {
   int tentativi = 0;
+  int avviiGoogle = 0;
 
   MockApiClient() : super(baseUrl: 'http://test');
 
@@ -20,14 +21,34 @@ class MockApiClient extends ApiClient {
     }
     throw Exception('Invalid credentials');
   }
+
+  @override
+  Future<Map<String, dynamic>> startGoogleLogin() async {
+    avviiGoogle++;
+    return {
+      'url': 'https://accounts.google.com/o/oauth2/v2/auth?x=1',
+      'state': 'stato-1',
+      'poll_token': 'segreto-1',
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> googleSession({
+    required String state,
+    required String pollToken,
+  }) async =>
+      {'status': 'waiting'};
 }
 
 void main() {
   late MockApiClient client;
 
-  Widget app() => testApp(
+  Widget app({bool conGoogle = false}) => testApp(
         const LoginScreen(),
-        overrides: [apiClientProvider.overrideWithValue(client)],
+        overrides: [
+          apiClientProvider.overrideWithValue(client),
+          googleLoginEnabledProvider.overrideWith((ref) async => conGoogle),
+        ],
       );
 
   setUp(() => client = MockApiClient());
@@ -116,5 +137,50 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('pagina /reset-password'), findsOneWidget);
+  });
+
+  testWidgets("senza Google configurato il pulsante non c'è", (tester) async {
+    await pumpWidgetApp(tester, app());
+
+    expect(find.text('Continua con Google'), findsNothing);
+    expect(find.text('oppure'), findsNothing);
+  });
+
+  testWidgets("con Google configurato il pulsante apre l'attesa",
+      (tester) async {
+    await pumpWidgetApp(tester, app(conGoogle: true));
+
+    expect(find.text('Continua con Google'), findsOneWidget);
+
+    await tester.tap(find.text('Continua con Google'));
+    // Non pumpAndSettle: il foglio d'attesa ha un giro di controllo ogni
+    // tre secondi e una rotella che non si ferma mai, quindi non c'è un
+    // momento in cui l'albero è fermo.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(client.avviiGoogle, 1);
+    expect(find.text('Accedi con Google'), findsOneWidget);
+    expect(find.text('Apri Google'), findsOneWidget);
+
+    // Smonta il foglio: il suo timer sopravviverebbe al test.
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('dopo credenziali errate suggerisce Google', (tester) async {
+    await pumpWidgetApp(tester, app(conGoogle: true));
+
+    await tester.enterText(
+        find.widgetWithText(TextField, 'nome@esempio.it'), 'x@y.z');
+    await tester.enterText(
+        find.widgetWithText(TextField, '••••••••'), 'sbagliata');
+    await tester.tap(find.widgetWithText(FilledButton, 'Accedi'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(
+      find.textContaining("Se avevi creato l'account con Google"),
+      findsOneWidget,
+    );
   });
 }

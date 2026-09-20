@@ -90,6 +90,17 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
 
     # ------------------------------------------------------------------
+    # Accesso con Google (opzionale, spento se non configurato)
+    # ------------------------------------------------------------------
+    # Qui, a differenza della banca, le credenziali sono del server e non
+    # dell'utente: Google le lega al dominio da cui arriva il ritorno, e
+    # quel dominio è il backend, uguale per tutti. Senza queste due voci il
+    # pulsante «Continua con Google» non compare nemmeno nell'app, invece
+    # di comparire e fallire.
+    google_client_id: str = ""
+    google_client_secret: str = ""
+
+    # ------------------------------------------------------------------
     # Email (opzionale: senza SMTP le mail vengono solo registrate nei log)
     # ------------------------------------------------------------------
     email_from: str = "noreply@savy.app"
@@ -166,6 +177,11 @@ class Settings(BaseSettings):
     def cors_origins_list(self) -> List[str]:
         """Origini consentite, come lista."""
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def google_login_enabled(self) -> bool:
+        """L'accesso con Google è attivo solo se ha entrambe le credenziali."""
+        return bool(self.google_client_id and self.google_client_secret)
 
     @property
     def email_enabled(self) -> bool:
