@@ -1,0 +1,28 @@
+# Regole di ZAP da non far fallire, con il motivo.
+#
+# Formato: identificativo<TAB>livello<TAB>nota
+# Livelli: IGNORE (non compare), WARN (compare, non blocca), FAIL (blocca).
+#
+# La regola per aggiungere una riga qui è una sola: ci si mette quello che
+# è stato guardato e giudicato non applicabile, mai quello che non si è
+# avuto tempo di sistemare. Nel secondo caso si lascia fallire e si apre
+# una issue, altrimenti fra sei mesi questo file è l'elenco dei problemi
+# che nessuno ha risolto.
+
+# Savy non usa cookie: l'autenticazione è un token Bearer che l'app tiene
+# nel portachiavi del sistema. Le regole sui cookie non hanno oggetto.
+10010	IGNORE	Cookie senza HttpOnly: nessun cookie, si usa Bearer
+10011	IGNORE	Cookie senza Secure: come sopra
+
+# L'API risponde JSON a un'app, non HTML a un browser. Le intestazioni che
+# difendono una pagina non cambiano niente su una risposta application/json.
+# Fanno eccezione le due pagine HTML del ritorno dalla banca, che però non
+# contengono dati e non hanno script: il contenuto ci passa solo dentro
+# escape(), in bank_controller._pagina.
+10020	WARN	Anti-clickjacking: rilevante solo per le pagine del callback
+10038	WARN	Content-Security-Policy: come sopra
+
+# Il timestamp che ZAP scambia per una data nascosta è l'identificativo del
+# movimento o la scadenza di un consenso: sono dati richiesti dal client,
+# non informazioni trapelate.
+10096	IGNORE	Timestamp nella risposta: sono campi legittimi dell'API

@@ -131,6 +131,8 @@ if settings.rate_limit_enabled:
         RateLimitMiddleware,
         calls=settings.rate_limit_calls,
         period=settings.rate_limit_period,
+        auth_calls=settings.auth_rate_limit_calls,
+        auth_period=settings.auth_rate_limit_period,
     )
 
 # CORS.

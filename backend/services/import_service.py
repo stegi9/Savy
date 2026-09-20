@@ -40,7 +40,13 @@ def fingerprint(
     """Impronta di una riga: stessa data, importo ed esercente sullo stesso
     conto sono lo stesso movimento, da qualunque file arrivino."""
     base = f"{account_id}|{giorno.isoformat()}|{abs(importo):.2f}|{esercente.strip().lower()}"
-    return f"{prefisso}:" + hashlib.sha1(base.encode("utf-8")).hexdigest()
+    # usedforsecurity=False: questa è una chiave di deduplica, non una firma.
+    # Nessuno guadagna niente a costruire due movimenti con la stessa
+    # impronta, e dirlo esplicitamente evita che gli analizzatori
+    # segnalino SHA-1 come se qui proteggesse qualcosa.
+    return f"{prefisso}:" + hashlib.sha1(
+        base.encode("utf-8"), usedforsecurity=False
+    ).hexdigest()
 
 
 def bank_fingerprint(account_id: str, riferimento: str) -> str:
@@ -52,7 +58,10 @@ def bank_fingerprint(account_id: str, riferimento: str) -> str:
     diventerebbe un movimento nuovo.
     """
     base = f"{account_id}|{riferimento}"
-    return f"{PREFISSO_BANCA}:" + hashlib.sha1(base.encode("utf-8")).hexdigest()
+    # Come sopra: impronta per riconoscere un duplicato, non per proteggere.
+    return f"{PREFISSO_BANCA}:" + hashlib.sha1(
+        base.encode("utf-8"), usedforsecurity=False
+    ).hexdigest()
 
 
 def origine_movimento(provider_transaction_id: Optional[str]) -> str:

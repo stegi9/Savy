@@ -1,6 +1,7 @@
 """
 Configurazione e fixture dei test.
 """
+import itertools
 import os
 
 # Impostato prima di qualsiasi import dell'applicazione: la configurazione è
@@ -102,3 +103,44 @@ def auth_headers(test_client):
 
     assert token, "il backend non ha restituito un access token"
     return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture(scope="function")
+def crea_utente(test_client):
+    """
+    Registra un utente nuovo a ogni chiamata e ne restituisce l'intestazione.
+
+    Serve ai test di autorizzazione, che hanno bisogno di due persone
+    diverse nello stesso database per provare l'accesso incrociato. La
+    password è la stessa per tutti: quello che cambia, e che conta, è
+    l'utente a cui il token appartiene.
+    """
+    contatore = itertools.count(1)
+
+    def _crea(nome: str | None = None) -> dict:
+        etichetta = nome or f"utente{next(contatore)}"
+        email = f"{etichetta}@example.com"
+        password = "TestPass123!"
+        risposta = test_client.post(
+            "/api/v1/auth/register",
+            json={"email": email, "password": password, "full_name": etichetta},
+        )
+        assert risposta.status_code == 201, (
+            f"registrazione di {email} fallita: "
+            f"{risposta.status_code} {risposta.text}"
+        )
+        return {"Authorization": f"Bearer {risposta.json()['access_token']}"}
+
+    return _crea
+
+
+@pytest.fixture(scope="function")
+def utente_a(crea_utente):
+    """Il proprietario dei dati, nei test di autorizzazione."""
+    return crea_utente("alice")
+
+
+@pytest.fixture(scope="function")
+def utente_b(crea_utente):
+    """L'estraneo che prova ad arrivarci."""
+    return crea_utente("bruno")

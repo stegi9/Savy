@@ -1,7 +1,11 @@
 # Web framework
-fastapi==0.115.5
+fastapi==0.141.1
+# Starlette è pinnata a parte di proposito: FastAPI la richiede senza un
+# tetto superiore, e le versioni sotto la 1.3.1 hanno CVE aperte. Lasciata
+# risolvere da sola, pip resterebbe su quelle.
+starlette>=1.3.1
 uvicorn[standard]==0.34.0
-python-multipart==0.0.20
+python-multipart==0.0.31
 
 # Validazione e configurazione
 pydantic==2.10.5
@@ -18,11 +22,17 @@ pymysql>=1.1.0           # MySQL: solo per le installazioni locali preesistenti
 # (services/ai/client.py) con la chiave che l'utente manda a ogni richiesta
 
 # Autenticazione
-python-jose[cryptography]==3.3.0
+# python-jose è stato tolto: non era importato da nessuna parte (i token li
+# firma pyjwt, in utils/security.py) e si portava dietro cinque CVE, fra cui
+# una confusione di algoritmo, più la dipendenza ecdsa. Prima di rimetterlo,
+# verificare che serva davvero.
 passlib[bcrypt,argon2]==1.7.4
 argon2-cffi==23.1.0
-pyjwt==2.8.0
-python-dotenv==1.0.1
+# Le versioni qui sotto non sono decorative: sono il minimo che non compare
+# in pip-audit. Il controllo gira in CI (.github/workflows/sicurezza.yml),
+# quindi un downgrade fa fallire la build invece di passare inosservato.
+pyjwt==2.13.0
+python-dotenv==1.2.2
 
 # Logging
 structlog==24.4.0
@@ -41,8 +51,8 @@ python-dateutil==2.9.0.post0
 gunicorn>=21.0.0
 
 # Test
-pytest==8.3.4
-pytest-asyncio==0.25.2
+pytest==9.0.3
+pytest-asyncio==1.4.0
 pytest-cov==6.0.0
 
 # Monitoraggio degli errori (opzionale: attivo solo se SENTRY_DSN è impostata)

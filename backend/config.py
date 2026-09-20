@@ -61,6 +61,20 @@ class Settings(BaseSettings):
     rate_limit_calls: int = 100
     rate_limit_period: int = 60
     rate_limit_enabled: bool = True
+
+    # Limite a parte per accesso, registrazione e reimpostazione della
+    # password: dieci tentativi ogni cinque minuti. Il limite generale è
+    # tarato su quante richieste fa una schermata, non su quante password
+    # si possono provare, e per il secondo scopo è larghissimo.
+    auth_rate_limit_calls: int = 10
+    auth_rate_limit_period: int = 300
+
+    # Quanti reverse proxy ci sono fra il client e l'applicazione. Serve a
+    # capire quale voce di X-Forwarded-For è quella scritta da noi e non
+    # dal chiamante: vedi utils/rate_limit.py, dove è spiegato perché
+    # sbagliare questo numero rende il limite aggirabile. Su Render, che
+    # sta davanti da solo, è 1. In locale, senza proxy, va messo a 0.
+    trusted_proxy_count: int = 1
     cors_origins: str = (
         "http://localhost:3000,http://localhost:8080,"
         "http://localhost:5000,http://10.0.2.2:8000"

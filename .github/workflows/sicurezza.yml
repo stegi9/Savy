@@ -1,0 +1,202 @@
+name: Sicurezza
+
+# Quattro domande, una per lavoro: le librerie che usiamo hanno falle note?
+# il nostro codice contiene errori riconoscibili? è finito un segreto nella
+# storia di git? e l'API esposta, interrogata da fuori come farebbe un
+# estraneo, risponde come dovrebbe?
+#
+# Il controllo sull'autorizzazione — che i dati di un utente non si leggano
+# con il token di un altro — non è qui: sta in backend/tests/test_autorizzazione.py
+# e gira nella suite normale, perché è una proprietà dell'applicazione e non
+# una scansione. Nessuno degli strumenti qui sotto saprebbe trovarlo.
+#
+# Il lavoro settimanale non è un dettaglio: le CVE escono quando vogliono,
+# non quando si fa un push. Senza, una libreria diventata vulnerabile a
+# gennaio si scoprirebbe al primo commit di marzo.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * 1" # ogni lunedì mattina
+  workflow_dispatch:
+
+env:
+  PYTHON_VERSION: "3.13"
+
+permissions:
+  contents: read
+
+jobs:
+  dipendenze-backend:
+    name: Librerie Python
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: pip-audit
+        working-directory: backend
+        # Legge requirements.txt e lo confronta con il database delle
+        # vulnerabilità note. Se fallisce, l'output dice già la versione a
+        # cui salire: si aggiorna il pin e si rilancia la suite.
+        run: |
+          python -m pip install --upgrade pip
+          pip install pip-audit
+          pip-audit -r requirements.txt --progress-spinner off
+
+  analisi-statica:
+    name: Codice Python
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: bandit
+        working-directory: backend
+        # -ll: solo gravità media e alta. Le segnalazioni basse di bandit
+        # sono quasi tutte rumore su un codice come questo, e una soglia
+        # che segnala sempre qualcosa finisce per non essere più letta.
+        # I test e le migrazioni sono esclusi: il primo è codice di prova,
+        # le seconde sono generate.
+        run: |
+          pip install bandit
+          bandit -r . -ll -x ./tests,./alembic,./.venv
+
+      - name: semgrep
+        working-directory: backend
+        # Regole scritte da altri su errori ricorrenti in Python e nelle
+        # applicazioni web. Solo le ERROR: le WARNING su un progetto già
+        # avviato sono troppe per essere triate tutte in una volta.
+        #
+        # continue-on-error finché non è stata guardata la prima esecuzione
+        # completa: appena le segnalazioni residue sono state valutate una
+        # per una, togliere questa riga e lasciare che blocchi la build.
+        continue-on-error: true
+        run: |
+          pip install semgrep
+          semgrep scan \
+            --config p/python \
+            --config p/owasp-top-ten \
+            --config p/secrets \
+            --severity ERROR \
+            --error \
+            --metrics off
+
+  segreti:
+    name: Segreti nella storia
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Tutta la storia, non solo l'ultimo commit: una chiave aggiunta
+          # e poi cancellata resta nei commit precedenti, ed è esattamente
+          # il caso che questo lavoro deve trovare.
+          fetch-depth: 0
+
+      - name: gitleaks
+        run: |
+          VERSIONE=8.30.1
+          curl -sSL -o gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${VERSIONE}/gitleaks_${VERSIONE}_linux_x64.tar.gz"
+          tar -xzf gitleaks.tar.gz gitleaks
+          # --redact: se qualcosa viene trovato, il log della CI non deve
+          # diventare il secondo posto in cui quel segreto è pubblicato.
+          ./gitleaks detect --source=. --redact --no-banner --verbose
+
+  dipendenze-frontend:
+    name: Librerie Dart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: osv-scanner
+        # Lo stesso database di pip-audit, applicato a pubspec.lock.
+        run: |
+          VERSIONE=2.6.0
+          curl -sSL -o osv-scanner \
+            "https://github.com/google/osv-scanner/releases/download/v${VERSIONE}/osv-scanner_linux_amd64"
+          chmod +x osv-scanner
+          ./osv-scanner scan source --lockfile=frontend/pubspec.lock
+
+  api-dall-esterno:
+    name: Scansione dinamica dell'API
+    # Solo a mano e di lunedì: richiede di avviare il backend e dura
+    # qualche minuto, e non serve che giri su ogni pull request.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Dipendenze
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Avvia il backend
+        working-directory: backend
+        # Un'istanza usa e getta su SQLite, senza un solo dato vero. È il
+        # motivo per cui questa scansione gira qui e non contro il servizio
+        # in produzione: ZAP manda richieste malformate e ripetute, e su
+        # dati veri di persone vere non si fa.
+        env:
+          ENVIRONMENT: development
+          DATABASE_URL: "sqlite:///./scansione.db"
+          JWT_SECRET_KEY: chiave-usa-e-getta-della-scansione
+          RATE_LIMIT_ENABLED: "false"
+        run: |
+          nohup uvicorn main:app --host 127.0.0.1 --port 8000 > uvicorn.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8000/health > /dev/null; then
+              echo "backend pronto"; exit 0
+            fi
+            sleep 2
+          done
+          echo "il backend non è partito:"; cat uvicorn.log; exit 1
+
+      - name: Scarica la descrizione dell'API
+        run: curl -sf http://127.0.0.1:8000/openapi.json -o openapi.json
+
+      - name: ZAP
+        # api-scan e non baseline: FastAPI pubblica la propria descrizione
+        # OpenAPI, e darla a ZAP gli fa provare ogni endpoint con i suoi
+        # parametri, invece di limitarsi a seguire i link di una pagina.
+        #
+        # Anche questo non blocca: la prima esecuzione di ZAP su un'API
+        # produce sempre un elenco misto di cose vere e di convenzioni che
+        # non ci riguardano. Si legge il rapporto fra gli artefatti, si
+        # sistema ciò che va sistemato, e i rimanenti si mettono a tacere
+        # in .zap/rules.tsv — a quel punto togliere questa riga.
+        continue-on-error: true
+        run: |
+          docker run --rm --network host \
+            -v "$(pwd):/zap/wrk/:rw" \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap-api-scan.py \
+              -t /zap/wrk/openapi.json \
+              -f openapi \
+              -c /zap/wrk/.zap/rules.tsv \
+              -r rapporto-zap.html \
+              -w rapporto-zap.md
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rapporto-zap
+          path: |
+            rapporto-zap.html
+            rapporto-zap.md
+          retention-days: 30
