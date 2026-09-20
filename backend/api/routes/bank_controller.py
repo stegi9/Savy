@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session
 
 from api.dependencies.auth import get_current_user
 from config import settings
+from utils.pagina_banca import STILE as STILE_PAGINA
 from db.database import get_db
 from models.bank import BankAccountLink, BankAuthRequest, BankConnection
 from models.user import User
@@ -351,22 +352,18 @@ async def start_auth(
 
 
 def _pagina(titolo: str, testo: str, ok: bool) -> HTMLResponse:
-    colore = "#068559" if ok else "#C0392B"
+    # Lo stile arriva da utils/pagina_banca perché la CSP di questa pagina
+    # ne autorizza l'impronta e non gli stili in linea in generale:
+    # riscriverlo qui lo lascerebbe fuori dall'impronta, e il browser lo
+    # scarterebbe senza dire niente.
+    esito = "ok" if ok else "ko"
     simbolo = "✓" if ok else "!"
     html = f"""<!doctype html>
 <html lang="it"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Savy · {escape(titolo)}</title>
-<style>
-body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
-font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
-background:#F5F5F7;color:#1D1D1F;padding:24px;box-sizing:border-box}}
-main{{max-width:380px;text-align:center}}
-.s{{width:64px;height:64px;border-radius:50%;margin:0 auto 18px;display:flex;
-align-items:center;justify-content:center;font-size:30px;color:#fff;background:{colore}}}
-h1{{font-size:22px;margin:0 0 10px}} p{{font-size:15px;line-height:1.5;color:#515154;margin:0}}
-</style></head>
-<body><main><div class="s">{simbolo}</div><h1>{escape(titolo)}</h1><p>{escape(testo)}</p></main></body></html>"""
+<style>{STILE_PAGINA}</style></head>
+<body><main><div class="s {esito}">{simbolo}</div><h1>{escape(titolo)}</h1><p>{escape(testo)}</p></main></body></html>"""
     return HTMLResponse(html)
 
 

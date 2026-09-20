@@ -22,6 +22,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.types import ASGIApp
 
 from config import settings
+from utils.pagina_banca import IMPRONTA_STILE
 
 # Su ogni risposta, JSON compreso.
 SEMPRE = {
@@ -48,9 +49,13 @@ SEMPRE = {
 # Solo sulle pagine HTML: le due del ritorno dalla banca.
 SOLO_HTML = {
     # La pagina non carica niente da fuori e non ha script: l'unica cosa
-    # che le serve è il proprio <style> in linea. Tutto il resto è chiuso.
+    # che le serve è il proprio <style>. Non si concede però
+    # 'unsafe-inline', che autorizzerebbe qualunque stile la pagina si
+    # ritrovasse dentro, ma l'impronta di quello che ci abbiamo messo noi:
+    # uno stile diverso da quello, comunque ci arrivi, viene scartato dal
+    # browser. Tutto il resto è chiuso.
     "Content-Security-Policy": (
-        "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; "
+        f"default-src 'none'; style-src {IMPRONTA_STILE}; base-uri 'none'; "
         "form-action 'none'; frame-ancestors 'none'"
     ),
     # frame-ancestors della CSP fa già questo, ma i browser più vecchi

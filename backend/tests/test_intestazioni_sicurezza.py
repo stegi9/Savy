@@ -141,12 +141,46 @@ class TestPagineDellaBanca:
     def test_la_csp_chiude_tutto_tranne_lo_stile(self, pagina):
         csp = pagina.headers["Content-Security-Policy"]
         assert "default-src 'none'" in csp
-        # L'unica concessione: la pagina ha il proprio <style> in linea.
-        assert "style-src 'unsafe-inline'" in csp
+        # L'unica concessione è l'impronta dello stile che ci mettiamo noi,
+        # non gli stili in linea in generale.
+        assert "style-src 'sha256-" in csp
+        assert "unsafe-inline" not in csp, (
+            "'unsafe-inline' autorizzerebbe qualunque stile la pagina si "
+            "ritrovasse dentro, che è il contrario di quello che serve"
+        )
         # Nessuno script, da nessuna parte.
         assert "script-src" not in csp, (
             "una direttiva script-src qui aprirebbe una porta che "
             "default-src 'none' tiene chiusa"
+        )
+
+    def test_l_impronta_corrisponde_allo_stile_servito(self, pagina):
+        """
+        Il test che tiene insieme le due metà.
+
+        Il browser calcola lo SHA-256 del contenuto del tag <style> esatto,
+        byte per byte, e lo confronta con quello dichiarato nella CSP. Se
+        qualcuno ritocca il CSS della pagina senza passare da
+        utils/pagina_banca, le due cose si allontanano e la pagina arriva
+        senza stile — e non c'è nessun errore che lo dica, si vede solo
+        guardandola. Qui invece si vede subito.
+        """
+        import base64
+        import hashlib
+        import re
+
+        stile = re.search(r"<style>(.*?)</style>", pagina.text, re.DOTALL)
+        assert stile is not None, "la pagina non ha più un blocco <style>"
+
+        atteso = base64.b64encode(
+            hashlib.sha256(stile.group(1).encode("utf-8")).digest()
+        ).decode("ascii")
+
+        csp = pagina.headers["Content-Security-Policy"]
+        assert f"'sha256-{atteso}'" in csp, (
+            "l'impronta dichiarata nella CSP non è quella dello stile che la "
+            "pagina serve davvero: il browser scarterebbe il foglio di stile "
+            "e la pagina del ritorno dalla banca arriverebbe nuda"
         )
 
     def test_la_finestra_non_resta_legata_a_chi_l_ha_aperta(self, pagina):
