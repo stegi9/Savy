@@ -167,13 +167,22 @@ jobs:
           done
           echo "il backend non è partito:"; cat uvicorn.log; exit 1
 
-      - name: Scarica la descrizione dell'API
-        run: curl -sf http://127.0.0.1:8000/openapi.json -o openapi.json
+      - name: Controlla che la descrizione dell'API si legga
+        run: |
+          curl -sf http://127.0.0.1:8000/openapi.json -o openapi.json
+          python -c "import json; d=json.load(open('openapi.json')); print(len(d['paths']), 'percorsi da provare')"
 
       - name: ZAP
         # api-scan e non baseline: FastAPI pubblica la propria descrizione
         # OpenAPI, e darla a ZAP gli fa provare ogni endpoint con i suoi
         # parametri, invece di limitarsi a seguire i link di una pagina.
+        #
+        # -O non è facoltativo: FastAPI genera la descrizione senza il campo
+        # "servers", perché l'indirizzo lo conosce solo chi la serve. Senza
+        # dirgli dove stia l'API, ZAP legge il file, non ricava nessun host
+        # e si ferma con «Unable to obtain any server URL», senza scrivere
+        # nessun rapporto e — dato che questo passo non blocca — senza che
+        # il lavoro diventi rosso.
         #
         # Anche questo non blocca: la prima esecuzione di ZAP su un'API
         # produce sempre un elenco misto di cose vere e di convenzioni che
@@ -186,8 +195,9 @@ jobs:
             -v "$(pwd):/zap/wrk/:rw" \
             ghcr.io/zaproxy/zaproxy:stable \
             zap-api-scan.py \
-              -t /zap/wrk/openapi.json \
+              -t http://127.0.0.1:8000/openapi.json \
               -f openapi \
+              -O http://127.0.0.1:8000 \
               -c /zap/wrk/.zap/rules.tsv \
               -r rapporto-zap.html \
               -w rapporto-zap.md
