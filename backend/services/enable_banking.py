@@ -273,6 +273,53 @@ class EnableBankingClient:
                 break
         return risultato
 
+    async def balances(self, account_uid: str, psu: Optional[dict] = None) -> list:
+        """I saldi che la banca dichiara per un conto, di tutti i tipi."""
+        dati = await self._chiama(
+            "GET", f"/accounts/{account_uid}/balances", extra_headers=psu
+        )
+        return (dati or {}).get("balances") or []
+
+
+# Quale saldo usare, dal più adatto. Savy importa solo i movimenti
+# contabilizzati, quindi serve il saldo contabile: quello «disponibile»
+# (ITAV, CLAV) toglie le spese ancora in sospeso, che in Savy non ci sono,
+# e su molti conti aggiunge il fido, che non sono soldi dell'utente.
+# ITBD è il contabile di adesso, CLBD quello di fine giornata di ieri: il
+# primo è più fresco. XPCD, il previsto, comprende i sospesi e viene solo se
+# la banca non dà altro.
+TIPI_SALDO = ("ITBD", "CLBD", "XPCD", "ITAV", "CLAV")
+
+
+def saldo_contabile(saldi: list) -> Optional[Decimal]:
+    """
+    Il saldo contabile fra quelli che la banca ha dato, o None.
+
+    Il segno è quello della banca: nello standard, negativo significa
+    debito. Quando una banca lo rovescia — succede con qualche carta di
+    credito — l'utente spegne il saldo della banca su quel conto.
+    """
+    per_tipo = {}
+    for voce in saldi:
+        if not isinstance(voce, dict):
+            continue
+        tipo = str(voce.get("balance_type") or "").upper()
+        importo = (voce.get("balance_amount") or {}).get("amount")
+        try:
+            valore = Decimal(str(importo))
+        except (InvalidOperation, TypeError):
+            continue
+        if not valore.is_finite():
+            continue
+        per_tipo.setdefault(tipo, valore)
+
+    for tipo in TIPI_SALDO:
+        if tipo in per_tipo:
+            return per_tipo[tipo]
+    # Un tipo sconosciuto è meglio di niente solo se è l'unico: fra più
+    # voci sconosciute non c'è modo di sapere quale sia il saldo.
+    return next(iter(per_tipo.values())) if len(per_tipo) == 1 else None
+
 
 @dataclass
 class RigaBanca:

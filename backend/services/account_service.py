@@ -1,7 +1,7 @@
 """
 Regole sui conti.
 """
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import List, Optional
 
@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from models.account import ACCOUNT_TYPES, Account
 from repositories.account_repository import AccountRepository
+from services.import_service import FINESTRA_GIORNI
 from utils.exceptions import SavyException
 
 logger = structlog.get_logger()
@@ -98,11 +99,18 @@ class AccountService:
             "initial_balance": float(c.initial_balance or 0),
             "current_balance": float(self._valore(c, contabile)),
             # Quello che dicono i movimenti. Per un investimento è quanto si
-            # è versato; per gli altri conti coincide con il saldo.
+            # è versato; per un conto collegato alla banca, se non coincide
+            # con il saldo, la differenza è un movimento doppio o mancante.
             "book_balance": float(contabile),
             "market_value": float(c.market_value) if c.market_value is not None else None,
             "market_value_date": (
                 c.market_value_date.isoformat() if c.market_value_date else None
+            ),
+            # Il saldo dichiarato dalla banca all'ultima lettura, per i conti
+            # collegati. Quando c'è, il saldo del conto parte da qui.
+            "bank_balance": float(c.bank_balance) if c.bank_balance is not None else None,
+            "bank_balance_at": (
+                c.bank_balance_at.isoformat() if c.bank_balance_at else None
             ),
             "currency": c.currency,
             "color": c.color,
@@ -119,9 +127,28 @@ class AccountService:
         Per un investimento con un valore di mercato è quel valore, più i
         movimenti dei giorni successivi: un versamento fatto dopo aver
         scritto il valore si vede subito, senza doverlo riaggiornare, e il
-        patrimonio non cala spostando soldi dal conto corrente. In ogni altro
-        caso è il saldo dei movimenti.
+        patrimonio non cala spostando soldi dal conto corrente.
+
+        Per un conto collegato alla banca è il saldo che la banca ha
+        dichiarato, più le spese scritte a mano che la banca non ha ancora
+        contabilizzato. Così coincide con l'app della banca a ogni
+        aggiornamento, qualunque errore ci sia fra i movimenti di Savy; e
+        una spesa segnata a mano si vede subito, senza aspettare la banca.
+
+        «Non ancora contabilizzate» vuol dire recenti: dai giorni prima
+        della lettura entro cui l'import sa ancora riconoscerle. Una spesa
+        scritta a mano più vecchia di così, se la banca l'aveva, è già nel
+        suo saldo; contarla di nuovo rifarebbe il raddoppio che si voleva
+        togliere.
+
+        In ogni altro caso è il saldo dei movimenti.
         """
+        if c.account_type != "investment" and c.bank_balance is not None:
+            valore = Decimal(str(c.bank_balance))
+            if c.bank_balance_at:
+                dal = c.bank_balance_at.date() - timedelta(days=FINESTRA_GIORNI)
+                valore += self.repo.delta_manuali_dal(c.id, dal)
+            return valore
         if c.account_type != "investment" or c.market_value is None:
             return contabile
         valore = Decimal(str(c.market_value))

@@ -58,9 +58,30 @@ ramo `main`, se tutto passa, compila e pubblica PWA e APK.
 ## Come funziona
 
 **Conti e movimenti.** Ogni utente ha uno o più conti (corrente, carta,
-contanti, risparmio). Il saldo di un conto si ricava sempre dai movimenti:
-non esiste un contatore aggiornato a mano. I trasferimenti fra conti sono
+contanti, risparmio). Il saldo di un conto si ricava dai movimenti: non
+esiste un contatore aggiornato a mano. Le eccezioni sono due, e hanno la
+stessa ragione — c'è una fonte più autorevole dei movimenti che Savy
+conosce: l'investimento, che vale quanto dice il broker, e il conto
+collegato alla banca, descritto qui sotto. I trasferimenti fra conti sono
 movimenti con un conto di partenza e uno di destinazione, senza categoria.
+
+**Saldo dalla banca.** Un conto collegato ha il saldo contabile che la
+banca dichiara, più le spese scritte a mano che la banca non ha ancora
+contabilizzato: coincide con l'app della banca a ogni aggiornamento, e una
+spesa appena segnata si vede subito. Il saldo dei movimenti resta
+calcolato a parte; se non torna, l'app lo segnala sul conto, perché quasi
+sempre è un movimento doppio che i report contano. Il saldo si rilegge a
+ogni aggiornamento chiesto dall'utente e, da solo, al massimo ogni dodici
+ore: senza l'utente davanti le banche concedono poche letture al giorno.
+Si spegne per un conto solo, per le banche che danno un numero che non è
+il saldo.
+
+**Movimenti scritti a mano e banca.** Una spesa segnata a mano e poi
+mandata dalla banca è lo stesso movimento anche se la banca la chiama in
+un altro modo o la data qualche giorno dopo: basta lo stesso importo, lo
+stesso verso e fino a cinque giorni di distanza. La banca la conferma,
+dandole la sua impronta, invece di aggiungerne una seconda. Resta il nome
+e la categoria scelti dall'utente.
 
 **Investimenti.** Un conto d'investimento ha due numeri: quanto si è
 versato, che si ricava dai movimenti come per ogni conto, e quanto vale

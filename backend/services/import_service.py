@@ -8,8 +8,9 @@ passa dalle regole di categorizzazione dell'utente, così quello che è già
 noto arriva già a posto.
 """
 import hashlib
+import re
 from collections import Counter
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Iterable, Optional
 
@@ -28,6 +29,31 @@ from repositories.category_repository import CategoryRepository
 # portano «csv:» e risultano arrivati da un estratto conto.
 PREFISSO_FILE = "csv"
 PREFISSO_BANCA = "bank"
+
+# Di quanti giorni può scostarsi la data della banca da quella scritta a
+# mano per lo stesso movimento. Quando la banca non dà il giorno
+# dell'operazione resta quello di contabilizzazione, che per un pagamento
+# con carta fatto il venerdì può arrivare il martedì.
+FINESTRA_GIORNI = 5
+
+# Parole che compaiono nelle causali di qualunque movimento e non dicono
+# niente su chi è l'esercente: senza toglierle, «Pagamento affitto»
+# scritto a mano somiglierebbe a ogni «PAGAMENTO POS» della banca.
+_PAROLE_VUOTE = frozenset({
+    "pagamento", "pagam", "pos", "carta", "addebito", "accredito", "bonifico",
+    "sepa", "sdd", "sct", "favore", "vostro", "disposizione", "operazione",
+    "acquisto", "presso", "del", "della", "dei", "delle", "per", "con", "spa",
+    "srl", "snc", "sas", "the", "and", "euro", "eur", "data", "ora",
+})
+
+
+def _parole(testo: Optional[str]) -> set:
+    """Le parole che distinguono un esercente: minuscole, senza numeri."""
+    return {
+        p
+        for p in re.split(r"[^0-9a-zà-ÿ]+", (testo or "").lower())
+        if len(p) >= 3 and not p.isdigit() and p not in _PAROLE_VUOTE
+    }
 
 
 def fingerprint(
@@ -116,10 +142,13 @@ class ImportService:
         # esistono, e si accetta di arrivare a quel numero.
         copie = Counter(impronta for _, _, _, impronta in righe)
 
-        imported = skipped = needs_review = redated = 0
+        imported = skipped = needs_review = redated = riconosciuti = 0
         inserite: Counter = Counter()
         nuovi: list[Transaction] = []
         modificati = False
+        # Quelli scritti a mano già abbinati a una riga di questo giro: due
+        # righe uguali non devono prendersi lo stesso movimento.
+        adottati: set = set()
 
         for r, importo, esercente, impronta in righe:
             if impronta not in inserite:
@@ -142,6 +171,19 @@ class ImportService:
                     redated += 1
                 else:
                     skipped += 1
+                modificati = True
+                continue
+
+            manuale = self._scritto_a_mano(user_id, account_id, r, importo, esercente, adottati)
+            if manuale is not None:
+                # Il movimento c'era già, scritto a mano: la banca lo
+                # conferma invece di aggiungerne un secondo. Da ora lo si
+                # riconosce dall'impronta; nome, data e categoria restano
+                # quelli che l'utente ha scelto.
+                adottati.add(manuale.id)
+                manuale.provider_transaction_id = impronta
+                manuale.extra_data = {**(manuale.extra_data or {}), "scritto_a_mano": True}
+                riconosciuti += 1
                 modificati = True
                 continue
 
@@ -185,7 +227,73 @@ class ImportService:
             # Movimenti già presenti con il giorno di contabilizzazione,
             # spostati al giorno dell'operazione.
             "redated": redated,
+            # Movimenti scritti a mano che la banca o il file hanno
+            # confermato: prima entravano una seconda volta.
+            "matched_manual": riconosciuti,
         }
+
+    def _scritto_a_mano(
+        self, user_id, account_id, r, importo, esercente, adottati
+    ) -> Optional[Transaction]:
+        """
+        Lo stesso movimento, se l'utente l'ha già scritto a mano.
+
+        Era la causa principale dei saldi che non tornavano. L'utente segna
+        «Esselunga, 62,40» il giorno della spesa; due giorni dopo la banca
+        manda «PAGAMENTO POS ESSELUNGA 1234 MILANO» con la data di
+        contabilizzazione. Nome e data diversi: il confronto per contenuto
+        non li riconosceva, il movimento entrava due volte e il conto
+        scendeva di 62,40 euro che nessuno aveva speso.
+
+        Qui basta lo stesso importo, lo stesso verso e una data vicina. Fra
+        più candidati vince chi ha una parola del nome in comune con la
+        banca, poi il più vicino di data. Anche sbagliando candidato fra due
+        dello stesso importo il saldo resta giusto, perché i due si
+        equivalgono: cambia solo quale dei due porta l'impronta.
+        """
+        entrata = importo > 0
+        q = self.db.query(Transaction).filter(
+            Transaction.user_id == user_id,
+            Transaction.provider_transaction_id.is_(None),
+            Transaction.amount == abs(importo),
+            Transaction.transaction_date >= r.date - timedelta(days=FINESTRA_GIORNI),
+            Transaction.transaction_date <= r.date + timedelta(days=FINESTRA_GIORNI),
+        )
+        if entrata:
+            # Un'entrata sul conto, o un trasferimento che ci arriva.
+            q = q.filter(
+                or_(
+                    (Transaction.account_id == account_id)
+                    & (Transaction.transaction_type == "income"),
+                    (Transaction.transfer_account_id == account_id)
+                    & (Transaction.transaction_type == "transfer"),
+                )
+            )
+        else:
+            # Una spesa dal conto, o un trasferimento che ne parte.
+            q = q.filter(
+                Transaction.account_id == account_id,
+                or_(
+                    Transaction.transaction_type.in_(("expense", "transfer")),
+                    Transaction.transaction_type.is_(None),
+                ),
+            )
+
+        candidati = [t for t in q.all() if t.id not in adottati]
+        if not candidati:
+            return None
+
+        banca = _parole(esercente) | _parole(getattr(r, "description", None))
+
+        def ordine(t: Transaction):
+            in_comune = bool(_parole(t.merchant) & banca)
+            return (
+                0 if in_comune else 1,
+                abs((t.transaction_date - r.date).days),
+                str(t.created_at or ""),
+            )
+
+        return min(candidati, key=ordine)
 
     def _versione_precedente(self, user_id: str, r) -> Optional[Transaction]:
         """
@@ -211,7 +319,7 @@ class ImportService:
 
     def count_imported(self, user_id: str, account_id: Optional[str] = None) -> int:
         """Quanti movimenti arrivano da un file o dalla banca."""
-        return self._query_imported(user_id, account_id).count()
+        return len(self._importati(user_id, account_id))
 
     def delete_imported(self, user_id: str, account_id: Optional[str] = None) -> int:
         """
@@ -222,7 +330,7 @@ class ImportService:
         sincronizzazione rileggerebbe solo l'ultima settimana e i movimenti
         appena cancellati non tornerebbero più.
         """
-        righe = self._query_imported(user_id, account_id).all()
+        righe = self._importati(user_id, account_id)
         for riga in righe:
             self.db.delete(riga)
 
@@ -237,6 +345,21 @@ class ImportService:
 
         self.db.commit()
         return len(righe)
+
+    def _importati(self, user_id: str, account_id: Optional[str]) -> list:
+        """
+        I movimenti arrivati da un file o dalla banca.
+
+        Quelli scritti a mano e poi confermati dalla banca portano la sua
+        impronta, ma sono dell'utente: cancellare «gli importati» non deve
+        portarsi via il nome e la categoria che ha scelto. Restano, e alla
+        prossima lettura la banca li riconosce dall'impronta.
+        """
+        return [
+            t
+            for t in self._query_imported(user_id, account_id).all()
+            if not (t.extra_data or {}).get("scritto_a_mano")
+        ]
 
     def _query_imported(self, user_id: str, account_id: Optional[str]):
         q = self.db.query(Transaction).filter(

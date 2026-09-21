@@ -814,6 +814,12 @@ class ApiClient {
     await _dio.put('/bank/links/$linkId', data: {'account_id': accountId});
   }
 
+  /// Se il saldo del conto di Savy segue quello della banca. Manda solo
+  /// questo campo: un `account_id` assente lascia l'abbinamento com'è.
+  Future<void> setBankLinkBalance(String linkId, bool useBalance) async {
+    await _dio.put('/bank/links/$linkId', data: {'use_balance': useBalance});
+  }
+
   /// Scarica i movimenti nuovi. `manual` dice alla banca che l'utente è
   /// davanti all'app, e in quel caso il limite di letture non si applica.
   Future<Map<String, dynamic>> syncBank({bool manual = false}) async {

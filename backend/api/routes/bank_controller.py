@@ -19,6 +19,7 @@ Gli errori di Enable Banking non diventano mai un 401: l'app lo
 interpreterebbe come sessione di Savy scaduta e farebbe uscire l'utente.
 """
 import secrets
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
@@ -47,6 +48,7 @@ from services.enable_banking import (
     RigaBanca,
     optional_bank_credentials,
     riga_da_transazione,
+    saldo_contabile,
 )
 from services.import_service import (
     PREFISSO_BANCA,
@@ -69,6 +71,12 @@ PRIMA_SYNC_GIORNI = 90
 # riporta: si rilegge un tratto già letto, e l'import salta i doppioni.
 SOVRAPPOSIZIONE_GIORNI = 7
 ATTESA_MAX = timedelta(hours=1)
+# Ogni quanto rileggere il saldo quando l'aggiornamento parte da solo.
+# Senza l'utente davanti molte banche concedono quattro letture al giorno
+# per conto, e i movimenti ne usano già una a ogni giro: il saldo si
+# rilegge al massimo due volte al giorno, e sempre quando lo chiede
+# l'utente, che conta come presente e non consuma quelle quattro.
+SALDO_OGNI = timedelta(hours=12)
 SCADUTO = (
     "Questo tentativo di collegamento non è più valido: dura un'ora. "
     "Tocca «Collega una banca» e riprova."
@@ -158,6 +166,7 @@ def _connessione(c: BankConnection) -> dict:
                 "iban": _maschera(l.iban),
                 "currency": l.currency,
                 "account_id": l.account_id,
+                "use_balance": bool(l.use_balance),
                 "last_synced_on": l.last_synced_on.isoformat() if l.last_synced_on else None,
             }
             for l in c.links
@@ -196,6 +205,23 @@ def _conti_da_sessione(sessione: dict) -> list:
 
 def _chiave_conto(link: BankAccountLink) -> str:
     return link.identification_hash or link.iban or link.uid
+
+
+def _scorda_saldo(db: Session, account_id: Optional[str], user_id: str) -> None:
+    """
+    Il conto di Savy smette di seguire il saldo della banca.
+
+    Succede quando il conto della banca va altrove, quando l'utente spegne
+    il saldo o scollega la banca. Lasciare lì l'ultimo saldo letto
+    vorrebbe dire mostrarlo per sempre, sempre più vecchio, come se fosse
+    quello di oggi: meglio tornare al saldo dei movimenti.
+    """
+    if not account_id:
+        return
+    conto = AccountService(db).repo.get(account_id, user_id)
+    if conto is not None:
+        conto.bank_balance = None
+        conto.bank_balance_at = None
 
 
 # ---------------------------------------------------------------------------
@@ -492,7 +518,11 @@ async def complete_connection(
     for vecchia in vecchie:
         for link in vecchia.links:
             if link.account_id:
-                abbinamenti[_chiave_conto(link)] = (link.account_id, link.last_synced_on)
+                abbinamenti[_chiave_conto(link)] = (
+                    link.account_id,
+                    link.last_synced_on,
+                    link.use_balance,
+                )
         if vecchia.session_id != session_id:
             await _chiudi_sessione(client, vecchia.session_id)
         db.delete(vecchia)
@@ -516,7 +546,10 @@ async def complete_connection(
         )
         precedente = abbinamenti.get(_chiave_conto(link))
         if precedente:
-            link.account_id, link.last_synced_on = precedente
+            # Anche la scelta sul saldo sopravvive al rinnovo: chi l'ha
+            # spento perché la banca lo dava sbagliato non deve scoprirlo
+            # riacceso sei mesi dopo.
+            link.account_id, link.last_synced_on, link.use_balance = precedente
         connessione.links.append(link)
 
     db.add(connessione)
@@ -572,7 +605,9 @@ async def list_connections(
 
 
 class LinkUpdate(BaseModel):
+    # Presente e vuoto significa «non importare»; assente, lascia com'è.
     account_id: Optional[str] = None
+    use_balance: Optional[bool] = None
 
 
 @router.put("/links/{link_id}")
@@ -591,14 +626,24 @@ async def update_link(
     if link is None:
         raise HTTPException(status_code=404, detail="Conto della banca non trovato")
 
-    nuovo = body.account_id or None
-    if nuovo and AccountService(db).repo.get(nuovo, current_user.id) is None:
-        raise HTTPException(status_code=404, detail="Conto non trovato")
+    # Prima si poteva cambiare solo il conto, e l'app lo mandava sempre:
+    # ora che c'è anche il saldo, un campo assente non va confuso con uno
+    # vuoto, altrimenti spegnere il saldo scollegherebbe il conto.
+    if "account_id" in body.model_fields_set:
+        nuovo = body.account_id or None
+        if nuovo and AccountService(db).repo.get(nuovo, current_user.id) is None:
+            raise HTTPException(status_code=404, detail="Conto non trovato")
 
-    if nuovo != link.account_id:
-        link.account_id = nuovo
-        # Su un conto diverso si riparte dai 90 giorni, come la prima volta.
-        link.last_synced_on = None
+        if nuovo != link.account_id:
+            _scorda_saldo(db, link.account_id, current_user.id)
+            link.account_id = nuovo
+            # Su un conto diverso si riparte dai 90 giorni, come la prima volta.
+            link.last_synced_on = None
+
+    if body.use_balance is not None and body.use_balance != link.use_balance:
+        link.use_balance = body.use_balance
+        if not body.use_balance:
+            _scorda_saldo(db, link.account_id, current_user.id)
     db.commit()
     db.refresh(link)
     return _connessione(link.connection)
@@ -635,12 +680,31 @@ async def sync(
 
     oggi = date.today()
     adesso = datetime.utcnow()
-    totale = {"imported": 0, "skipped_duplicates": 0, "needs_review": 0, "redated": 0}
+    vuoto = {
+        "imported": 0,
+        "skipped_duplicates": 0,
+        "needs_review": 0,
+        "redated": 0,
+        "matched_manual": 0,
+    }
+    totale = dict(vuoto)
     per_conto, scadute, errori = [], [], []
 
     connessioni = (
         db.query(BankConnection).filter(BankConnection.user_id == current_user.id).all()
     )
+
+    # Il saldo di un conto di Savy segue la banca solo se un solo conto
+    # della banca ci finisce dentro. Con due, andrebbero sommati — ma se
+    # uno dei due ha il consenso scaduto la somma sarebbe a metà, e
+    # sembrerebbe giusta. La guida dice di non farlo; qui non si indovina.
+    abbinati = Counter(
+        l.account_id
+        for c in connessioni
+        for l in c.links
+        if l.account_id and l.use_balance
+    )
+    saldi_letti: dict = {}
     for connessione in connessioni:
         if connessione.valid_until <= adesso:
             scadute.append(connessione.aspsp_name)
@@ -685,7 +749,7 @@ async def sync(
                     gia_viste.add(riga.impronta)
                 righe.append(riga)
 
-            esito = {"imported": 0, "skipped_duplicates": 0, "needs_review": 0, "redated": 0}
+            esito = dict(vuoto)
             if righe:
                 assegnate = await categorize_rows(
                     righe,
@@ -706,7 +770,33 @@ async def sync(
 
             link.last_synced_on = oggi
             for chiave in totale:
-                totale[chiave] += esito[chiave]
+                totale[chiave] += esito.get(chiave, 0)
+
+            saldo = None
+            conto_savy = conti_savy.get(link.account_id, current_user.id)
+            if (
+                link.use_balance
+                and abbinati[link.account_id] == 1
+                and conto_savy.account_type != "investment"
+                and (
+                    manual
+                    or conto_savy.bank_balance_at is None
+                    or adesso - conto_savy.bank_balance_at >= SALDO_OGNI
+                )
+            ):
+                try:
+                    saldo = saldo_contabile(await client.balances(link.uid, psu))
+                except EnableBankingError as e:
+                    # Il saldo è un di più: se la banca non lo dà, i
+                    # movimenti sono comunque entrati, e il conto resta
+                    # sull'ultimo saldo letto. Non è un errore da mostrare.
+                    logger.info(
+                        "bank_balance_unavailable",
+                        user_id=current_user.id,
+                        status=e.status_code,
+                    )
+                if saldo is not None:
+                    saldi_letti[link.account_id] = saldo
             date_ricevute = [r.date for r in righe]
             # Quello che la banca ha mandato davvero: senza, l'utente non può
             # capire se «90 giorni» sono arrivati o se la banca ne dà meno.
@@ -721,9 +811,19 @@ async def sync(
                     "repeated": ripetute,
                     "first_date": min(date_ricevute).isoformat() if date_ricevute else None,
                     "last_date": max(date_ricevute).isoformat() if date_ricevute else None,
+                    "bank_balance": float(saldo) if saldo is not None else None,
                 }
             )
         connessione.last_synced_at = adesso
+
+    # Il saldo si fissa dopo aver importato i movimenti, con l'ora di
+    # adesso: tutto ciò che è entrato dalla banca in questo giro è già
+    # dentro il numero che la banca ha dato.
+    for account_id, saldo in saldi_letti.items():
+        conto = conti_savy.get(account_id, current_user.id)
+        if conto is not None:
+            conto.bank_balance = saldo
+            conto.bank_balance_at = adesso
 
     db.commit()
     logger.info(
@@ -757,6 +857,8 @@ async def delete_connection(
 
     if credentials is not None:
         await _chiudi_sessione(EnableBankingClient(credentials), connessione.session_id)
+    for link in connessione.links:
+        _scorda_saldo(db, link.account_id, current_user.id)
     db.delete(connessione)
     db.commit()
     return {"deleted": True}

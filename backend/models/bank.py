@@ -8,7 +8,7 @@ l'ha aperta non permette di leggere niente.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Column, Date, DateTime, ForeignKey, String
+from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, String, true
 from sqlalchemy.orm import relationship
 
 from db.database import Base
@@ -96,5 +96,10 @@ class BankAccountLink(Base):
         String(36), ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True, index=True
     )
     last_synced_on = Column(Date, nullable=True)
+    # Se il saldo del conto di Savy deve seguire quello dichiarato dalla
+    # banca. Acceso di norma; si spegne quando la banca riporta un numero
+    # che non è il saldo del conto — certe carte di credito danno il
+    # debito con il segno rovesciato, o il plafond residuo.
+    use_balance = Column(Boolean, nullable=False, default=True, server_default=true())
 
     connection = relationship("BankConnection", back_populates="links")

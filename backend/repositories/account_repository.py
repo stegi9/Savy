@@ -118,20 +118,54 @@ class AccountRepository:
         Di quanto hanno cambiato il conto i movimenti con data successiva a
         `giorno`, con le stesse regole dei saldi.
         """
-        righe = (
+        return self._effetto(
+            account_id,
             self.db.query(
                 Transaction.account_id,
                 Transaction.transfer_account_id,
                 Transaction.transaction_type,
                 Transaction.amount,
-            )
-            .filter(
+            ).filter(
                 (Transaction.account_id == account_id)
                 | (Transaction.transfer_account_id == account_id),
                 Transaction.transaction_date > giorno,
-            )
-            .all()
+            ),
         )
+
+    def delta_manuali_dal(self, account_id: str, giorno: date) -> Decimal:
+        """
+        Di quanto cambiano il conto i movimenti scritti a mano dal `giorno`
+        in poi che la banca non ha ancora confermato.
+
+        Sono le spese che l'utente ha già fatto e la banca non ha ancora
+        contabilizzato: il suo saldo non le contiene, quello di Savy sì.
+        Quando la banca le manda, l'import le riconosce e dà loro la sua
+        impronta, e da lì escono da questa somma perché sono entrate nel
+        saldo della banca.
+
+        Si guarda la data del movimento e non il momento in cui è stato
+        scritto: quel momento lo segna l'orologio del database, il saldo lo
+        legge quello del server, e mettere a confronto due orologi diversi
+        per stabilire cosa viene prima è una scommessa.
+        """
+        return self._effetto(
+            account_id,
+            self.db.query(
+                Transaction.account_id,
+                Transaction.transfer_account_id,
+                Transaction.transaction_type,
+                Transaction.amount,
+            ).filter(
+                (Transaction.account_id == account_id)
+                | (Transaction.transfer_account_id == account_id),
+                Transaction.provider_transaction_id.is_(None),
+                Transaction.transaction_date >= giorno,
+            ),
+        )
+
+    @staticmethod
+    def _effetto(account_id: str, query) -> Decimal:
+        righe = query.all()
         totale = Decimal("0")
         for da, verso, tipo, importo in righe:
             importo = Decimal(str(importo or 0))

@@ -244,8 +244,11 @@ class _RigaConto extends StatelessWidget {
                 Text(
                   conto.isInvestment
                       ? '${conto.typeLabel} · versati ${Fmt.euro(conto.bookBalance)}'
-                      : '${conto.typeLabel} · ${conto.transactionCount} '
-                          '${conto.transactionCount == 1 ? 'movimento' : 'movimenti'}',
+                      : conto.followsBank
+                          ? '${conto.typeLabel} · saldo dalla banca'
+                              '${conto.bankBalanceAt == null ? '' : ', ${_quando(conto.bankBalanceAt!)}'}'
+                          : '${conto.typeLabel} · ${conto.transactionCount} '
+                              '${conto.transactionCount == 1 ? 'movimento' : 'movimenti'}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: p.ink3),
@@ -277,6 +280,18 @@ class _RigaConto extends StatelessWidget {
                     color: conto.gain < 0 ? p.negative : p.positive,
                   ),
                 )
+              // I movimenti in Savy non tornano con il saldo della banca:
+              // il saldo mostrato è giusto, ma i report contano qualcosa
+              // di troppo o di meno. Si segnala qui, dove si vede subito.
+              else if (conto.bankGap != 0)
+                Text(
+                  'Da controllare',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: p.warn,
+                  ),
+                )
               else
                 const Text(
                   'Modifica',
@@ -292,6 +307,19 @@ class _RigaConto extends StatelessWidget {
       ),
     );
   }
+}
+
+/// «oggi alle 10:30», «ieri alle 18:05», «12/09 alle 9:00».
+String _quando(DateTime d, {DateTime? adesso}) {
+  final ora = '${d.hour}:${d.minute.toString().padLeft(2, '0')}';
+  final oggi = adesso ?? DateTime.now();
+  final giorni = DateTime(oggi.year, oggi.month, oggi.day)
+      .difference(DateTime(d.year, d.month, d.day))
+      .inDays;
+  if (giorni == 0) return 'oggi alle $ora';
+  if (giorni == 1) return 'ieri alle $ora';
+  String due(int n) => n.toString().padLeft(2, '0');
+  return '${due(d.day)}/${due(d.month)} alle $ora';
 }
 
 /// «+4,2%», «−0,8%».
@@ -486,6 +514,10 @@ class _ModuloContoState extends ConsumerState<_ModuloConto> {
   bool get _modifica => widget.conto != null;
   bool get _investimento => _tipo == 'investment';
 
+  /// Il saldo di questo conto lo dà la banca: il campo del saldo non
+  /// avrebbe effetto su quello mostrato, e al suo posto c'è la spiegazione.
+  bool get _segueBanca => widget.conto?.followsBank == true && !_investimento;
+
   @override
   void initState() {
     super.initState();
@@ -532,7 +564,11 @@ class _ModuloContoState extends ConsumerState<_ModuloConto> {
           widget.conto!.id,
           name: nome,
           accountType: _tipo,
-          initialBalance: saldoDiPartenzaPer(widget.conto!, _saldoNumerico),
+          // Con il saldo della banca il campo non c'è: si lascia il saldo
+          // di partenza com'è, invece di ricalcolarlo da un campo nascosto.
+          initialBalance: _segueBanca
+              ? null
+              : saldoDiPartenzaPer(widget.conto!, _saldoNumerico),
           color: Fmt.hex(_colore),
           marketValue: _valoreNumerico,
           setMarketValue:
@@ -548,6 +584,45 @@ class _ModuloContoState extends ConsumerState<_ModuloConto> {
         );
       }
       if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _inCorso = false;
+          _errore = savyErrorMessage(e);
+        });
+      }
+    }
+  }
+
+  /// Porta il saldo dei movimenti a coincidere con quello della banca,
+  /// spostando il saldo di partenza.
+  Future<void> _allinea() async {
+    final conto = widget.conto!;
+    final conferma = await savyConfirm(
+      context,
+      title: 'Allineare i movimenti alla banca?',
+      message: 'Il saldo di partenza di «${conto.name}» cambia di '
+          '${Fmt.euro(-conto.bankGap, signed: true)}, così i movimenti in '
+          'Savy tornano con il saldo della banca. Fallo se la differenza '
+          'viene dal saldo di partenza. Se invece c\'è un movimento '
+          'registrato due volte, cancellalo: allineando resterebbe nei '
+          'report.',
+      confirmLabel: 'Allinea',
+    );
+    if (!conferma) return;
+    setState(() {
+      _inCorso = true;
+      _errore = null;
+    });
+    try {
+      await ref.read(accountsProvider.notifier).modifica(
+            conto.id,
+            initialBalance: saldoDiPartenzaPer(conto, conto.currentBalance),
+          );
+      if (mounted) {
+        Navigator.pop(context);
+        savySnack(context, 'Movimenti allineati al saldo della banca');
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -601,7 +676,11 @@ class _ModuloContoState extends ConsumerState<_ModuloConto> {
     final p = context.savy;
     final nome = _nome.text.trim();
     final valore = _valoreNumerico;
-    final mostrato = _investimento && valore != null ? valore : _saldoNumerico;
+    final mostrato = _segueBanca
+        ? widget.conto!.currentBalance
+        : _investimento && valore != null
+            ? valore
+            : _saldoNumerico;
     final data = widget.conto?.marketValueDate;
     final formatoImporto = [
       FilteringTextInputFormatter.allow(RegExp(r'^-?\d*[.,]?\d{0,2}')),
@@ -690,27 +769,35 @@ class _ModuloContoState extends ConsumerState<_ModuloConto> {
           },
         ),
         const SizedBox(height: 16),
-        SavyFieldLabel(_investimento ? 'Versato finora' : 'Saldo attuale'),
-        TextField(
-          controller: _saldo,
-          keyboardType: const TextInputType.numberWithOptions(
-              decimal: true, signed: true),
-          inputFormatters: formatoImporto,
-          onChanged: (_) => setState(() {}),
-          decoration: const InputDecoration(hintText: '0,00', suffixText: '€'),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          _investimento
-              ? 'Quanto hai messo nell\'investimento. I trasferimenti che '
-                  'registri verso questo conto si sommano da soli.'
-              : _modifica
-                  ? 'Quanto c\'è oggi sul conto, come lo vedi nell\'app della '
-                      'banca. I movimenti già registrati sono compresi.'
-                  : 'Quanto c\'è adesso sul conto: i movimenti che registrerai '
-                      'partiranno da qui.',
-          style: TextStyle(fontSize: 12, color: p.ink3, height: 1.4),
-        ),
+        if (_segueBanca)
+          _SaldoDallaBanca(
+            conto: widget.conto!,
+            onAllinea: _inCorso ? null : _allinea,
+          )
+        else ...[
+          SavyFieldLabel(_investimento ? 'Versato finora' : 'Saldo attuale'),
+          TextField(
+            controller: _saldo,
+            keyboardType: const TextInputType.numberWithOptions(
+                decimal: true, signed: true),
+            inputFormatters: formatoImporto,
+            onChanged: (_) => setState(() {}),
+            decoration:
+                const InputDecoration(hintText: '0,00', suffixText: '€'),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _investimento
+                ? 'Quanto hai messo nell\'investimento. I trasferimenti che '
+                    'registri verso questo conto si sommano da soli.'
+                : _modifica
+                    ? 'Quanto c\'è oggi sul conto, come lo vedi nell\'app della '
+                        'banca. I movimenti già registrati sono compresi.'
+                    : 'Quanto c\'è adesso sul conto: i movimenti che registrerai '
+                        'partiranno da qui.',
+            style: TextStyle(fontSize: 12, color: p.ink3, height: 1.4),
+          ),
+        ],
         if (_investimento) ...[
           const SizedBox(height: 16),
           const SavyFieldLabel('Valore di oggi'),
@@ -809,6 +896,78 @@ class _ModuloContoState extends ConsumerState<_ModuloConto> {
         SizedBox(
             height: math.max(0, MediaQuery.viewInsetsOf(context).bottom - 200)),
       ],
+    );
+  }
+}
+
+/// Il saldo che arriva dalla banca, al posto del campo da compilare.
+///
+/// Se i movimenti in Savy non tornano, lo dice con la cifra e con la causa
+/// più probabile; l'allineamento c'è, ma dopo la spiegazione, perché
+/// allineare un doppione lo nasconde invece di toglierlo.
+class _SaldoDallaBanca extends StatelessWidget {
+  final Account conto;
+  final VoidCallback? onAllinea;
+
+  const _SaldoDallaBanca({required this.conto, required this.onAllinea});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    final scarto = conto.bankGap;
+    final letto = conto.bankBalanceAt;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: p.chip,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.account_balance_outlined, size: 18, color: p.ink2),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Il saldo arriva dalla banca',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: p.ink,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '${Fmt.euro(conto.bankBalance ?? 0)} secondo la banca'
+            '${letto == null ? '' : ', letto ${_quando(letto)}'}. Le spese '
+            'che segni a mano si vedono subito; quando la banca le '
+            'contabilizza, le riconosce invece di aggiungerle di nuovo.',
+            style: TextStyle(fontSize: 12.5, height: 1.45, color: p.ink2),
+          ),
+          if (scarto != 0) ...[
+            const SizedBox(height: 12),
+            Text(
+              'I movimenti in Savy danno ${Fmt.euro(conto.bookBalance)}: '
+              '${Fmt.euro(scarto.abs())} ${scarto < 0 ? 'in meno' : 'in più'} '
+              'della banca. Di solito è un movimento registrato due volte, '
+              'o uno che la banca ha e Savy no: i report lo contano. Se '
+              'invece è sbagliato il saldo di partenza, allinealo.',
+              style: TextStyle(fontSize: 12.5, height: 1.45, color: p.warn),
+            ),
+            const SizedBox(height: 10),
+            SavyPillButton(
+              label: 'Allinea il saldo di partenza',
+              onTap: onAllinea ?? () {},
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

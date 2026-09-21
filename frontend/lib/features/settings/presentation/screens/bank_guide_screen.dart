@@ -285,6 +285,20 @@ class _BankGuideScreenState extends ConsumerState<BankGuideScreen> {
                     'volte, nemmeno se arriva prima da un estratto conto e '
                     'poi dalla banca.',
                   ),
+                  _Testo(
+                    'Neanche se l\'hai scritto a mano: una spesa segnata in '
+                    'Savy e poi mandata dalla banca con un altro nome, o '
+                    'con la data di qualche giorno dopo, è riconosciuta '
+                    'dallo stesso importo. Resta la tua, con il nome e la '
+                    'categoria che avevi scelto.',
+                  ),
+                  _Testo(
+                    'Il saldo del conto è quello della banca, più le spese '
+                    'che hai segnato e la banca non ha ancora '
+                    'contabilizzato. Se i movimenti in Savy non tornano con '
+                    'quel saldo, il conto lo segnala con «Da controllare»: '
+                    'quasi sempre è un movimento registrato due volte.',
+                  ),
                   _Nota(
                     icona: Icons.event_busy_rounded,
                     colore: _coloreBanca,

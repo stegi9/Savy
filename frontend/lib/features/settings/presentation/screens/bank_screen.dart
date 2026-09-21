@@ -13,6 +13,7 @@ import '../../../../core/providers/bank_provider.dart';
 import '../../../../core/services/bank_settings_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/savy_palette.dart';
+import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/savy_widgets.dart';
 import '../../../accounts/presentation/providers/accounts_provider.dart';
 
@@ -430,6 +431,21 @@ class _CollegataState extends ConsumerState<_Collegata> {
     try {
       await ref.read(apiClientProvider).updateBankLink(linkId, accountId);
       ref.invalidate(bankConnectionsProvider);
+      ref.read(accountsProvider.notifier).refresh();
+    } catch (e) {
+      if (mounted) {
+        savySnack(context, savyErrorMessage(e), error: true);
+      }
+    }
+  }
+
+  Future<void> _usaSaldo(String linkId, bool usa) async {
+    try {
+      await ref.read(apiClientProvider).setBankLinkBalance(linkId, usa);
+      ref.invalidate(bankConnectionsProvider);
+      // Il saldo mostrato del conto cambia subito: acceso aspetta il
+      // prossimo aggiornamento, spento torna a quello dei movimenti.
+      ref.read(accountsProvider.notifier).refresh();
     } catch (e) {
       if (mounted) {
         savySnack(context, savyErrorMessage(e), error: true);
@@ -574,6 +590,7 @@ class _CollegataState extends ConsumerState<_Collegata> {
                       for (final a in conti) (a.id, a.name, a.displayColor)
                     ],
                     onAbbina: _abbina,
+                    onUsaSaldo: _usaSaldo,
                     onRinnova: () => _collega(c['aspsp_name'] as String?),
                     onScollega: () => _scollega(c),
                   ),
@@ -644,6 +661,7 @@ class _CardConnessione extends StatelessWidget {
   /// id, nome e colore dei conti di Savy.
   final List<(String, String, Color)> conti;
   final Future<void> Function(String linkId, String? accountId) onAbbina;
+  final Future<void> Function(String linkId, bool usa) onUsaSaldo;
   final VoidCallback onRinnova;
   final VoidCallback onScollega;
 
@@ -651,6 +669,7 @@ class _CardConnessione extends StatelessWidget {
     required this.connessione,
     required this.conti,
     required this.onAbbina,
+    required this.onUsaSaldo,
     required this.onRinnova,
     required this.onScollega,
   });
@@ -751,6 +770,46 @@ class _CardConnessione extends StatelessWidget {
                 ),
               ],
             ),
+            if (conto['account_id'] != null) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Saldo dalla banca',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: p.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          // Spegnerlo serve quando la banca dà un numero che
+                          // non è il saldo: certe carte di credito riportano
+                          // il debito col segno rovesciato.
+                          conto['use_balance'] != false
+                              ? 'Il conto in Savy ha lo stesso saldo della '
+                                  'banca, qualunque cosa succeda ai movimenti.'
+                              : 'Il saldo in Savy è la somma dei movimenti. '
+                                  'Accendilo se non torna con la banca.',
+                          style: TextStyle(
+                              fontSize: 12, height: 1.4, color: p.ink3),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  SavyToggle(
+                    value: conto['use_balance'] != false,
+                    onChanged: (v) => onUsaSaldo(conto['id'] as String, v),
+                  ),
+                ],
+              ),
+            ],
           ],
           const SizedBox(height: 14),
           Row(
@@ -800,6 +859,7 @@ class _Esito extends StatelessWidget {
     final ricevuti = (c['received'] as num?)?.toInt() ?? 0;
     final attesa = (c['pending'] as num?)?.toInt() ?? 0;
     final ripetuti = (c['repeated'] as num?)?.toInt() ?? 0;
+    final saldo = c['bank_balance'] as num?;
     return [
       if (ricevuti == 0)
         '$nome: la banca non ha mandato movimenti dal '
@@ -812,6 +872,8 @@ class _Esito extends StatelessWidget {
         '$attesa ancora da contabilizzare: arriveranno quando la banca li '
             'conferma.',
       if (ripetuti > 0) '$ripetuti ripetuti dalla banca, contati una volta.',
+      if (saldo != null)
+        'Saldo contabile secondo la banca: ${Fmt.euro(saldo.toDouble())}.',
     ].join(' ');
   }
 
@@ -821,6 +883,7 @@ class _Esito extends StatelessWidget {
     final importati = (esito['imported'] as num?)?.toInt() ?? 0;
     final doppi = (esito['skipped_duplicates'] as num?)?.toInt() ?? 0;
     final daRivedere = (esito['needs_review'] as num?)?.toInt() ?? 0;
+    final riconosciuti = (esito['matched_manual'] as num?)?.toInt() ?? 0;
     final scaduti = ((esito['expired'] as List?) ?? const []).cast<String>();
     final errori = ((esito['errors'] as List?) ?? const []).cast<String>();
     final conti = ((esito['accounts'] as List?) ?? const [])
@@ -860,6 +923,13 @@ class _Esito extends StatelessWidget {
               riga('Già presenti, saltati', doppi, p.ink3),
               Divider(height: 1, color: p.stroke),
               riga('Da categorizzare', daRivedere, p.warn),
+              // Prima entravano una seconda volta, e il saldo scendeva di
+              // spese che nessuno aveva fatto due volte.
+              if (riconosciuti > 0) ...[
+                Divider(height: 1, color: p.stroke),
+                riga('Già scritti a mano, riconosciuti', riconosciuti,
+                    p.positive),
+              ],
             ],
           ),
         ),

@@ -68,6 +68,9 @@ class AccountResponse(BaseModel):
     book_balance: float
     market_value: Optional[float] = None
     market_value_date: Optional[str] = None
+    # Per i conti collegati: il saldo letto dalla banca e quando.
+    bank_balance: Optional[float] = None
+    bank_balance_at: Optional[str] = None
     currency: str
     color: Optional[str] = None
     icon: Optional[str] = None

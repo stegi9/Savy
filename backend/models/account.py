@@ -42,6 +42,20 @@ class Account(Base):
     market_value = Column(Numeric(12, 2), nullable=True)
     market_value_date = Column(Date, nullable=True)
 
+    # Solo per i conti collegati alla banca: il saldo contabile che la
+    # banca ha dichiarato all'ultima lettura, e quando l'abbiamo letto.
+    #
+    # Qui il principio «il saldo si ricava dai movimenti» cede il passo,
+    # per la stessa ragione dell'investimento: c'è una fonte più
+    # autorevole dei movimenti che Savy conosce. Un movimento scritto a
+    # mano due volte, un addebito che non arriva, un saldo di partenza
+    # sbagliato di qualche euro, e il conto calcolato si allontana da
+    # quello vero senza che niente lo segnali. Quello della banca no.
+    # Il saldo dei movimenti resta disponibile a parte: la differenza fra
+    # i due è proprio l'errore da cercare.
+    bank_balance = Column(Numeric(12, 2), nullable=True)
+    bank_balance_at = Column(DateTime, nullable=True)
+
     # Aspetto nella lista e nei grafici.
     color = Column(String(7), nullable=True)   # esadecimale, es. #0A84FF
     icon = Column(String(50), nullable=True)

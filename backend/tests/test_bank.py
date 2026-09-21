@@ -54,6 +54,10 @@ def banca(monkeypatch, chiave):
     stato = {
         "chiamate": [],
         "errore": None,
+        # I saldi che la banca dichiara. Spenti di norma: una banca che non
+        # li dà è un caso vero, e i test che non li riguardano restano
+        # quelli di prima.
+        "saldi": None,
         "application": {
             "name": "Savy personale",
             "environment": "PRODUCTION",
@@ -125,6 +129,10 @@ def banca(monkeypatch, chiave):
             })
         if percorso.startswith("/sessions/"):
             return httpx.Response(200, json={})
+        if percorso.startswith("/accounts/") and percorso.endswith("/balances"):
+            if stato["saldi"] is None:
+                return httpx.Response(404, json={"message": "sconosciuto"})
+            return httpx.Response(200, json={"balances": stato["saldi"]})
         if percorso.startswith("/accounts/"):
             indice = int(request.url.params.get("continuation_key") or 0)
             pagine = stato["transazioni"]
