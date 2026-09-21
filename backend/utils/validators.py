@@ -39,19 +39,23 @@ def validate_password_strength(password: str) -> tuple[bool, Optional[str]]:
         Tuple of (is_valid, error_message)
     """
     if len(password) < 8:
-        return False, "Password deve essere di almeno 8 caratteri"
+        return False, "La password deve avere almeno 8 caratteri."
     
     if not re.search(r'[A-Z]', password):
-        return False, "Password deve contenere almeno una lettera maiuscola"
+        return False, "La password deve contenere almeno una lettera maiuscola."
     
     if not re.search(r'[a-z]', password):
-        return False, "Password deve contenere almeno una lettera minuscola"
+        return False, "La password deve contenere almeno una lettera minuscola."
     
     if not re.search(r'[0-9]', password):
-        return False, "Password deve contenere almeno un numero"
+        return False, "La password deve contenere almeno un numero."
     
-    if not re.search(r'[!@#$%^&*(),.?":{}|<>_\-+=\[\]\\;/]', password):
-        return False, "Password deve contenere almeno un carattere speciale"
+    # Qualunque simbolo, non una lista chiusa. Prima valevano solo quelli
+    # della tastiera americana: «€», «'» o «~» venivano rifiutati da chi
+    # era convinto di averne messo uno, con un messaggio che diceva il
+    # contrario di quello che aveva fatto.
+    if not re.search(r'[^A-Za-z0-9\s]', password):
+        return False, "La password deve contenere almeno un simbolo, come ! ? € o #."
     
     return True, None
 

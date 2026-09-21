@@ -19,30 +19,36 @@ class FormValidators {
     return null;
   }
 
-  /// Validate password strength
+  /// I requisiti della password, come li chiede il server.
+  ///
+  /// Devono restare identici a `validate_password_strength` nel backend:
+  /// se l'app ne chiede meno, l'utente scopre il requisito mancante solo
+  /// dopo aver inviato il modulo; se ne chiede di più, rifiuta password
+  /// che il server accetterebbe.
   static String? password(String? value) {
     if (value == null || value.isEmpty) {
-      return 'Password è obbligatoria';
+      return 'Scegli una password.';
     }
 
     if (value.length < 8) {
-      return 'Password deve essere di almeno 8 caratteri';
+      return 'La password deve avere almeno 8 caratteri.';
     }
 
     if (!value.contains(RegExp(r'[A-Z]'))) {
-      return 'Password deve contenere almeno una lettera maiuscola';
+      return 'La password deve contenere almeno una lettera maiuscola.';
     }
 
     if (!value.contains(RegExp(r'[a-z]'))) {
-      return 'Password deve contenere almeno una lettera minuscola';
+      return 'La password deve contenere almeno una lettera minuscola.';
     }
 
     if (!value.contains(RegExp(r'[0-9]'))) {
-      return 'Password deve contenere almeno un numero';
+      return 'La password deve contenere almeno un numero.';
     }
 
-    if (!value.contains(RegExp(r'[!@#$%^&*(),.?":{}|<>_\-+=\[\]\\;/]'))) {
-      return 'Password deve contenere almeno un carattere speciale';
+    // Qualunque simbolo, come sul server: «€» e «'» contano.
+    if (!value.contains(RegExp(r'[^A-Za-z0-9\s]'))) {
+      return 'La password deve contenere almeno un simbolo, come ! ? € o #.';
     }
 
     return null;

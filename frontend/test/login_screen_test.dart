@@ -121,8 +121,8 @@ void main() {
     await tester.enterText(
         find.widgetWithText(TextField, 'nome@esempio.it'), 'm@r.it');
     final password = find.widgetWithText(TextField, '••••••••');
-    await tester.enterText(password.first, 'password123');
-    await tester.enterText(password.last, 'password124');
+    await tester.enterText(password.first, 'Password123!');
+    await tester.enterText(password.last, 'Password124!');
     await tester.tap(find.widgetWithText(FilledButton, 'Crea account'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
@@ -182,5 +182,34 @@ void main() {
       find.textContaining("Se avevi creato l'account con Google"),
       findsOneWidget,
     );
+  });
+
+  testWidgets(
+      'in registrazione una password debole dice cosa manca, '
+      'senza chiamare il server', (tester) async {
+    await pumpWidgetApp(tester, app());
+    await tester.tap(find.text('Registrati').first);
+    await tester.pumpAndSettle();
+
+    // I requisiti sono scritti prima di sbagliare.
+    expect(find.textContaining('almeno 8 caratteri'), findsOneWidget);
+
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Nome e cognome'), 'Mario Rossi');
+    await tester.enterText(
+        find.widgetWithText(TextField, 'nome@esempio.it'), 'm@r.it');
+    final password = find.widgetWithText(TextField, '••••••••');
+    // Il caso del messaggio generico: otto caratteri, nessuna maiuscola.
+    await tester.enterText(password.first, 'ciao1234');
+    await tester.enterText(password.last, 'ciao1234');
+    await tester.tap(find.widgetWithText(FilledButton, 'Crea account'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(
+      find.text('La password deve contenere almeno una lettera maiuscola.'),
+      findsOneWidget,
+    );
+    expect(find.text('Registrazione non riuscita. Riprova.'), findsNothing);
   });
 }

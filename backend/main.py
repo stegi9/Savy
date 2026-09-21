@@ -2,6 +2,8 @@
 FastAPI application entry point - REFACTORED with MySQL + Repository-Service-Controller pattern.
 """
 from fastapi import FastAPI, Request, Depends
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from contextlib import asynccontextmanager
@@ -10,6 +12,7 @@ import structlog
 from sqlalchemy.orm import Session
 
 from config import settings
+from utils.errori_validazione import frase
 from db.database import init_db, get_db
 from api.routes import (
     account_router,
@@ -158,6 +161,36 @@ app.add_middleware(SecurityHeadersMiddleware, hsts_seconds=hsts_per_ambiente())
 # ============================================================================
 # EXCEPTION HANDLERS
 # ============================================================================
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    """
+    Un modulo non valido, detto in una frase.
+
+    Senza questo gestore `detail` era la lista di Pydantic, e l'app —
+    che mostra `detail` solo quando è una frase — diceva «Registrazione
+    non riuscita» a chi aveva solo dimenticato una maiuscola nella
+    password. Vedi utils/errori_validazione.
+    """
+    errori = exc.errors()
+    logger.info(
+        "validation_error",
+        path=request.url.path,
+        fields=[".".join(str(p) for p in e.get("loc", ())) for e in errori],
+    )
+    return JSONResponse(
+        status_code=422,
+        content={
+            "success": False,
+            "detail": frase(errori),
+            # Il valore inserito non torna indietro: per la password
+            # sarebbe rimandarla in chiaro in ogni risposta d'errore.
+            "errors": jsonable_encoder(
+                [{k: v for k, v in e.items() if k != "input"} for e in errori]
+            ),
+        },
+    )
+
 
 @app.exception_handler(SavyException)
 async def savy_exception_handler(request: Request, exc: SavyException):

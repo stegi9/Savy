@@ -43,6 +43,15 @@ String savyErrorMessage(Object errore,
     if (dati is Map && dati['detail'] is String) {
       return dati['detail'] as String;
     }
+    // Un modulo non valido, dalla forma predefinita di FastAPI: una lista
+    // di errori. Il server ora la traduce in una frase, ma un backend non
+    // ancora aggiornato la manda ancora così, e il motivo vero — «manca
+    // una maiuscola» — va mostrato lo stesso invece del ripiego.
+    if (dati is Map && dati['detail'] is List) {
+      final primo = (dati['detail'] as List).whereType<Map>().firstOrNull;
+      final testo = primo?['msg']?.toString().replaceFirst('Value error, ', '');
+      if (testo != null && testo.isNotEmpty) return testo;
+    }
   }
   final match =
       RegExp(r'"detail"\s*:\s*"([^"]+)"').firstMatch(errore.toString());

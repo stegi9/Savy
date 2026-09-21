@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/providers/app_providers.dart';
 import '../../../../core/providers/auth_provider.dart';
 import '../../../../core/theme/savy_palette.dart';
+import '../../../../core/utils/form_validators.dart';
 import '../../../../core/widgets/savy_widgets.dart';
 import '../widgets/accesso_google.dart';
 
@@ -94,9 +95,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       savySnack(context, 'Compila tutti i campi', error: true);
       return;
     }
-    if (_passwordController.text.length < 6) {
-      savySnack(context, 'Password troppo corta (min 6 caratteri)',
-          error: true);
+    // Gli stessi requisiti del server, controllati prima di inviare:
+    // prima l'app chiedeva sei caratteri e il server ne voleva otto, con
+    // maiuscola, numero e simbolo, e l'utente scopriva il resto solo da
+    // un «Registrazione non riuscita» che non diceva perché.
+    final problema = FormValidators.password(_passwordController.text);
+    if (problema != null) {
+      savySnack(context, problema, error: true);
       return;
     }
     if (_passwordController.text != _confermaController.text) {
@@ -312,8 +317,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               Padding(
                                 padding: const EdgeInsets.fromLTRB(2, 14, 2, 0),
                                 child: Text(
-                                  'Creando l\'account accetti i Termini di '
-                                  'servizio e l\'Informativa privacy.',
+                                  'La password deve avere almeno 8 caratteri, '
+                                  'con una maiuscola, una minuscola, un '
+                                  'numero e un simbolo. Creando l\'account '
+                                  'accetti i Termini di servizio e '
+                                  'l\'Informativa privacy.',
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     height: 1.5,
