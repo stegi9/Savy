@@ -22,7 +22,7 @@ torna solo nella risposta all'app e non compare in nessun URL.
 """
 import secrets
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import Optional, Tuple
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -158,11 +158,12 @@ async def callback(
         return _fallito(db, attesa, e.message)
 
     try:
-        utente = _utente_per(db, profilo)
+        utente, nuovo = _utente_per(db, profilo)
     except GoogleOAuthError as e:
         return _fallito(db, attesa, e.message)
 
     attesa.user_id = utente.id
+    attesa.new_user = nuovo
     attesa.error = None
     db.commit()
 
@@ -189,8 +190,8 @@ def _fallito(db: Session, attesa: GoogleAuthRequest, messaggio: str) -> HTMLResp
     )
 
 
-def _utente_per(db: Session, profilo: ProfiloGoogle) -> User:
-    """Chi sta entrando: lo stesso di prima, o uno nuovo."""
+def _utente_per(db: Session, profilo: ProfiloGoogle) -> Tuple[User, bool]:
+    """Chi sta entrando: lo stesso di prima, o uno nuovo (il secondo valore)."""
     repo = UserRepository(db)
 
     # Prima il «sub»: è l'unica cosa che Google garantisce stabile. Chi
@@ -201,7 +202,7 @@ def _utente_per(db: Session, profilo: ProfiloGoogle) -> User:
         if utente.email != profilo.email and profilo.email_verified:
             utente.email = profilo.email
             db.commit()
-        return utente
+        return utente, False
 
     esistente = repo.get_by_email(profilo.email)
     if esistente is not None:
@@ -217,7 +218,7 @@ def _utente_per(db: Session, profilo: ProfiloGoogle) -> User:
         esistente.email_verified = True
         db.commit()
         logger.info("google_collegato_a_account_esistente", user_id=esistente.id)
-        return esistente
+        return esistente, False
 
     if not profilo.email_verified:
         raise GoogleOAuthError(
@@ -236,7 +237,7 @@ def _utente_per(db: Session, profilo: ProfiloGoogle) -> User:
         # Un indirizzo che Google ha verificato è verificato: chiedere
         # all'utente di confermarlo un'altra volta non aggiunge niente.
         email_verified=True,
-    )
+    ), True
 
 
 class SessionRequest(BaseModel):
@@ -283,6 +284,7 @@ async def session(
 
     access_token = create_access_token(data={"sub": utente.id})
     refresh_token = SessionService(db).issue(utente, attesa.device_name)
+    nuovo = bool(attesa.new_user)
     # La riga ha finito il suo lavoro: lasciarla in giro vorrebbe dire
     # lasciare in giro un modo per farsi dare un'altra sessione.
     db.delete(attesa)
@@ -296,4 +298,6 @@ async def session(
         "token_type": "bearer",
         "expires_in": 15 * 60,
         "user_id": utente.id,
+        # L'app apre i primi passi solo a chi l'account l'ha appena creato.
+        "new_user": nuovo,
     }

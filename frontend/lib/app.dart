@@ -25,6 +25,7 @@ import 'features/reports/presentation/screens/spending_report_screen.dart';
 import 'features/chat/presentation/screens/chat_screen.dart';
 import 'features/analytics/presentation/screens/deep_dive_screen.dart';
 import 'features/onboarding/presentation/screens/onboarding_screen.dart';
+import 'features/onboarding/presentation/screens/primi_passi_screen.dart';
 
 import 'core/providers/preferences_provider.dart';
 import 'core/providers/auth_provider.dart';
@@ -99,7 +100,8 @@ final routerProvider = Provider<GoRouter>((ref) {
 
       if (auth.isAuthenticated &&
           (percorso == '/login' || percorso == '/onboarding')) {
-        return '/dashboard';
+        // Chi ha appena creato l'account passa dai primi passi.
+        return ref.read(primiPassiProvider) ? '/benvenuto' : '/dashboard';
       }
 
       return null;
@@ -130,6 +132,12 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/',
         redirect: (context, state) => '/dashboard',
+      ),
+      // Fuori dalla barra di navigazione: è una procedura da cui si parte
+      // verso le varie sezioni e a cui si torna.
+      GoRoute(
+        path: '/benvenuto',
+        builder: (context, state) => const PrimiPassiScreen(),
       ),
       // Fuori dalla barra di navigazione: è un modulo a tutto schermo, con
       // «Annulla» e «Salva» in alto.

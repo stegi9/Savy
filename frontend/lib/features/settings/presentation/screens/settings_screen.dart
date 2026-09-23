@@ -10,6 +10,7 @@ import '../../../../core/providers/bank_provider.dart';
 import '../../../../core/providers/auth_provider.dart';
 import '../../../../core/providers/preferences_provider.dart';
 import '../../../../core/theme/savy_palette.dart';
+import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/savy_widgets.dart';
 import '../../../accounts/presentation/providers/accounts_provider.dart';
@@ -186,6 +187,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               titolo: 'Regole di categorizzazione',
               dettaglio: 'Assegna la categoria dal nome dell\'esercente',
               onTap: () => context.push('/settings/rules'),
+            ),
+            _Sezione(
+              icona: Icons.flag_outlined,
+              colore: AppColors.primary,
+              titolo: 'Guida ai primi passi',
+              dettaglio: 'AI, banca, file, categorie, trasferimenti e report',
+              onTap: () => context.push('/benvenuto'),
             ),
             _Sezione(
               icona: Icons.language_rounded,

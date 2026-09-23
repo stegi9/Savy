@@ -114,3 +114,31 @@ class OnboardingNotifier extends Notifier<bool> {
     state = true;
   }
 }
+
+/// Vero quando c'è da mostrare la guida ai primi passi: dalla registrazione
+/// finché l'utente non la finisce o la salta.
+///
+/// Sta nelle SharedPreferences per lo stesso motivo dell'introduzione: il
+/// router la legge in modo sincrono, al ritorno dal login.
+final primiPassiProvider =
+    NotifierProvider<PrimiPassiNotifier, bool>(PrimiPassiNotifier.new);
+
+class PrimiPassiNotifier extends Notifier<bool> {
+  static const _chiave = 'primi_passi_da_mostrare';
+
+  @override
+  bool build() =>
+      ref.watch(sharedPreferencesProvider).getBool(_chiave) ?? false;
+
+  /// Da chiamare prima del login di un account appena creato, così il
+  /// router porta ai primi passi invece che alla dashboard.
+  Future<void> daMostrare() async {
+    await ref.read(sharedPreferencesProvider).setBool(_chiave, true);
+    state = true;
+  }
+
+  Future<void> completa() async {
+    await ref.read(sharedPreferencesProvider).setBool(_chiave, false);
+    state = false;
+  }
+}

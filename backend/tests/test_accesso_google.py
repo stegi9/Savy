@@ -316,3 +316,27 @@ def test_chi_entra_solo_con_google_non_entra_con_una_password(test_client, finto
         json={"email": "mario@example.com", "password": "QualunqueCosa1!"},
     )
     assert risposta.status_code == 401
+
+
+def test_l_app_sa_se_l_account_e_appena_nato(test_client, finto_google):
+    # Serve all'app per aprire i primi passi solo a chi è appena arrivato.
+    for atteso in (True, False):
+        avvio = _avvia(test_client)
+        test_client.get(f"/api/v1/auth/google/callback?state={avvio['state']}&code=c")
+        assert _entra(test_client, avvio).json()["new_user"] is atteso
+
+
+def test_collegarsi_a_un_account_esistente_non_e_un_account_nuovo(
+    test_client, finto_google
+):
+    test_client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "mario@example.com",
+            "password": "TestPass123!",
+            "full_name": "Mario",
+        },
+    )
+    avvio = _avvia(test_client)
+    test_client.get(f"/api/v1/auth/google/callback?state={avvio['state']}&code=c")
+    assert _entra(test_client, avvio).json()["new_user"] is False

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/providers/app_providers.dart';
 import '../../../../core/providers/auth_provider.dart';
+import '../../../../core/providers/preferences_provider.dart';
 import '../../../../core/theme/savy_palette.dart';
 import '../../../../core/utils/form_validators.dart';
 import '../../../../core/widgets/savy_widgets.dart';
@@ -79,13 +80,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   /// Entra con la sessione che il server ha emesso dopo Google.
   Future<void> _entraConGoogle(Map<String, dynamic> sessione) async {
+    final nuovo = sessione['new_user'] == true;
+    if (nuovo) await ref.read(primiPassiProvider.notifier).daMostrare();
     await ref.read(authStateProvider.notifier).login(
           sessione['access_token'] as String,
           sessione['user_id'] as String? ?? '',
           refreshToken: sessione['refresh_token'] as String?,
         );
     ref.invalidate(dashboardDataProvider);
-    if (mounted) context.go('/dashboard');
+    if (mounted) context.go(nuovo ? '/benvenuto' : '/dashboard');
   }
 
   Future<void> _register() async {
@@ -122,6 +125,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       final userId = response['user_id'] as String? ?? '';
       final refreshToken = response['refresh_token'] as String?;
 
+      await ref.read(primiPassiProvider.notifier).daMostrare();
       await ref
           .read(authStateProvider.notifier)
           .login(token, userId, refreshToken: refreshToken);
@@ -131,7 +135,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       await Future.delayed(const Duration(milliseconds: 500));
       if (mounted) {
         ref.invalidate(dashboardDataProvider);
-        context.go('/dashboard');
+        context.go('/benvenuto');
       }
     } catch (e) {
       if (mounted) {

@@ -17,7 +17,7 @@ import hashlib
 import secrets
 from datetime import datetime
 
-from sqlalchemy import Column, DateTime, ForeignKey, String
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, String
 
 from db.database import Base
 
@@ -50,4 +50,7 @@ class GoogleAuthRequest(Base):
         String(36), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=True
     )
     error = Column(String(255), nullable=True)
+    # Vero se l'account è nato con questo accesso: l'app lo usa per
+    # accompagnare il nuovo utente nei primi passi.
+    new_user = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

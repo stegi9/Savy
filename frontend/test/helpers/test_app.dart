@@ -68,6 +68,10 @@ Widget testApp(
         '/bills',
         '/accounts',
         '/analytics/deep-dive',
+        '/settings/ai',
+        '/settings/bank',
+        '/settings/bank/guida',
+        '/settings/rules',
         '/reset-password',
       ])
         GoRoute(path: p, builder: (_, __) => Text('pagina $p')),
