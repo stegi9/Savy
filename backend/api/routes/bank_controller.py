@@ -49,6 +49,7 @@ from services.enable_banking import (
     optional_bank_credentials,
     riga_da_transazione,
     saldo_contabile,
+    saldo_disponibile,
 )
 from services.import_service import (
     PREFISSO_BANCA,
@@ -648,6 +649,116 @@ async def update_link(
     db.commit()
     db.refresh(link)
     return _connessione(link.connection)
+
+
+@router.post("/links/{link_id}/balance")
+async def align_balance(
+    link_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    credentials: BankCredentials = Depends(bank_credentials),
+):
+    """
+    Rilegge adesso il saldo di un conto della banca e ci allinea Savy.
+
+    Quando non si può, risponde perché invece di tacere: il saldo automatico
+    si ferma in silenzio in più casi, e l'utente vede solo due numeri
+    diversi senza sapere quale dei casi è il suo.
+    """
+    link = (
+        db.query(BankAccountLink)
+        .filter(BankAccountLink.id == link_id, BankAccountLink.user_id == current_user.id)
+        .first()
+    )
+    if link is None:
+        raise HTTPException(status_code=404, detail="Conto della banca non trovato")
+
+    servizio = AccountService(db)
+    conto = servizio.repo.get(link.account_id, current_user.id) if link.account_id else None
+    if conto is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Questo conto della banca non è abbinato a un conto di Savy: "
+            "sceglilo nel riquadro, poi riallinea.",
+        )
+    if link.connection.valid_until <= datetime.utcnow():
+        raise HTTPException(
+            status_code=400,
+            detail="Il consenso è scaduto: ricollega la banca, poi riallinea.",
+        )
+
+    prima = servizio.describe(conto)["current_balance"]
+    # L'utente l'ha chiesto ed è davanti all'app: per la banca è presente,
+    # e la lettura non consuma quelle concesse all'aggiornamento automatico.
+    psu = None
+    if request.client:
+        psu = {
+            "Psu-Ip-Address": request.client.host,
+            "Psu-User-Agent": request.headers.get("user-agent", "")[:255],
+        }
+    try:
+        saldi = await EnableBankingClient(credentials).balances(link.uid, psu)
+    except EnableBankingError as e:
+        raise _errore(e)
+    contabile = saldo_contabile(saldi)
+    disponibile = saldo_disponibile(saldi)
+
+    altri = (
+        db.query(BankAccountLink)
+        .filter(
+            BankAccountLink.user_id == current_user.id,
+            BankAccountLink.account_id == conto.id,
+            BankAccountLink.use_balance.is_(True),
+            BankAccountLink.id != link.id,
+        )
+        .count()
+    )
+    motivo = None
+    if contabile is None:
+        motivo = (
+            "La banca non ha dato il saldo di questo conto. Il saldo in Savy "
+            "resta la somma dei movimenti: se non torna, correggi il saldo di "
+            "partenza del conto."
+        )
+    elif not link.use_balance:
+        motivo = (
+            "Su questo conto «Saldo dalla banca» è spento, quindi Savy usa la "
+            "somma dei movimenti. Accendilo per seguire il saldo della banca."
+        )
+    elif altri:
+        motivo = (
+            "Allo stesso conto di Savy è abbinato anche un altro conto della "
+            "banca: i due saldi andrebbero sommati, e Savy non lo fa. Abbina "
+            "ogni conto della banca a un conto di Savy diverso."
+        )
+    elif conto.account_type == "investment":
+        motivo = (
+            "Per un investimento il saldo è il valore di mercato che scrivi "
+            "tu, non quello della banca."
+        )
+
+    if motivo is None:
+        conto.bank_balance = contabile
+        conto.bank_balance_at = datetime.utcnow()
+        db.commit()
+        db.refresh(conto)
+
+    logger.info(
+        "bank_balance_aligned",
+        user_id=current_user.id,
+        aligned=motivo is None,
+        has_booked=contabile is not None,
+    )
+    return {
+        "aligned": motivo is None,
+        "reason": motivo,
+        "account_name": conto.name,
+        "booked": float(contabile) if contabile is not None else None,
+        "available": float(disponibile) if disponibile is not None else None,
+        "savy_before": prima,
+        "savy_after": servizio.describe(conto)["current_balance"],
+    }
 
 
 @router.post("/sync")

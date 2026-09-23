@@ -321,6 +321,28 @@ def saldo_contabile(saldi: list) -> Optional[Decimal]:
     return next(iter(per_tipo.values())) if len(per_tipo) == 1 else None
 
 
+def saldo_disponibile(saldi: list) -> Optional[Decimal]:
+    """
+    Il saldo disponibile, se la banca lo dà.
+
+    Savy non lo usa, ma è quello che molte app delle banche mostrano per
+    primo: serve a spiegare all'utente perché i due numeri non coincidono.
+    """
+    for tipo in ("ITAV", "CLAV"):
+        for voce in saldi:
+            if not isinstance(voce, dict):
+                continue
+            if str(voce.get("balance_type") or "").upper() != tipo:
+                continue
+            try:
+                valore = Decimal(str((voce.get("balance_amount") or {}).get("amount")))
+            except (InvalidOperation, TypeError):
+                continue
+            if valore.is_finite():
+                return valore
+    return None
+
+
 @dataclass
 class RigaBanca:
     """Un movimento bancario tradotto nella forma che l'import si aspetta."""

@@ -832,6 +832,13 @@ class ApiClient {
     await _dio.put('/bank/links/$linkId', data: {'use_balance': useBalance});
   }
 
+  /// Rilegge adesso il saldo di un conto della banca e ci allinea Savy.
+  /// Risponde con i saldi letti e, se non ha potuto allineare, il perché.
+  Future<Map<String, dynamic>> alignBankBalance(String linkId) async {
+    final response = await _dio.post('/bank/links/$linkId/balance');
+    return (response.data as Map).cast<String, dynamic>();
+  }
+
   /// Scarica i movimenti nuovi. `manual` dice alla banca che l'utente è
   /// davanti all'app, e in quel caso il limite di letture non si applica.
   Future<Map<String, dynamic>> syncBank({bool manual = false}) async {

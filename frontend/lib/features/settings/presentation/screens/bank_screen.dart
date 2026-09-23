@@ -453,6 +453,32 @@ class _CollegataState extends ConsumerState<_Collegata> {
     }
   }
 
+  Future<void> _riallinea(String linkId) async {
+    final Map<String, dynamic> esito;
+    try {
+      esito = await ref.read(apiClientProvider).alignBankBalance(linkId);
+    } catch (e) {
+      if (mounted) {
+        savySnack(
+            context,
+            savyErrorMessage(
+                e,
+                'Non riesco a leggere il saldo. '
+                'Riprova.'),
+            error: true);
+      }
+      return;
+    }
+    if (esito['aligned'] == true) {
+      ref.read(accountsProvider.notifier).refresh();
+    }
+    if (!mounted) return;
+    await showSavySheet<void>(
+      context,
+      builder: (_) => _EsitoRiallineamento(esito: esito),
+    );
+  }
+
   Future<void> _scollega(Map<String, dynamic> connessione) async {
     final nome = connessione['aspsp_name'] as String? ?? 'questa banca';
     final ok = await savyConfirm(
@@ -591,6 +617,7 @@ class _CollegataState extends ConsumerState<_Collegata> {
                     ],
                     onAbbina: _abbina,
                     onUsaSaldo: _usaSaldo,
+                    onRiallinea: _riallinea,
                     onRinnova: () => _collega(c['aspsp_name'] as String?),
                     onScollega: () => _scollega(c),
                   ),
@@ -662,6 +689,7 @@ class _CardConnessione extends StatelessWidget {
   final List<(String, String, Color)> conti;
   final Future<void> Function(String linkId, String? accountId) onAbbina;
   final Future<void> Function(String linkId, bool usa) onUsaSaldo;
+  final Future<void> Function(String linkId) onRiallinea;
   final VoidCallback onRinnova;
   final VoidCallback onScollega;
 
@@ -670,6 +698,7 @@ class _CardConnessione extends StatelessWidget {
     required this.conti,
     required this.onAbbina,
     required this.onUsaSaldo,
+    required this.onRiallinea,
     required this.onRinnova,
     required this.onScollega,
   });
@@ -809,6 +838,17 @@ class _CardConnessione extends StatelessWidget {
                   ),
                 ],
               ),
+              if (!scaduto) ...[
+                const SizedBox(height: 8),
+                // Il saldo si rilegge da solo al massimo due volte al
+                // giorno: questo lo rilegge adesso, e se non può dice
+                // perché, invece di lasciare due numeri diversi senza
+                // spiegazione.
+                SavyLink(
+                  label: 'Riallinea il saldo',
+                  onTap: () => onRiallinea(conto['id'] as String),
+                ),
+              ],
             ],
           ],
           const SizedBox(height: 14),
@@ -1348,6 +1388,88 @@ class _Nota extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Com'è andato il riallineamento: i numeri letti e, se serve, il perché.
+class _EsitoRiallineamento extends StatelessWidget {
+  final Map<String, dynamic> esito;
+
+  const _EsitoRiallineamento({required this.esito});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    final allineato = esito['aligned'] == true;
+    final contabile = (esito['booked'] as num?)?.toDouble();
+    final disponibile = (esito['available'] as num?)?.toDouble();
+    final prima = (esito['savy_before'] as num?)?.toDouble();
+    final dopo = (esito['savy_after'] as num?)?.toDouble();
+    final motivo = esito['reason'] as String?;
+
+    Widget riga(String etichetta, String valore) => Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(etichetta,
+                    style: TextStyle(fontSize: 14, color: p.ink2)),
+              ),
+              Text(
+                valore,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: p.ink,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SavySheetHeader(
+          title: allineato ? 'Saldo riallineato' : 'Saldo non riallineato',
+        ),
+        if (contabile != null)
+          riga('Saldo contabile della banca', Fmt.euro(contabile)),
+        if (prima != null && dopo != null)
+          riga(
+            'Saldo di ${esito['account_name'] ?? 'Savy'}',
+            allineato && prima != dopo
+                ? '${Fmt.euro(prima)} → ${Fmt.euro(dopo)}'
+                : Fmt.euro(dopo),
+          ),
+        if (motivo != null) ...[
+          const SizedBox(height: 6),
+          Text(motivo,
+              style: TextStyle(fontSize: 14, height: 1.45, color: p.ink2)),
+        ],
+        // La differenza che l'utente vede più spesso: l'app della banca
+        // mette in evidenza il disponibile, che conta anche i pagamenti
+        // non ancora contabilizzati.
+        if (disponibile != null &&
+            contabile != null &&
+            (disponibile - contabile).abs() >= 0.01) ...[
+          const SizedBox(height: 10),
+          Text(
+            'L\'app della banca può mostrare il saldo disponibile, '
+            '${Fmt.euro(disponibile)}: comprende i pagamenti non ancora '
+            'contabilizzati, e a volte il fido. Savy segue il contabile, e '
+            'quei pagamenti entrano quando la banca li registra.',
+            style: TextStyle(fontSize: 13, height: 1.45, color: p.ink3),
+          ),
+        ],
+        const SizedBox(height: 18),
+        SavyPrimaryButton(
+          label: 'Ok',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
     );
   }
 }

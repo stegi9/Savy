@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:savy_frontend/core/providers/app_providers.dart';
 import 'package:savy_frontend/core/providers/bank_provider.dart';
+import 'package:savy_frontend/core/services/api_client.dart';
 import 'package:savy_frontend/core/services/bank_settings_service.dart';
 import 'package:savy_frontend/features/settings/presentation/screens/bank_screen.dart';
 
@@ -13,6 +15,20 @@ class _FakeBankSettings extends BankSettingsNotifier {
 
   @override
   Future<BankSettings> build() async => impostazioni;
+}
+
+/// Risponde al riallineamento del saldo come il backend.
+class _ApiFinta extends ApiClient {
+  final Map<String, dynamic> esito;
+  final riallineati = <String>[];
+
+  _ApiFinta(this.esito) : super(baseUrl: 'http://test');
+
+  @override
+  Future<Map<String, dynamic>> alignBankBalance(String linkId) async {
+    riallineati.add(linkId);
+    return esito;
+  }
 }
 
 void main() {
@@ -88,5 +104,75 @@ void main() {
       find.text('Ho due conti da collegare, come faccio?'),
       findsOneWidget,
     );
+  });
+
+  Future<_ApiFinta> apriCollegata(
+      WidgetTester tester, Map<String, dynamic> esito) async {
+    final api = _ApiFinta(esito);
+    await pumpApp(
+      tester,
+      const BankScreen(),
+      overrides: [
+        apiClientProvider.overrideWithValue(api),
+        bankSettingsProvider.overrideWith(() => _FakeBankSettings(
+              const BankSettings(
+                appId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+                privateKey: '-----BEGIN PRIVATE KEY-----',
+              ),
+            )),
+        bankConnectionsProvider.overrideWith((ref) => Future.value([
+              {
+                'id': 'c1',
+                'aspsp_name': 'UniCredit',
+                'expired': false,
+                'days_left': 170,
+                'accounts': [
+                  {'id': 'l1', 'name': 'Conto', 'account_id': 'acc-1'},
+                ],
+              },
+            ])),
+      ],
+    );
+    return api;
+  }
+
+  testWidgets('riallinea il saldo e spiega il disponibile della banca',
+      (tester) async {
+    final api = await apriCollegata(tester, {
+      'aligned': true,
+      'reason': null,
+      'account_name': 'Intesa',
+      'booked': 1234.56,
+      'available': 1300.0,
+      'savy_before': 1200.5,
+      'savy_after': 1234.56,
+    });
+
+    await tester.tap(find.text('Riallinea il saldo'));
+    await tester.pumpAndSettle();
+
+    expect(api.riallineati, ['l1']);
+    expect(find.text('Saldo riallineato'), findsOneWidget);
+    expect(find.text('Saldo contabile della banca'), findsOneWidget);
+    expect(find.textContaining('saldo disponibile'), findsOneWidget);
+  });
+
+  testWidgets('quando non può riallineare dice perché', (tester) async {
+    await apriCollegata(tester, {
+      'aligned': false,
+      'reason': 'La banca non ha dato il saldo di questo conto.',
+      'account_name': 'Intesa',
+      'booked': null,
+      'available': null,
+      'savy_before': 1200.5,
+      'savy_after': 1200.5,
+    });
+
+    await tester.tap(find.text('Riallinea il saldo'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Saldo non riallineato'), findsOneWidget);
+    expect(find.text('La banca non ha dato il saldo di questo conto.'),
+        findsOneWidget);
   });
 }

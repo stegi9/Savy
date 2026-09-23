@@ -429,3 +429,79 @@ def test_un_vecchio_doppione_non_sposta_il_saldo_della_banca(
     assert descritto["current_balance"] == 1000.00
     # Il saldo dei movimenti invece lo vede: è così che l'app lo segnala.
     assert descritto["book_balance"] == -62.40
+
+
+# ---------------------------------------------------------------------------
+# Riallineare a richiesta
+# ---------------------------------------------------------------------------
+
+
+def _riallinea(client, headers, link):
+    return client.post(f"/api/v1/bank/links/{link}/balance", headers=headers)
+
+
+def test_riallineare_porta_savy_al_saldo_della_banca(test_client, intestazioni, banca):
+    conto, link = _abbina(test_client, intestazioni)
+    banca["saldi"] = [_voce("ITAV", "1300.00"), _voce("ITBD", "1234.56")]
+
+    r = _riallinea(test_client, intestazioni, link)
+
+    assert r.status_code == 200, r.text
+    esito = r.json()
+    assert esito["aligned"] is True
+    assert esito["reason"] is None
+    assert esito["booked"] == 1234.56
+    # Il disponibile si mostra per spiegare la differenza con l'app della
+    # banca, ma non si usa.
+    assert esito["available"] == 1300.00
+    assert esito["savy_after"] == 1234.56
+    assert _descrivi(test_client, intestazioni, conto)["current_balance"] == 1234.56
+
+
+def test_senza_saldo_dalla_banca_dice_perche(test_client, intestazioni, banca):
+    conto, link = _abbina(test_client, intestazioni)
+    banca["saldi"] = []
+    prima = _descrivi(test_client, intestazioni, conto)["current_balance"]
+
+    esito = _riallinea(test_client, intestazioni, link).json()
+
+    assert esito["aligned"] is False
+    assert "non ha dato il saldo" in esito["reason"]
+    assert _descrivi(test_client, intestazioni, conto)["current_balance"] == prima
+
+
+def test_con_il_saldo_spento_non_lo_riaccende_di_nascosto(
+    test_client, intestazioni, banca
+):
+    conto, link = _abbina(test_client, intestazioni, use_balance=False)
+    banca["saldi"] = [_voce("ITBD", "999.00")]
+
+    esito = _riallinea(test_client, intestazioni, link).json()
+
+    assert esito["aligned"] is False
+    assert "spento" in esito["reason"]
+    assert esito["booked"] == 999.00
+    assert _descrivi(test_client, intestazioni, conto)["bank_balance"] is None
+
+
+def test_un_conto_non_abbinato_non_si_riallinea(test_client, intestazioni, banca):
+    collegamento = _collega(test_client, intestazioni)
+    [conto_banca] = collegamento["accounts"]
+
+    r = _riallinea(test_client, intestazioni, conto_banca["id"])
+
+    assert r.status_code == 400
+    assert "non è abbinato" in r.json()["detail"]
+
+
+def test_il_conto_di_un_altro_non_si_riallinea(
+    test_client, intestazioni, banca, crea_utente
+):
+    _, link = _abbina(test_client, intestazioni)
+    # Il token è dell'estraneo; le credenziali della banca restano quelle
+    # della prova, perché si vuole vedere il controllo sul proprietario.
+    estraneo = {**intestazioni, **crea_utente("estraneo")}
+
+    r = _riallinea(test_client, estraneo, link)
+
+    assert r.status_code == 404
