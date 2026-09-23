@@ -276,8 +276,8 @@ class _PrimiPassiScreenState extends ConsumerState<PrimiPassiScreen> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(
-                    kSavyGutter, 8, kSavyGutter, 16),
+                padding:
+                    const EdgeInsets.fromLTRB(kSavyGutter, 8, kSavyGutter, 16),
                 child: Row(
                   children: [
                     if (_pagina > 0) ...[

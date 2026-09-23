@@ -121,8 +121,8 @@ class _FoglioOrdineState extends State<_FoglioOrdine> {
                           index: i,
                           child: Padding(
                             padding: const EdgeInsets.all(8),
-                            child: Icon(Icons.drag_handle_rounded,
-                                color: p.ink3),
+                            child:
+                                Icon(Icons.drag_handle_rounded, color: p.ink3),
                           ),
                         ),
                       ],
