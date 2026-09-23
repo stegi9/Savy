@@ -133,6 +133,29 @@ async def create_account(
     return AccountResponse(**service.describe(account))
 
 
+class OrderRequest(BaseModel):
+    """Gli id dei conti nell'ordine voluto."""
+
+    ids: List[str] = Field(..., min_length=1)
+
+
+# Dichiarata prima di "/{account_id}", che altrimenti prenderebbe "order"
+# per l'id di un conto.
+@router.put("/order", status_code=status.HTTP_204_NO_CONTENT)
+async def reorder_accounts(
+    request: OrderRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Cambia l'ordine dei conti, che è quello della dashboard e dei menu.
+
+    Si possono mandare anche solo i conti attivi: gli archiviati restano
+    dove sono.
+    """
+    AccountService(db).reorder(current_user.id, request.ids)
+
+
 @router.put("/{account_id}", response_model=AccountResponse)
 async def update_account(
     account_id: str,

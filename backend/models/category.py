@@ -1,7 +1,7 @@
 """
 User Category model.
 """
-from sqlalchemy import Column, String, Numeric, Boolean, DateTime, ForeignKey, func
+from sqlalchemy import Column, String, Numeric, Boolean, DateTime, ForeignKey, Integer, func
 from sqlalchemy.orm import relationship
 from db.database import Base
 import uuid
@@ -18,6 +18,8 @@ class UserCategory(Base):
     category_type = Column(String(10), default="expense")  # 'expense' or 'income'
     budget_monthly = Column(Numeric(10, 2), nullable=True)
     is_system = Column(Boolean, default=False)
+    # Ordine scelto dall'utente, lo stesso in ogni elenco di categorie.
+    position = Column(Integer, nullable=False, default=0)
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
     

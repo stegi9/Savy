@@ -500,6 +500,7 @@ class UserCategoryResponse(BaseModel):
     category_type: str
     budget_monthly: Optional[Decimal]
     is_system: bool
+    position: int = 0
     created_at: datetime
     updated_at: datetime
 

@@ -616,11 +616,17 @@ class SavySectionHeader extends StatelessWidget {
   final String? actionLabel;
   final VoidCallback? onAction;
 
+  /// Un'azione in più, mostrata prima di quella principale.
+  final String? secondaryLabel;
+  final VoidCallback? onSecondary;
+
   const SavySectionHeader({
     super.key,
     required this.title,
     this.actionLabel,
     this.onAction,
+    this.secondaryLabel,
+    this.onSecondary,
   });
 
   @override
@@ -640,6 +646,10 @@ class SavySectionHeader extends StatelessWidget {
             ),
           ),
         ),
+        if (secondaryLabel != null) ...[
+          SavyLink(label: secondaryLabel!, onTap: onSecondary),
+          if (actionLabel != null) const SizedBox(width: 16),
+        ],
         if (actionLabel != null) SavyLink(label: actionLabel!, onTap: onAction),
       ],
     );

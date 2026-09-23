@@ -5,6 +5,7 @@ from typing import List, Optional
 from sqlalchemy.orm import Session
 from repositories.category_repository import CategoryRepository
 from models.category import UserCategory
+from utils.ordine import riordina
 import structlog
 
 logger = structlog.get_logger()
@@ -33,6 +34,7 @@ class CategoryService:
                 "category_type": cat.category_type or "expense",
                 "budget_monthly": float(cat.budget_monthly) if cat.budget_monthly else None,
                 "is_system": cat.is_system,
+                "position": cat.position,
                 "created_at": cat.created_at.isoformat() if cat.created_at else None,
                 "updated_at": cat.updated_at.isoformat() if cat.updated_at else None
             }
@@ -65,6 +67,7 @@ class CategoryService:
             "category_type": category.category_type or "expense",
             "budget_monthly": float(category.budget_monthly) if category.budget_monthly else None,
             "is_system": category.is_system,
+            "position": category.position,
             "created_at": category.created_at.isoformat() if category.created_at else None,
             "updated_at": category.updated_at.isoformat() if category.updated_at else None
         }
@@ -103,6 +106,7 @@ class CategoryService:
             "category_type": category.category_type or "expense",
             "budget_monthly": float(category.budget_monthly) if category.budget_monthly else None,
             "is_system": category.is_system,
+            "position": category.position,
             "created_at": category.created_at.isoformat() if category.created_at else None,
             "updated_at": category.updated_at.isoformat() if category.updated_at else None
         }
@@ -117,6 +121,11 @@ class CategoryService:
             logger.error("category_delete_failed", error=str(e))
             raise
     
+    def reorder(self, user_id: str, ids: List[str]) -> None:
+        """Mette le categorie nell'ordine scelto dall'utente."""
+        riordina(self.repo.get_user_categories(user_id), ids)
+        self.repo.db.commit()
+
     def initialize_defaults(self, user_id: str) -> List[dict]:
         """Initialize default system categories for a new user."""
         logger.info("initializing_default_categories", user_id=user_id)
@@ -133,6 +142,7 @@ class CategoryService:
                 "category_type": cat.category_type or "expense",
                 "budget_monthly": float(cat.budget_monthly) if cat.budget_monthly else None,
                 "is_system": cat.is_system,
+                "position": cat.position,
                 "created_at": cat.created_at.isoformat() if cat.created_at else None,
                 "updated_at": cat.updated_at.isoformat() if cat.updated_at else None
             }

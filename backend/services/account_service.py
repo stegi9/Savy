@@ -12,6 +12,7 @@ from models.account import ACCOUNT_TYPES, Account
 from repositories.account_repository import AccountRepository
 from services.import_service import FINESTRA_GIORNI
 from utils.exceptions import SavyException
+from utils.ordine import riordina
 
 logger = structlog.get_logger()
 
@@ -259,6 +260,11 @@ class AccountService:
         self.db.commit()
         self.db.refresh(account)
         return account
+
+    def reorder(self, user_id: str, ids: List[str]) -> None:
+        """Mette i conti nell'ordine scelto dall'utente."""
+        riordina(self.repo.list_for_user(user_id, include_archived=True), ids)
+        self.db.commit()
 
     def delete(self, account_id: str, user_id: str) -> None:
         """

@@ -61,6 +61,31 @@ class AccountsNotifier extends AsyncNotifier<AccountsSummary> {
     await refresh();
   }
 
+  /// Mette i conti nell'ordine dato. La lista si aggiorna subito, senza
+  /// aspettare il server: vedere i conti tornare al posto di prima per un
+  /// istante, dopo averli spostati, sembrerebbe un errore.
+  Future<void> riordina(List<String> ids) async {
+    final attuale = state.valueOrNull;
+    if (attuale != null) {
+      final posto = {for (var i = 0; i < ids.length; i++) ids[i]: i};
+      final ordinati = [...attuale.accounts]..sort((a, b) =>
+          (posto[a.id] ?? ids.length).compareTo(posto[b.id] ?? ids.length));
+      state = AsyncData(AccountsSummary(
+        accounts: ordinati,
+        totalBalance: attuale.totalBalance,
+        currency: attuale.currency,
+      ));
+    }
+    try {
+      await ref.read(apiClientProvider).reorderAccounts(ids);
+    } finally {
+      // Senza passare dal caricamento, che svuoterebbe la dashboard per un
+      // attimo: se il server ha rifiutato, i conti tornano com'erano.
+      state = await AsyncValue.guard(
+          () => ref.read(apiClientProvider).getAccounts());
+    }
+  }
+
   Future<void> archive(String accountId, {bool archived = true}) async {
     await ref
         .read(apiClientProvider)

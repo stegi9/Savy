@@ -372,6 +372,12 @@ class ApiClient {
     await _dio.delete('/categories/$categoryId');
   }
 
+  /// Salva l'ordine delle categorie. Basta mandare quelle di un tipo: le
+  /// altre restano dove sono.
+  Future<void> reorderCategories(List<String> ids) async {
+    await _dio.put('/categories/order', data: {'ids': ids});
+  }
+
   Future<Map<String, dynamic>> updateCategory(
       String categoryId, Map<String, dynamic> data) async {
     final response = await _dio.put('/categories/$categoryId', data: data);
@@ -680,6 +686,12 @@ class ApiClient {
       if (setMarketValue) 'market_value': marketValue,
     });
     return Account.fromJson(response.data as Map<String, dynamic>);
+  }
+
+  /// Salva l'ordine dei conti. Gli archiviati, se non ci sono, restano
+  /// dove sono.
+  Future<void> reorderAccounts(List<String> ids) async {
+    await _dio.put('/accounts/order', data: {'ids': ids});
   }
 
   /// Chiude o riapre un conto.

@@ -11,6 +11,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/savy_palette.dart';
 import '../../../../core/utils/bill_schedule.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../../core/widgets/savy_reorder_sheet.dart';
 import '../../../../core/widgets/savy_widgets.dart';
 import '../../../accounts/data/models/account_model.dart';
 import '../../../accounts/presentation/providers/accounts_provider.dart';
@@ -110,6 +111,8 @@ class _Contenuto extends ConsumerWidget {
             title: 'I tuoi conti',
             actionLabel: 'Gestisci',
             onAction: () => context.push('/accounts'),
+            secondaryLabel: conti.length > 1 ? 'Ordina' : null,
+            onSecondary: () => _ordinaConti(context, ref, conti),
           )),
           const SizedBox(height: 6),
           // Fuori dal margine laterale, così lo scorrimento arriva fino al
@@ -462,6 +465,29 @@ class _AvvisoBudget extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+Future<void> _ordinaConti(
+    BuildContext context, WidgetRef ref, List<Account> conti) async {
+  final ids = await showSavyReorderSheet(
+    context,
+    title: 'Ordina i conti',
+    items: [
+      for (final c in conti)
+        SavyReorderItem(
+          id: c.id,
+          label: c.name,
+          icon: c.displayIcon,
+          color: c.displayColor,
+        ),
+    ],
+  );
+  if (ids == null) return;
+  try {
+    await ref.read(accountsProvider.notifier).riordina(ids);
+  } catch (e) {
+    if (context.mounted) savySnack(context, savyErrorMessage(e), error: true);
   }
 }
 

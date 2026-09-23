@@ -2,6 +2,7 @@
 Category repository for user categories operations.
 """
 from typing import List, Optional, Set
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from models.category import UserCategory
 from .base_repository import BaseRepository
@@ -38,7 +39,7 @@ class CategoryRepository(BaseRepository[UserCategory]):
         """Get all categories for a user (system + custom)."""
         return self.db.query(UserCategory)\
             .filter(UserCategory.user_id == user_id)\
-            .order_by(UserCategory.created_at.asc())\
+            .order_by(UserCategory.position.asc(), UserCategory.created_at.asc())\
             .all()
     
     def get_by_id_and_user(self, category_id: str, user_id: str) -> Optional[UserCategory]:
@@ -83,8 +84,17 @@ class CategoryRepository(BaseRepository[UserCategory]):
             "color": final_color,
             "category_type": category_type,
             "budget_monthly": budget_monthly,
-            "is_system": False
+            "is_system": False,
+            # Le nuove in fondo: chi ha già messo in ordine le sue non se le
+            # ritrova scombinate.
+            "position": self.next_position(user_id),
         })
+
+    def next_position(self, user_id: str) -> int:
+        massimo = self.db.query(func.max(UserCategory.position))\
+            .filter(UserCategory.user_id == user_id)\
+            .scalar()
+        return (massimo or 0) + 1
     
     def delete_user_category(self, category_id: str, user_id: str) -> bool:
         """
@@ -112,8 +122,9 @@ class CategoryRepository(BaseRepository[UserCategory]):
         ]
         
         created_categories = []
-        for cat_data in default_categories:
+        for posizione, cat_data in enumerate(default_categories):
             cat_data["user_id"] = user_id
+            cat_data["position"] = posizione
             created_categories.append(self.create(cat_data))
         
         return created_categories

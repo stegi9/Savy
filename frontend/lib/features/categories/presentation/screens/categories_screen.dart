@@ -9,6 +9,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/savy_palette.dart';
 import '../../../../core/utils/category_icons.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../../core/widgets/savy_reorder_sheet.dart';
 import '../../../../core/widgets/savy_widgets.dart';
 import '../widgets/edit_category_sheet.dart';
 
@@ -51,7 +52,15 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
             savyBottomSpace(context),
           ),
           children: [
-            const SavyTopBar(title: 'Categorie', fallbackRoute: '/settings'),
+            SavyTopBar(
+              title: 'Categorie',
+              fallbackRoute: '/settings',
+              action: SavyCircleButton(
+                icon: Icons.swap_vert_rounded,
+                tooltip: 'Ordina',
+                onTap: _ordina,
+              ),
+            ),
             SavyCard(
               color: AppColors.primary,
               border: Border.all(color: Colors.transparent),
@@ -180,6 +189,45 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
         ),
       ),
     );
+  }
+
+  /// Riordina le categorie del tipo mostrato: spese ed entrate non si
+  /// vedono mai nello stesso elenco, e mescolarle confonderebbe.
+  Future<void> _ordina() async {
+    final elenco = (ref.read(categoriesProvider).valueOrNull ?? const [])
+        .whereType<Map>()
+        .where((c) => (c['category_type'] ?? 'expense') == _tipo)
+        .toList(growable: false);
+    if (elenco.length < 2) {
+      savySnack(context, 'Servono almeno due categorie da ordinare');
+      return;
+    }
+
+    final ids = await showSavyReorderSheet(
+      context,
+      title: _tipo == 'expense'
+          ? 'Ordina le categorie di spesa'
+          : 'Ordina le categorie di entrata',
+      items: [
+        for (final c in elenco)
+          SavyReorderItem(
+            id: c['id'].toString(),
+            label: c['name']?.toString() ?? 'Categoria',
+            icon: CategoryIcons.of(c['icon'] as String?),
+            color: Fmt.hexColor(c['color'] as String?,
+                fallback: AppColors.primary),
+          ),
+      ],
+    );
+    if (ids == null || !mounted) return;
+
+    try {
+      await ref.read(apiClientProvider).reorderCategories(ids);
+      ref.invalidate(categoriesProvider);
+      if (mounted) savySnack(context, 'Ordine salvato');
+    } catch (e) {
+      if (mounted) savySnack(context, savyErrorMessage(e), error: true);
+    }
   }
 
   Future<void> _nuova() async {

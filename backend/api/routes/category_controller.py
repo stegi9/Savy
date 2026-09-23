@@ -4,6 +4,7 @@ Category controller (FastAPI router).
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from typing import List, Optional
+from pydantic import BaseModel, Field
 from db.database import get_db
 from services.category_service import CategoryService
 from schemas import UserCategoryCreate, UserCategoryUpdate, UserCategoryResponse
@@ -74,6 +75,28 @@ async def create_category(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Errore nella creazione categoria: {str(e)}"
         )
+
+
+class CategoryOrderRequest(BaseModel):
+    """Gli id delle categorie nell'ordine voluto."""
+    ids: List[str] = Field(..., min_length=1)
+
+
+# Dichiarata prima di "/{category_id}", che altrimenti prenderebbe "order"
+# per l'id di una categoria.
+@router.put("/order", status_code=status.HTTP_204_NO_CONTENT)
+async def reorder_categories(
+    request: CategoryOrderRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Cambia l'ordine delle categorie.
+
+    Basta mandare quelle di un tipo: riordinare le spese lascia le entrate
+    dove sono.
+    """
+    CategoryService(db).reorder(current_user.id, request.ids)
 
 
 @router.put("/{category_id}", response_model=UserCategoryResponse)
