@@ -13,8 +13,13 @@ _LETTERA = "a-z0-9àèéìòù"
 
 _SPAZI = re.compile(r"\s+")
 
-# Dopo queste parole viene il nome dell'esercente o del beneficiario.
-_DOPO = re.compile(r"\b(?:presso|c/o|a favore di|a favore|beneficiario:?|esercente:?)\s+")
+# Dopo queste parole viene il nome dell'esercente o del beneficiario. Anche
+# dopo l'importo scritto «EUR 6,99», come fa UniCredit: «PAGAMENTO POS
+# PAGAMENTO E-Commerce del 07/09/2026 CARTA … DI EUR 6,99 VERY-RICARICA …».
+_DOPO = re.compile(
+    r"\b(?:presso|c/o|a favore di|a favore|beneficiario:?|esercente:?)\s+"
+    r"|\beur\s+\d{1,3}(?:\.\d{3})*,\d{2}\s+"
+)
 
 # Date, orari, importi e carte mascherate.
 _RUMORE = re.compile(
@@ -33,7 +38,7 @@ _SERVIZIO = {
     "n.", "nr", "num", "visa", "mastercard", "maestro", "vpay", "v-pay",
     "debit", "debito", "credit", "credito", "bancomat", "pagobancomat",
     "contactless", "apple", "google", "pay", "rif", "cro", "trn", "presso",
-    "ita", "it", "ity", "italia", "italy",
+    "ita", "it", "ity", "italia", "italy", "e-commerce", "ecommerce",
 }
 
 # Da qui in poi è indirizzo o forma societaria, non il nome.
@@ -62,12 +67,21 @@ def chiave_esercente(testo: str) -> str:
     prende tutto.
     """
     intero = normalizza(testo)
-    corpo = intero
     ultimo = None
-    for m in _DOPO.finditer(corpo):
+    for m in _DOPO.finditer(intero):
         ultimo = m
-    if ultimo is not None and corpo[ultimo.end():].strip():
-        corpo = corpo[ultimo.end():]
+    # Prima quello che segue l'ultimo «presso» o importo; se lì non resta un
+    # nome («… ESSELUNGA EUR 12,34 DEL 12/09»), il nome è prima, e si
+    # riprova sull'intera causale.
+    for corpo in ([intero[ultimo.end():]] if ultimo else []) + [intero]:
+        chiave = _nome(corpo)
+        if len(chiave) >= 3:
+            return chiave[:255]
+    return intero[:255]
+
+
+def _nome(corpo: str) -> str:
+    """Le parole del nome dentro un pezzo di causale, o stringa vuota."""
     corpo = _RUMORE.sub(" ", corpo)
 
     parole = []
@@ -89,10 +103,7 @@ def chiave_esercente(testo: str) -> str:
     while parole and parole[-1] in _SERVIZIO | _FINE_NOME:
         parole.pop()
 
-    chiave = " ".join(parole[:_MAX_PAROLE])
-    if len(chiave) < 3:
-        return intero[:255]
-    return chiave[:255]
+    return " ".join(parole[:_MAX_PAROLE])
 
 
 def contiene(testo: str, parola: str, intera: bool = False) -> bool:

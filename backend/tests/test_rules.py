@@ -202,3 +202,38 @@ def test_la_regola_non_si_applica_a_meta_parola(test_client, auth_headers):
     )
     tx = _movimento(test_client, auth_headers, "PAGAMENTO POS PRESSO BAR CENTRALE")
     assert tx["category_id"] != spesa["id"]
+
+
+def test_due_acquisti_online_unicredit_restano_separati(
+    test_client, auth_headers, db_session
+):
+    # UniCredit scrive l'esercente dopo l'importo. Prima Savy ricavava da
+    # entrambe le causali «e-commerce del carta»: la correzione di una
+    # spostava anche l'altra, e correggere l'altra rispostava la prima.
+    from models.transaction import Transaction
+
+    casa = _categoria_di_sistema(test_client, auth_headers, "Casa")
+    telefono = _categoria(test_client, auth_headers, "Telefono", "#0A84FF")
+    very = _movimento(
+        test_client, auth_headers,
+        "PAGAMENTO POS PAGAMENTO E-Commerce del 07/09/2026 CARTA 22821006 "
+        "DI EUR            6,99 VERY-RICARICA AUTOMATI    MILANO",
+    )["id"]
+    prime = _movimento(
+        test_client, auth_headers,
+        "PAGAMENTO POS PAGAMENTO E-Commerce del 06/09/2026 CARTA 22821006 "
+        "DI EUR            5,49 Prime Video *NV29B46D4    MILAN",
+    )["id"]
+    for id_ in (very, prime):
+        db_session.get(Transaction, id_).category_id = casa["id"]
+    db_session.commit()
+
+    r = test_client.patch(
+        f"/api/v1/transactions/{very}/category",
+        json={"category_id": telefono["id"]},
+        headers=auth_headers,
+    )
+    assert r.json()["data"]["similar_updated"] == 0
+
+    db_session.expire_all()
+    assert db_session.get(Transaction, prime).category_id == casa["id"]

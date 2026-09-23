@@ -19,6 +19,16 @@ from utils.esercenti import chiave_esercente, contiene
         ("SPOTIFY P0A1B2C3", "spotify"),
         ("A2A ENERGIA SPA", "a2a energia"),
         ("Lidl", "lidl"),
+        # UniCredit: il nome viene dopo l'importo. Prima entrambi davano
+        # «e-commerce del carta», e correggere uno spostava anche l'altro.
+        ("PAGAMENTO POS PAGAMENTO E-Commerce del 07/09/2026 CARTA 22821006 "
+         "DI EUR            6,99 VERY-RICARICA AUTOMATI    MILANO",
+         "very-ricarica automati milano"),
+        ("PAGAMENTO POS PAGAMENTO E-Commerce del 06/09/2026 CARTA 22821006 "
+         "DI EUR            5,49 Prime Video *NV29B46D4    MILAN",
+         "prime video milan"),
+        # L'importo in mezzo senza niente dopo: il nome è prima.
+        ("PAGAMENTO POS ESSELUNGA EUR 12,34 DEL 12/09/2026", "esselunga"),
         # Se non resta un nome, meglio il testo intero che una regola vuota.
         ("PAGAMENTO POS 12,00", "pagamento pos 12,00"),
     ],
