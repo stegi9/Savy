@@ -33,19 +33,21 @@ void main() {
     await apri(tester);
 
     expect(find.text('COLLEGARE DUE CONTI'), findsOneWidget);
-    expect(find.text('Due conti nella stessa banca'), findsOneWidget);
-    expect(find.text('Due conti in banche diverse'), findsOneWidget);
+    expect(
+        find.text('Se il conto è in una banca già collegata'), findsOneWidget);
     expect(
       find.text('Un conto cointestato, o di un\'altra persona'),
       findsOneWidget,
     );
-    // Il caso in cui il secondo conto non compare: è l'inciampo vero,
-    // perché con l'uso gratuito la banca condivide solo i conti attivati
-    // nel pannello.
+    // L'inciampo vero: il secondo conto va collegato prima nel pannello di
+    // Enable Banking, con il pulsante che lì si chiama «Link accounts», e
+    // solo dopo in Savy. Saltando il pannello la banca non condivide niente.
     expect(
-      find.textContaining('Activate by linking accounts'),
+      find.textContaining('premi «Link accounts»'),
       findsWidgets,
     );
+    expect(find.textContaining('«Linked accounts»'), findsWidgets);
+    expect(find.textContaining('Request unrestriction'), findsOneWidget);
   });
 
   testWidgets('elenca cosa fare quando qualcosa non va', (tester) async {

@@ -131,7 +131,7 @@ def _messaggio(risposta: httpx.Response) -> str:
         return (
             "Enable Banking nega l'accesso: il consenso potrebbe essere scaduto, "
             "oppure il conto non è collegato all'applicazione (nel pannello di "
-            "Enable Banking, «Activate by linking accounts»)."
+            "Enable Banking, «Link accounts»)."
             + (f" Dettaglio: {dettaglio}" if dettaglio else "")
         )
     if risposta.status_code == 429:

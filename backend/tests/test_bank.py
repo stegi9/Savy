@@ -417,7 +417,7 @@ def test_nessun_conto_condiviso_resta_leggibile(test_client, intestazioni, banca
     assert r.status_code == 400
     esito = test_client.get(f"/api/v1/bank/auth/{stato}", headers=intestazioni).json()
     assert esito["status"] == "error"
-    assert "Activate by linking accounts" in esito["message"]
+    assert "Link accounts" in esito["message"]
 
 
 def _abbina(client, headers, collegamento):

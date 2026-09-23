@@ -226,8 +226,8 @@ class _ConfigurazioneState extends ConsumerState<_Configurazione> {
         ),
         const _Passo(
           n: 4,
-          testo: 'Premi «Activate by linking accounts» e collega il tuo '
-              'conto entrando nella banca.',
+          testo: 'Premi «Link accounts» («Activate by linking accounts» la '
+              'prima volta) e collega ogni conto che vuoi in Savy.',
         ),
         const _Passo(
           n: 5,

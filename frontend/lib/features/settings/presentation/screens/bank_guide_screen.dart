@@ -166,9 +166,11 @@ class _BankGuideScreenState extends ConsumerState<BankGuideScreen> {
                   ),
                   const _Passo(
                     n: 5,
-                    testo: 'Premi «Activate by linking accounts» e collega il '
-                        'tuo conto entrando nella banca. Finché non lo fai, '
-                        'l\'applicazione resta inattiva e non vede niente.',
+                    testo: 'Nella scheda dell\'applicazione premi «Link '
+                        'accounts» («Activate by linking accounts» finché non '
+                        'è attiva) e collega il tuo conto entrando nella '
+                        'banca. L\'applicazione vede solo i conti elencati '
+                        'lì, sotto «Linked accounts».',
                   ),
                   const _Passo(
                     n: 6,
@@ -203,22 +205,49 @@ class _BankGuideScreenState extends ConsumerState<BankGuideScreen> {
                     'Succede a quasi tutti: il conto corrente in una banca e '
                     'la carta o il conto deposito in un\'altra. Savy li tiene '
                     'separati, e ogni conto della banca finisce in un conto '
-                    'di Savy diverso. Quale caso sei:',
+                    'di Savy diverso.',
+                  ),
+                  const _Testo(
+                    'Il secondo conto va collegato due volte: prima nel '
+                    'pannello di Enable Banking, poi in Savy. Con l\'uso '
+                    'gratuito l\'applicazione vede solo i conti elencati nel '
+                    'pannello sotto «Linked accounts»; se il conto non c\'è, '
+                    'Savy risponde che la banca non ha condiviso nessun conto.',
+                  ),
+                  const _Passo(
+                    n: 1,
+                    testo: 'Apri il pannello di Enable Banking e, nella scheda '
+                        'dell\'applicazione che usi già con Savy, premi «Link '
+                        'accounts». Non registrare un\'altra applicazione e '
+                        'non serve «Request unrestriction».',
+                  ),
+                  const _Passo(
+                    n: 2,
+                    testo: 'Scegli la banca del nuovo conto, entra, conferma '
+                        'nell\'app della banca se te lo chiede e torna al '
+                        'browser. Quando chiede quali conti condividere, '
+                        'selezionali tutti.',
+                  ),
+                  const _Passo(
+                    n: 3,
+                    testo: 'Controlla che sotto «Linked accounts» ci sia una '
+                        'riga in più, con l\'IBAN del nuovo conto. Se non c\'è, '
+                        'il collegamento non è riuscito: ripeti.',
+                  ),
+                  const _Passo(
+                    n: 4,
+                    testo:
+                        'In Savy crea il conto che riceverà i movimenti, poi '
+                        'in Collegamento banca premi «Collega una banca» e '
+                        'scegli la stessa banca. Rifai l\'accesso con tutti i '
+                        'conti selezionati e abbina il nuovo riquadro al conto '
+                        'appena creato.',
                   ),
                   const _Caso(
-                    titolo: 'Due conti nella stessa banca',
-                    testo: 'Una sola autorizzazione. Quando entri nella banca, '
-                        'questa ti chiede quali conti condividere: selezionali '
-                        'tutti. Tornato in Savy, il collegamento elenca un '
-                        'riquadro per ogni conto e sotto ognuno scegli in '
-                        'quale conto di Savy mettere i movimenti.',
-                  ),
-                  const _Caso(
-                    titolo: 'Due conti in banche diverse',
-                    testo: 'Un\'autorizzazione per banca. Fai «Collega una '
-                        'banca» la prima volta, poi di nuovo scegliendo la '
-                        'seconda. L\'applicazione di Enable Banking resta la '
-                        'stessa: non serve registrarne un\'altra.',
+                    titolo: 'Se il conto è in una banca già collegata',
+                    testo: 'Al passo 4 scegli di nuovo quella banca: il nuovo '
+                        'collegamento prende il posto del vecchio, e i conti '
+                        'già abbinati restano dove li avevi messi.',
                   ),
                   const _Caso(
                     titolo: 'Un conto cointestato, o di un\'altra persona',
@@ -246,11 +275,10 @@ class _BankGuideScreenState extends ConsumerState<BankGuideScreen> {
                   const _Nota(
                     icona: Icons.help_outline_rounded,
                     colore: _coloreBanca,
-                    testo: 'Manca un conto nell\'elenco? Con l\'uso gratuito, '
-                        'Enable Banking condivide solo i conti collegati nel '
-                        'suo pannello: aprilo, premi «Activate by linking '
-                        'accounts» e collega anche quello. Poi, in Savy, '
-                        '«Rinnova il consenso» su quella banca.',
+                    testo: 'Manca un conto nell\'elenco? Non è fra i «Linked '
+                        'accounts» del pannello di Enable Banking: collegalo '
+                        'lì con «Link accounts», poi in Savy premi di nuovo '
+                        '«Collega una banca» e scegli quella banca.',
                   ),
                   _Azione(
                     etichetta: 'Vai al collegamento',
@@ -325,10 +353,12 @@ class _BankGuideScreenState extends ConsumerState<BankGuideScreen> {
                   ),
                   _Problema(
                     domanda: 'Dopo l\'accesso non arriva nessun conto',
-                    risposta: 'L\'applicazione vede solo i conti collegati nel '
-                        'pannello di Enable Banking. Aprilo, premi «Activate '
-                        'by linking accounts» e collega il conto che ti '
-                        'interessa, poi riprova.',
+                    risposta:
+                        'L\'applicazione vede solo i conti elencati sotto '
+                        '«Linked accounts» nel pannello di Enable Banking. '
+                        'Aprilo, premi «Link accounts» nella scheda '
+                        'dell\'applicazione e collega il conto che ti '
+                        'interessa, poi riprova da Savy.',
                   ),
                   _Problema(
                     domanda: 'Sono tornato in Savy ma non succede niente',

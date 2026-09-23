@@ -264,7 +264,8 @@ async def verify(
     if app.get("active") is False:
         problemi.append(
             "L'applicazione non è ancora attiva: nel pannello di Enable Banking "
-            "premi «Activate by linking accounts» e collega il tuo conto."
+            "premi «Activate by linking accounts» (poi «Link accounts») e "
+            "collega il tuo conto."
         )
     if "redirect_urls" in app:
         indirizzi = [str(u).strip().rstrip("/") for u in app.get("redirect_urls") or []]
@@ -492,9 +493,9 @@ async def complete_connection(
             await _chiudi_sessione(client, session_id)
         messaggio = (
             "La banca non ha condiviso nessun conto. Con l'uso gratuito, "
-            "Enable Banking dà accesso solo ai conti collegati nel suo "
-            "pannello («Activate by linking accounts»): collega lì questo "
-            "conto e riprova."
+            "Enable Banking dà accesso solo ai conti elencati sotto «Linked "
+            "accounts» nel suo pannello: nella scheda dell'applicazione premi "
+            "«Link accounts», collega questo conto e riprova."
         )
         _fallita(db, attesa, messaggio)
         raise HTTPException(status_code=400, detail=messaggio)
