@@ -49,6 +49,11 @@ class Transaction(Base):
     ai_context = Column(Text, nullable=True)
     extra_data = Column(JSON, nullable=True)
     needs_review = Column(Boolean, default=False)
+    # Quando l'utente l'ha guardato e gli va bene così. needs_review è il
+    # dubbio della categorizzazione; questo è l'occhio dell'utente: i
+    # movimenti arrivati dalla banca o da un file nascono senza, quelli
+    # scritti a mano lo hanno già, perché chi li scrive li ha visti.
+    reviewed_at = Column(DateTime, nullable=True)
     
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())

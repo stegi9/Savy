@@ -61,6 +61,13 @@ class TransactionDayGroup extends StatelessWidget {
   final ValueChanged<TransactionModel> onTap;
   final Future<bool> Function(TransactionModel) onElimina;
 
+  /// Segna un movimento come visto. Solo nella revisione: ogni riga ha il
+  /// suo «va bene», e trascinarla verso destra fa lo stesso.
+  final ValueChanged<TransactionModel>? onVisto;
+
+  /// Quelli appena segnati come visti, prima che la lista si ricarichi.
+  final Set<String> vistiOra;
+
   const TransactionDayGroup({
     super.key,
     required this.giorno,
@@ -70,6 +77,8 @@ class TransactionDayGroup extends StatelessWidget {
     required this.contoSelezionato,
     required this.onTap,
     required this.onElimina,
+    this.onVisto,
+    this.vistiOra = const {},
   });
 
   @override
@@ -122,6 +131,10 @@ class TransactionDayGroup extends StatelessWidget {
                     contoSelezionato: contoSelezionato,
                     onTap: () => onTap(movimenti[i]),
                     onElimina: () => onElimina(movimenti[i]),
+                    daRivedere: movimenti[i].daRivedere &&
+                        !vistiOra.contains(movimenti[i].id),
+                    onVisto:
+                        onVisto == null ? null : () => onVisto!(movimenti[i]),
                   ),
                 ],
               ],
@@ -135,7 +148,8 @@ class TransactionDayGroup extends StatelessWidget {
 
 /// Un movimento: icona della categoria, nome, categoria e conto, importo.
 ///
-/// Toccandolo si modifica; trascinandolo verso sinistra si elimina.
+/// Toccandolo si modifica; trascinandolo verso sinistra si elimina. Nella
+/// revisione, trascinandolo verso destra si segna come visto.
 class TransactionRow extends StatelessWidget {
   final TransactionModel movimento;
   final Map<String, dynamic>? categoria;
@@ -143,6 +157,13 @@ class TransactionRow extends StatelessWidget {
   final String? contoSelezionato;
   final VoidCallback onTap;
   final Future<bool> Function() onElimina;
+
+  /// Arrivato dalla banca o da un file e non ancora guardato: un punto
+  /// accanto al nome lo distingue da quelli già controllati.
+  final bool daRivedere;
+
+  /// Segna il movimento come visto; c'è solo nella revisione.
+  final VoidCallback? onVisto;
 
   const TransactionRow({
     super.key,
@@ -152,6 +173,8 @@ class TransactionRow extends StatelessWidget {
     required this.contoSelezionato,
     required this.onTap,
     required this.onElimina,
+    this.daRivedere = false,
+    this.onVisto,
   });
 
   @override
@@ -192,16 +215,36 @@ class TransactionRow extends StatelessWidget {
             ? 'Da categorizzare'
             : (categoria?['name'] as String? ?? t.categoryName ?? 'Categoria');
 
+    final elimina = Container(
+      color: AppColors.negative,
+      alignment: Alignment.centerRight,
+      padding: const EdgeInsets.only(right: 22),
+      child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
+    );
+
     return Dismissible(
       key: ValueKey('tx_${t.id}'),
-      direction: DismissDirection.endToStart,
-      confirmDismiss: (_) => onElimina(),
-      background: Container(
-        color: AppColors.negative,
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 22),
-        child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
-      ),
+      direction: onVisto != null
+          ? DismissDirection.horizontal
+          : DismissDirection.endToStart,
+      confirmDismiss: (verso) async {
+        if (verso == DismissDirection.startToEnd) {
+          // La riga esce dalla revisione subito: chi la segna ha già
+          // deciso, e l'annullamento sta nel messaggio che segue.
+          onVisto?.call();
+          return true;
+        }
+        return onElimina();
+      },
+      background: onVisto != null
+          ? Container(
+              color: p.positive,
+              alignment: Alignment.centerLeft,
+              padding: const EdgeInsets.only(left: 22),
+              child: const Icon(Icons.check_rounded, color: Colors.white),
+            )
+          : elimina,
+      secondaryBackground: onVisto != null ? elimina : null,
       child: InkWell(
         onTap: onTap,
         child: Padding(
@@ -220,15 +263,38 @@ class TransactionRow extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      t.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: p.ink,
-                      ),
+                    Row(
+                      children: [
+                        // Nella revisione sono tutti da vedere: il punto
+                        // servirebbe solo a ripeterlo.
+                        if (daRivedere && onVisto == null) ...[
+                          Semantics(
+                            key: const ValueKey('da-rivedere'),
+                            label: 'da rivedere',
+                            child: Container(
+                              width: 7,
+                              height: 7,
+                              decoration: const BoxDecoration(
+                                color: AppColors.primary,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        Flexible(
+                          child: Text(
+                            t.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              color: p.ink,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 2),
                     Row(
@@ -313,6 +379,16 @@ class TransactionRow extends StatelessWidget {
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
+              if (onVisto != null) ...[
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: 'Va bene così',
+                  onPressed: onVisto,
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(Icons.check_circle_outline_rounded,
+                      color: p.positive),
+                ),
+              ],
             ],
           ),
         ),

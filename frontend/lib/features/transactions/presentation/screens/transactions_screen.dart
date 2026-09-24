@@ -17,7 +17,7 @@ import '../widgets/transaction_list.dart';
 
 /// Movimenti raggruppati per giorno, con il filtro per conto e per mese.
 class TransactionsScreen extends ConsumerStatefulWidget {
-  /// Il filtro con cui aprire la lista, dall'indirizzo: «recenti» arriva
+  /// Il filtro con cui aprire la lista, dall'indirizzo: «rivedere» arriva
   /// dall'avviso dei movimenti nuovi della banca.
   final String? filtro;
 
@@ -35,17 +35,15 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
 
   static const _filtri = {
     'all': 'Tutti i movimenti',
-    'recent': 'Arrivati di recente',
+    'toreview': 'Da rivedere',
     'review': 'Da categorizzare',
     'income': 'Solo entrate',
     'expense': 'Solo uscite',
   };
 
-  /// Quanto indietro guarda «Arrivati di recente». La banca conferma una
-  /// spesa con la carta anche giorni dopo averla fatta, e il movimento entra
-  /// con il giorno della spesa: nella lista per data finisce sotto quelli
-  /// già visti.
-  static const _recenti = Duration(days: 7);
+  /// Quelli appena segnati come visti. Escono dalla revisione subito,
+  /// senza ricaricare tutta la lista a ogni tocco.
+  final _vistiOra = <String>{};
 
   @override
   void initState() {
@@ -60,8 +58,10 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   }
 
   void _applicaFiltro(String? filtro) {
-    if (filtro != 'recenti') return;
-    _filter = 'recent';
+    // «recenti» è l'indirizzo di prima: un avviso rimasto aperto porta
+    // comunque alla revisione.
+    if (filtro != 'rivedere' && filtro != 'recenti') return;
+    _filter = 'toreview';
     // Un movimento arrivato ora può essere del mese scorso.
     _mese = null;
   }
@@ -230,12 +230,12 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   }
 
   Widget _vuoto() {
-    if (_filter == 'recent') {
+    if (_filter == 'toreview') {
       return const SavyEmptyState(
-        icon: Icons.inbox_outlined,
-        title: 'Niente di nuovo',
-        message: 'Nell\'ultima settimana non sono arrivati movimenti dalla '
-            'banca o da un estratto conto.',
+        icon: Icons.done_all_rounded,
+        title: 'Tutto rivisto',
+        message: 'Hai guardato tutti i movimenti arrivati dalla banca o da un '
+            'estratto conto. I prossimi compariranno qui.',
       );
     }
     if (_filter == 'review') {
@@ -264,11 +264,11 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     final mese = _mese;
     if (mese != null && !stessoMese(t.transactionDate, mese)) return false;
     switch (_filter) {
-      case 'recent':
-        // Conta quando è arrivato, non il giorno del movimento. Quelli
-        // scritti a mano l'utente li conosce già.
-        return t.source != 'manual' &&
-            DateTime.now().difference(t.createdAt) < _recenti;
+      case 'toreview':
+        // Conta se l'utente l'ha guardato, non quando è arrivato: rivedere
+        // «gli ultimi arrivati» ripassava ogni volta anche quelli già
+        // controllati. Quelli scritti a mano l'utente li conosce già.
+        return t.daRivedere && !_vistiOra.contains(t.id);
       case 'review':
         return t.transactionType != 'transfer' &&
             (t.needsReview || t.categoryId == null);
@@ -279,6 +279,47 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       default:
         return true;
     }
+  }
+
+  /// Segna come visti alcuni movimenti, con la possibilità di annullare.
+  Future<void> _segnaVisti(List<TransactionModel> movimenti) async {
+    final ids = [for (final t in movimenti) t.id];
+    setState(() => _vistiOra.addAll(ids));
+    try {
+      await ref.read(apiClientProvider).markTransactionsReviewed(ids);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _vistiOra.removeAll(ids));
+      savySnack(context,
+          savyErrorMessage(e, 'Non riesco a segnarli come visti. Riprova.'),
+          error: true);
+      return;
+    }
+    if (!mounted) return;
+    savySnack(
+      context,
+      ids.length == 1
+          ? 'Segnato come visto'
+          : '${ids.length} movimenti segnati come visti',
+      actionLabel: 'Annulla',
+      onAction: () => _annullaVisti(ids),
+    );
+  }
+
+  Future<void> _annullaVisti(List<String> ids) async {
+    try {
+      await ref
+          .read(apiClientProvider)
+          .markTransactionsReviewed(ids, reviewed: false);
+    } catch (e) {
+      if (mounted) savySnack(context, savyErrorMessage(e), error: true);
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _vistiOra.removeAll(ids));
+    // La lista può essersi ricaricata nel frattempo, con quei movimenti
+    // già visti per il server: va riletta.
+    ref.invalidate(transactionsProvider);
   }
 
   Future<void> _scegliMese() async {
@@ -301,7 +342,19 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       for (final c in ref.read(activeAccountsProvider)) c.id: c,
     };
 
+    final revisione = _filter == 'toreview';
+
     return [
+      if (revisione)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(kSavyGutter, 16, kSavyGutter, 0),
+            child: _BarraRevisione(
+              quanti: movimenti.length,
+              onTutti: () => _segnaVisti(movimenti),
+            ),
+          ),
+        ),
       SliverPadding(
         padding: const EdgeInsets.symmetric(horizontal: kSavyGutter),
         sliver: SliverList.builder(
@@ -314,6 +367,8 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
             contoSelezionato: contoSelezionato,
             onTap: (t) => openEditTransaction(context, t),
             onElimina: (t) => eliminaMovimento(context, ref, t),
+            onVisto: revisione ? (t) => _segnaVisti([t]) : null,
+            vistiOra: _vistiOra,
           ),
         ),
       ),
@@ -329,6 +384,38 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
         ),
       ),
     ];
+  }
+}
+
+/// In cima alla revisione: come si segna un movimento, e tutti in una volta.
+class _BarraRevisione extends StatelessWidget {
+  final int quanti;
+  final VoidCallback onTutti;
+
+  const _BarraRevisione({required this.quanti, required this.onTutti});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.savy;
+    return SavyCard(
+      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Se categoria e importo vanno bene tocca ✓ o trascina verso '
+              'destra. Se no, toccalo e correggi: salvando esce da qui.',
+              style: TextStyle(fontSize: 12.5, height: 1.4, color: p.ink2),
+            ),
+          ),
+          const SizedBox(width: 10),
+          SavyPillButton(
+            label: quanti == 1 ? 'Visto' : 'Tutti visti',
+            onTap: onTutti,
+          ),
+        ],
+      ),
+    );
   }
 }
 

@@ -452,6 +452,14 @@ class ApiClient {
     return response.data;
   }
 
+  /// Segna come visti i movimenti che l'utente ha controllato; con
+  /// `reviewed: false` li rimette fra quelli da rivedere.
+  Future<void> markTransactionsReviewed(List<String> ids,
+      {bool reviewed = true}) async {
+    await _dio.post('/transactions/reviewed',
+        data: {'ids': ids, 'reviewed': reviewed});
+  }
+
   // ============================================================================
   // BILLS
   // ============================================================================

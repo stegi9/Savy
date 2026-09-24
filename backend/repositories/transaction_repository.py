@@ -2,7 +2,7 @@
 Transaction repository for transaction operations.
 """
 from typing import List, Optional
-from datetime import date
+from datetime import date, datetime
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from models.transaction import Transaction
@@ -123,6 +123,8 @@ class TransactionRepository(BaseRepository[Transaction]):
             needs_review=needs_review,
             account_id=account_id,
             transfer_account_id=transfer_account_id,
+            # Scritto dall'utente: non c'è niente da rivedere.
+            reviewed_at=datetime.utcnow(),
         )
         
         self.db.add(transaction)
@@ -152,6 +154,27 @@ class TransactionRepository(BaseRepository[Transaction]):
         
         return transaction
     
+    def mark_reviewed(self, user_id: str, ids: List[str], reviewed: bool = True) -> int:
+        """
+        Segna come visti, o di nuovo da vedere, alcuni movimenti dell'utente.
+
+        Quelli di un altro utente fra gli id si ignorano in silenzio: dire
+        che esistono sarebbe già un'informazione. Restituisce quanti ne ha
+        cambiati.
+        """
+        if not ids:
+            return 0
+        cambiati = (
+            self.db.query(Transaction)
+            .filter(Transaction.user_id == user_id, Transaction.id.in_(ids))
+            .update(
+                {Transaction.reviewed_at: datetime.utcnow() if reviewed else None},
+                synchronize_session=False,
+            )
+        )
+        self.db.commit()
+        return cambiati
+
     def get_transactions_needing_review(self, user_id: str) -> List[Transaction]:
         """Get transactions that need manual review."""
         return self.db.query(Transaction)\

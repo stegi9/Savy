@@ -5,7 +5,7 @@ from fastapi import APIRouter, Body, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
 from typing import Optional, List
-from datetime import date as DateType
+from datetime import date as DateType, datetime
 from decimal import Decimal
 import structlog
 
@@ -110,6 +110,8 @@ def _movimento(t) -> dict:
         "date": t.transaction_date.isoformat(),
         "ai_confidence": t.ai_confidence,
         "needs_review": t.needs_review,
+        # L'utente l'ha guardato e gli va bene: esce da «Da rivedere».
+        "reviewed": t.reviewed_at is not None,
         "created_at": t.created_at.isoformat() if t.created_at else None,
         # L'app mostra su quale conto è registrato ogni movimento.
         "account_id": t.account_id,
@@ -676,6 +678,9 @@ async def update_transaction_category(
             transaction_id=transaction_id,
             category_id=category_id
         )
+        # Scegliere la categoria è averlo guardato.
+        transaction.reviewed_at = datetime.utcnow()
+        db.commit()
         
         # La scelta vale per i prossimi movimenti dello stesso esercente, e
         # per quelli già presenti classificati allo stesso modo.
@@ -850,6 +855,9 @@ async def update_transaction(
                 t.needs_review = True
 
     t.transaction_type = tipo
+    # Chi salva un movimento l'ha guardato: esce da «Da rivedere», anche se
+    # non ha cambiato niente.
+    t.reviewed_at = datetime.utcnow()
     db.commit()
     db.refresh(t)
 
@@ -877,6 +885,38 @@ async def update_transaction(
             "Movimento aggiornato" if not aggiornati else _messaggio_categoria(aggiornati)
         ),
     }
+
+
+class ReviewRequest(BaseModel):
+    """Movimenti da segnare come visti, o da rimettere fra quelli da vedere."""
+    ids: List[str] = Field(..., min_length=1, max_length=5000)
+    reviewed: bool = True
+
+
+@router.post("/reviewed", response_model=StandardResponse)
+async def mark_reviewed(
+    request: ReviewRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Segna come visti i movimenti che l'utente ha controllato.
+
+    L'AI categorizza da sola, ma l'utente vuole comunque guardare quello che
+    arriva: senza un segno, rivedendo «gli ultimi arrivati» ripassava ogni
+    volta anche quelli già controllati. reviewed=false li rimette fra quelli
+    da vedere, per annullare.
+    """
+    cambiati = TransactionRepository(db).mark_reviewed(
+        current_user.id, request.ids, request.reviewed
+    )
+    logger.info(
+        "transactions_reviewed",
+        user_id=current_user.id,
+        reviewed=request.reviewed,
+        count=cambiati,
+    )
+    return {"success": True, "data": {"updated": cambiati}}
 
 
 @router.delete("/{transaction_id}", response_model=StandardResponse)

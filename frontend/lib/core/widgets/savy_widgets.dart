@@ -78,9 +78,10 @@ void savySnack(
     );
 }
 
-/// La lista dei movimenti con solo quelli arrivati di recente dalla banca
-/// o da un estratto conto, qualunque sia il loro giorno.
-const kRottaArrivatiDiRecente = '/transactions?filtro=recenti';
+/// La lista dei movimenti con solo quelli arrivati dalla banca o da un
+/// estratto conto che l'utente non ha ancora guardato, qualunque sia il
+/// loro giorno.
+const kRottaArrivatiDiRecente = '/transactions?filtro=rivedere';
 
 /// Chiede conferma prima di un'azione che non si annulla.
 Future<bool> savyConfirm(

@@ -12,6 +12,10 @@ class TransactionModel {
   final DateTime createdAt;
   final bool needsReview;
 
+  /// L'utente l'ha guardato e gli va bene. Un backend che non lo conosce
+  /// non lo manda: vale come visto, così non compare niente da rivedere.
+  final bool reviewed;
+
   /// Conto su cui è registrato. Assente nelle risposte dei backend più vecchi.
   final String? accountId;
 
@@ -41,6 +45,7 @@ class TransactionModel {
     required this.transactionDate,
     required this.createdAt,
     this.needsReview = false,
+    this.reviewed = true,
     this.accountId,
     this.transferAccountId,
     this.source,
@@ -67,6 +72,7 @@ class TransactionModel {
       createdAt: DateTime.tryParse(json['created_at'] as String? ?? '') ??
           DateTime.now(),
       needsReview: json['needs_review'] as bool? ?? false,
+      reviewed: json['reviewed'] as bool? ?? true,
       accountId: json['account_id'] as String?,
       transferAccountId: json['transfer_account_id'] as String?,
       source: json['source'] as String?,
@@ -81,6 +87,10 @@ class TransactionModel {
     final nome = merchant?.trim();
     return nome == null || nome.isEmpty ? description : nome;
   }
+
+  /// Arrivato dalla banca o da un estratto conto, e non ancora guardato:
+  /// l'AI l'ha categorizzato, ma l'utente non ha detto che va bene.
+  bool get daRivedere => !reviewed && (source == 'bank' || source == 'file');
 
   static double _parseDouble(dynamic value) {
     if (value is num) return value.toDouble();
