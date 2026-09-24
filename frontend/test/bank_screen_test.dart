@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:savy_frontend/core/providers/app_providers.dart';
@@ -22,11 +24,16 @@ class _ApiFinta extends ApiClient {
   final Map<String, dynamic> esito;
   final riallineati = <String>[];
 
+  /// Se c'è, la risposta arriva solo quando il test la completa: la banca
+  /// può metterci decine di secondi.
+  Completer<void>? attesa;
+
   _ApiFinta(this.esito) : super(baseUrl: 'http://test');
 
   @override
   Future<Map<String, dynamic>> alignBankBalance(String linkId) async {
     riallineati.add(linkId);
+    await attesa?.future;
     return esito;
   }
 }
@@ -174,5 +181,35 @@ void main() {
     expect(find.text('Saldo non riallineato'), findsOneWidget);
     expect(find.text('La banca non ha dato il saldo di questo conto.'),
         findsOneWidget);
+  });
+
+  testWidgets('mentre la banca risponde si vede che sta leggendo',
+      (tester) async {
+    final api = await apriCollegata(tester, {
+      'aligned': true,
+      'reason': null,
+      'account_name': 'Intesa',
+      'booked': 1234.56,
+      'available': null,
+      'savy_before': 1200.5,
+      'savy_after': 1234.56,
+    });
+    api.attesa = Completer<void>();
+
+    await tester.tap(find.text('Riallinea il saldo'));
+    await tester.pump();
+
+    expect(find.textContaining('Chiedo il saldo alla banca'), findsOneWidget);
+    expect(find.text('Riallinea il saldo'), findsNothing);
+    // Un secondo tocco non manda un'altra lettura.
+    await tester.tap(find.textContaining('Chiedo il saldo alla banca'));
+    await tester.pump();
+    expect(api.riallineati, ['l1']);
+
+    api.attesa!.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Saldo riallineato'), findsOneWidget);
+    expect(find.textContaining('Chiedo il saldo alla banca'), findsNothing);
   });
 }

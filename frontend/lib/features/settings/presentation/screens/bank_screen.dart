@@ -361,6 +361,11 @@ class _CollegataState extends ConsumerState<_Collegata> {
   bool _collego = false;
   Map<String, dynamic>? _esito;
 
+  /// Il conto della banca di cui si sta leggendo il saldo. La banca può
+  /// metterci decine di secondi: senza un segno, il tocco sembrava non
+  /// fare niente, e toccare di nuovo mandava altre letture.
+  String? _riallineo;
+
   @override
   void initState() {
     super.initState();
@@ -454,10 +459,13 @@ class _CollegataState extends ConsumerState<_Collegata> {
   }
 
   Future<void> _riallinea(String linkId) async {
+    if (_riallineo != null) return;
+    setState(() => _riallineo = linkId);
     final Map<String, dynamic> esito;
     try {
       esito = await ref.read(apiClientProvider).alignBankBalance(linkId);
     } catch (e) {
+      if (mounted) setState(() => _riallineo = null);
       if (mounted) {
         savySnack(
             context,
@@ -473,6 +481,7 @@ class _CollegataState extends ConsumerState<_Collegata> {
       ref.read(accountsProvider.notifier).refresh();
     }
     if (!mounted) return;
+    setState(() => _riallineo = null);
     await showSavySheet<void>(
       context,
       builder: (_) => _EsitoRiallineamento(esito: esito),
@@ -618,6 +627,7 @@ class _CollegataState extends ConsumerState<_Collegata> {
                     onAbbina: _abbina,
                     onUsaSaldo: _usaSaldo,
                     onRiallinea: _riallinea,
+                    riallineo: _riallineo,
                     onRinnova: () => _collega(c['aspsp_name'] as String?),
                     onScollega: () => _scollega(c),
                   ),
@@ -690,6 +700,9 @@ class _CardConnessione extends StatelessWidget {
   final Future<void> Function(String linkId, String? accountId) onAbbina;
   final Future<void> Function(String linkId, bool usa) onUsaSaldo;
   final Future<void> Function(String linkId) onRiallinea;
+
+  /// Il conto della banca di cui si sta leggendo il saldo, se c'è.
+  final String? riallineo;
   final VoidCallback onRinnova;
   final VoidCallback onScollega;
 
@@ -699,6 +712,7 @@ class _CardConnessione extends StatelessWidget {
     required this.onAbbina,
     required this.onUsaSaldo,
     required this.onRiallinea,
+    this.riallineo,
     required this.onRinnova,
     required this.onScollega,
   });
@@ -844,10 +858,36 @@ class _CardConnessione extends StatelessWidget {
                 // giorno: questo lo rilegge adesso, e se non può dice
                 // perché, invece di lasciare due numeri diversi senza
                 // spiegazione.
-                SavyLink(
-                  label: 'Riallinea il saldo',
-                  onTap: () => onRiallinea(conto['id'] as String),
-                ),
+                if (riallineo == conto['id'])
+                  Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                    child: Row(
+                      children: [
+                        const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Chiedo il saldo alla banca, può volerci '
+                            'qualche secondo…',
+                            style: TextStyle(fontSize: 13, color: p.ink3),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  SavyLink(
+                    label: 'Riallinea il saldo',
+                    color: riallineo != null ? p.ink3 : null,
+                    onTap: riallineo != null
+                        ? null
+                        : () => onRiallinea(conto['id'] as String),
+                  ),
               ],
             ],
           ],
