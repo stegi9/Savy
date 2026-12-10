@@ -798,6 +798,7 @@ async def sync(
         "needs_review": 0,
         "redated": 0,
         "matched_manual": 0,
+        "recoded": 0,
     }
     totale = dict(vuoto)
     per_conto, scadute, errori = [], [], []
@@ -835,7 +836,7 @@ async def sync(
             # chiederlo alla banca consuma letture per niente.
             dal = max(dal, settings.movimenti_dal)
             try:
-                transazioni = await client.transactions(link.uid, dal, psu)
+                transazioni, complete = await client.transactions(link.uid, dal, psu)
             except EnableBankingError as e:
                 errori.append(f"{connessione.aspsp_name}: {e.message}")
                 continue
@@ -878,6 +879,9 @@ async def sync(
                     righe,
                     prefisso=PREFISSO_BANCA,
                     extra={"source": "bank", "bank": connessione.aspsp_name},
+                    # Solo se la banca ha mandato tutto: da una lettura
+                    # interrotta mancano movimenti che non sono cambiati.
+                    riletti_dal=dal if complete else None,
                 )
 
             link.last_synced_on = oggi

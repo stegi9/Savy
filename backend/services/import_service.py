@@ -36,6 +36,12 @@ PREFISSO_BANCA = "bank"
 # con carta fatto il venerdì può arrivare il martedì.
 FINESTRA_GIORNI = 5
 
+# I movimenti salvati di questi primi giorni di una rilettura non si usano
+# per capire se la banca ha cambiato un codice: la banca può decidere cosa
+# mandare in base al giorno di contabilizzazione, e uno di quei movimenti
+# potrebbe mancare senza essere cambiato.
+MARGINE_RILETTURA = 3
+
 # Parole che compaiono nelle causali di qualunque movimento e non dicono
 # niente su chi è l'esercente: senza toglierle, «Pagamento affitto»
 # scritto a mano somiglierebbe a ogni «PAGAMENTO POS» della banca.
@@ -112,6 +118,7 @@ class ImportService:
         rows: Iterable,
         prefisso: str = PREFISSO_FILE,
         extra: Optional[dict] = None,
+        riletti_dal: Optional[date] = None,
     ) -> dict:
         """
         Inserisce le righe che non esistono già. Restituisce quante sono
@@ -119,8 +126,13 @@ class ImportService:
 
         Una riga può portare la propria `impronta` (i movimenti della banca
         che hanno un codice); le altre la ricevono dal contenuto.
+
+        `riletti_dal` dice che le righe sono tutti i movimenti che la banca
+        ha su questo conto da quel giorno: serve a riconoscere quelli già
+        salvati a cui la banca ha cambiato codice.
         """
         categorie = {c.id: c for c in self.categories.get_user_categories(user_id)}
+        rows = list(rows)
 
         righe = []
         troppo_vecchi = 0
@@ -137,6 +149,10 @@ class ImportService:
             )
             righe.append((r, importo, esercente, impronta))
 
+        ricodificati = 0
+        if riletti_dal is not None:
+            ricodificati = self._codici_cambiati(user_id, account_id, rows, righe, riletti_dal)
+
         # Due caffè da un euro nello stesso bar lo stesso giorno sono due
         # movimenti veri, non un doppione: dal file si conta quante copie
         # esistono, e si accetta di arrivare a quel numero.
@@ -145,7 +161,7 @@ class ImportService:
         imported = skipped = needs_review = redated = riconosciuti = 0
         inserite: Counter = Counter()
         nuovi: list[Transaction] = []
-        modificati = False
+        modificati = ricodificati > 0
         # Quelli scritti a mano già abbinati a una riga di questo giro: due
         # righe uguali non devono prendersi lo stesso movimento.
         adottati: set = set()
@@ -213,11 +229,14 @@ class ImportService:
             ))
             imported += 1
 
+        if prefisso == PREFISSO_BANCA and self._completa_descrizioni(user_id, righe):
+            modificati = True
+
         if nuovi or modificati:
             self.db.add_all(nuovi)
             self.db.commit()
 
-        return {
+        esito = {
             "imported": imported,
             "skipped_duplicates": skipped,
             "needs_review": needs_review,
@@ -231,6 +250,135 @@ class ImportService:
             # confermato: prima entravano una seconda volta.
             "matched_manual": riconosciuti,
         }
+        if riletti_dal is not None:
+            # Movimenti già salvati che la banca ha rimandato con un codice
+            # diverso: contati anche fra i doppi, perché non sono entrati.
+            esito["recoded"] = ricodificati
+        return esito
+
+    def _codici_cambiati(self, user_id, account_id, rows, righe, dal: date) -> int:
+        """
+        Riconosce i movimenti già salvati a cui la banca ha cambiato codice.
+
+        Quando la banca non numera i movimenti, Enable Banking crea il codice
+        dal giorno di contabilizzazione e dalla posizione nella giornata. Se
+        la banca poi corregge quel giorno o riordina la giornata, il codice
+        cambia: il movimento torna con un'impronta mai vista ed entrerebbe
+        una seconda volta.
+
+        Il segno che è successo: un movimento della banca salvato su questo
+        conto da `dal` in poi non è più fra quelli che la banca ha mandato,
+        e nello stesso giro ne arriva uno nuovo con lo stesso importo, lo
+        stesso verso, una data vicina e lo stesso nome (o almeno una parola
+        in comune). Allora sono lo stesso movimento: il vecchio prende la
+        nuova impronta e il nuovo si riconosce come doppio.
+
+        Restano fuori i trasferimenti: un'entrata trasformata in giroconto
+        può portare l'impronta della banca di un altro conto, e qui non si
+        saprebbe distinguerla.
+        """
+        if not righe:
+            return 0
+        presenti = {impronta for _, _, _, impronta in righe}
+        for r in rows:
+            presenti.update(getattr(r, "impronte_precedenti", None) or [])
+            if getattr(r, "impronta", None):
+                presenti.add(r.impronta)
+
+        # Alcune banche danno meno giorni di quelli chiesti: conta solo il
+        # tratto che hanno coperto davvero, che comincia dal primo giorno di
+        # contabilizzazione arrivato. Un movimento fatto da quel giorno in
+        # poi è stato contabilizzato dopo, quindi la banca l'ha mandato.
+        coperto_dal = min(getattr(r, "data_contabile", None) or r.date for r in rows)
+        inizio = max(dal + timedelta(days=MARGINE_RILETTURA), coperto_dal)
+
+        gia_salvate = {
+            pid
+            for (pid,) in self.db.query(Transaction.provider_transaction_id).filter(
+                Transaction.user_id == user_id,
+                Transaction.provider_transaction_id.in_(presenti),
+            )
+        }
+        sconosciute = [
+            (r, importo, esercente, impronta)
+            for r, importo, esercente, impronta in righe
+            if impronta not in gia_salvate
+            and not any(
+                p in gia_salvate for p in (getattr(r, "impronte_precedenti", None) or [])
+            )
+        ]
+        if not sconosciute:
+            return 0
+
+        orfani = [
+            t
+            for t in self.db.query(Transaction).filter(
+                Transaction.user_id == user_id,
+                Transaction.account_id == account_id,
+                Transaction.provider_transaction_id.like(f"{PREFISSO_BANCA}:%"),
+                Transaction.transaction_type.in_(("income", "expense")),
+                Transaction.transaction_date >= inizio,
+            )
+            if t.provider_transaction_id not in presenti
+        ]
+        if not orfani:
+            return 0
+
+        presi: set = set()
+        ricodificati = 0
+        for r, importo, esercente, impronta in sconosciute:
+            tipo = "income" if importo > 0 else "expense"
+            parole = _parole(esercente) | _parole(getattr(r, "description", None))
+            candidati = []
+            for t in orfani:
+                if t.id in presi or t.transaction_type != tipo:
+                    continue
+                if Decimal(str(t.amount)) != abs(importo):
+                    continue
+                distanza = abs((t.transaction_date - r.date).days)
+                if distanza > FINESTRA_GIORNI:
+                    continue
+                stesso_nome = (t.merchant or "").strip().lower() == esercente.lower()
+                if not stesso_nome and not (
+                    (_parole(t.merchant) | _parole(t.description)) & parole
+                ):
+                    continue
+                candidati.append((0 if stesso_nome else 1, distanza, str(t.created_at or ""), t))
+            if not candidati:
+                continue
+            vecchio = min(candidati, key=lambda c: c[:3])[3]
+            presi.add(vecchio.id)
+            vecchio.provider_transaction_id = impronta
+            ricodificati += 1
+
+        if ricodificati:
+            # Il conteggio dei doppi, subito dopo, deve già vederli.
+            self.db.flush()
+        return ricodificati
+
+    def _completa_descrizioni(self, user_id: str, righe: list) -> bool:
+        """
+        Dà la descrizione completa della banca ai movimenti già salvati che
+        non ne hanno una. Prima la banca la dava solo quando il nome era la
+        controparte: dove il nome era la causale, la descrizione restava
+        vuota. Una descrizione scritta dall'utente non si tocca.
+        """
+        testi = {
+            impronta: r.description.strip()
+            for r, _, _, impronta in righe
+            if (getattr(r, "description", None) or "").strip()
+        }
+        if not testi:
+            return False
+        modificati = False
+        for t in self.db.query(Transaction).filter(
+            Transaction.user_id == user_id,
+            Transaction.provider_transaction_id.in_(testi.keys()),
+            or_(Transaction.description.is_(None), Transaction.description == ""),
+        ):
+            t.description = testi[t.provider_transaction_id]
+            modificati = True
+        return modificati
 
     def _scritto_a_mano(
         self, user_id, account_id, r, importo, esercente, adottati

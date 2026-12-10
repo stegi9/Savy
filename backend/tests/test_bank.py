@@ -534,3 +534,161 @@ def test_riga_da_transazione_segno_senza_indicatore():
     )
     assert riga.amount == -12.5
     assert riga.merchant == "Movimento bancario"
+
+
+# ---------------------------------------------------------------------------
+# Novità di Enable Banking (settembre 2026)
+
+
+def test_il_consenso_non_chiede_lo_storico_oltre_90_giorni(test_client, intestazioni, banca):
+    """Savy non legge mai più di 90 giorni: chiedere lo storico lungo
+    costerebbe all'utente un'autenticazione in più, per niente."""
+    _collega(test_client, intestazioni)
+    [avvio] = [c for c in banca["chiamate"] if c[1] == "/auth"]
+    assert avvio[3]["access"]["transactions_extended_history"] is False
+
+
+def test_descrizione_completa_anche_senza_controparte():
+    causale = "PAGAMENTO POS ESSELUNGA MILANO " + "X" * 300
+    riga = eb.riga_da_transazione({
+        "transaction_amount": {"amount": "30.00"},
+        "credit_debit_indicator": "DBIT",
+        "booking_date": "2026-09-01",
+        "remittance_information": [causale],
+    })
+    # Il nome resta quello di prima, la descrizione è tutta la causale.
+    assert riga.merchant == causale[:255]
+    assert riga.description == causale
+
+
+def test_descrizione_aggiunge_nota_e_tipo_di_operazione():
+    riga = eb.riga_da_transazione({
+        "transaction_amount": {"amount": "1500.00"},
+        "credit_debit_indicator": "CRDT",
+        "booking_date": "2026-09-01",
+        "debtor": {"name": "ACME SPA"},
+        "remittance_information": ["Stipendio", "  settembre  2026 "],
+        "note": "Bonifico ricevuto",
+        # Già scritto nella nota: non si ripete.
+        "bank_transaction_code": {"description": "bonifico"},
+    })
+    assert riga.merchant == "ACME SPA"
+    assert riga.description == "Stipendio settembre 2026 · Bonifico ricevuto"
+
+
+def test_descrizione_assente_se_la_banca_non_scrive_niente():
+    riga = eb.riga_da_transazione({
+        "transaction_amount": {"amount": "12.00"},
+        "credit_debit_indicator": "DBIT",
+        "booking_date": "2026-09-01",
+        "creditor": {"name": "FARMACIA"},
+    })
+    assert riga.description is None
+
+
+def test_la_sincronizzazione_completa_le_descrizioni_mancanti(
+    test_client, intestazioni, banca, db_session
+):
+    from models.transaction import Transaction
+
+    _abbina(test_client, intestazioni, _collega(test_client, intestazioni))
+    _sincronizza(test_client, intestazioni)
+
+    # Com'erano prima: il movimento senza controparte senza descrizione, e
+    # uno a cui l'utente ha scritto la sua.
+    for t in db_session.query(Transaction):
+        if t.merchant == "PAGAMENTO POS TRENITALIA":
+            t.description = None
+        elif t.merchant == "ACME SPA":
+            t.description = "La mia nota"
+    db_session.commit()
+
+    di_nuovo = _sincronizza(test_client, intestazioni)
+    assert di_nuovo["imported"] == 0
+    db_session.expire_all()
+    per_esercente = {t.merchant: t for t in db_session.query(Transaction)}
+    assert per_esercente["PAGAMENTO POS TRENITALIA"].description == "PAGAMENTO POS TRENITALIA"
+    assert per_esercente["ACME SPA"].description == "La mia nota"
+
+
+def _codici(oggi, esselunga_giorno, esselunga_codice, extra=()):
+    return [[
+        {**_tx("12.00", "DBIT", (oggi - timedelta(days=3)).isoformat(), "FARMACIA"),
+         "entry_reference": "F-1"},
+        {**_tx("30.00", "DBIT", esselunga_giorno.isoformat(),
+               causale="PAGAMENTO POS ESSELUNGA"),
+         "entry_reference": esselunga_codice},
+        *extra,
+    ]]
+
+
+def test_codice_cambiato_dalla_banca_non_raddoppia(test_client, intestazioni, banca):
+    """Enable Banking crea il codice dal giorno di contabilizzazione: se la
+    banca lo corregge, lo stesso movimento torna con un codice nuovo."""
+    oggi = date.today()
+    banca["transazioni"] = _codici(oggi, oggi - timedelta(days=2), "GEN-1")
+    _abbina(test_client, intestazioni, _collega(test_client, intestazioni))
+    assert _sincronizza(test_client, intestazioni)["imported"] == 2
+
+    banca["transazioni"] = _codici(oggi, oggi - timedelta(days=1), "GEN-2")
+    di_nuovo = _sincronizza(test_client, intestazioni)
+    assert di_nuovo["imported"] == 0
+    assert di_nuovo["recoded"] == 1
+    assert di_nuovo["skipped_duplicates"] == 2
+
+    movimenti = test_client.get(
+        "/api/v1/transactions/", headers=intestazioni
+    ).json()["data"]["transactions"]
+    assert len(movimenti) == 2
+
+    # Da ora lo si riconosce dal codice nuovo.
+    ancora = _sincronizza(test_client, intestazioni)
+    assert ancora["imported"] == 0 and ancora["recoded"] == 0
+
+
+def test_un_secondo_movimento_uguale_entra(test_client, intestazioni, banca):
+    """Se il vecchio codice c'è ancora, quello nuovo è un'altra spesa."""
+    oggi = date.today()
+    banca["transazioni"] = _codici(oggi, oggi - timedelta(days=2), "GEN-1")
+    _abbina(test_client, intestazioni, _collega(test_client, intestazioni))
+    _sincronizza(test_client, intestazioni)
+
+    seconda = {**_tx("30.00", "DBIT", (oggi - timedelta(days=1)).isoformat(),
+                     causale="PAGAMENTO POS ESSELUNGA"), "entry_reference": "GEN-2"}
+    banca["transazioni"] = _codici(oggi, oggi - timedelta(days=2), "GEN-1", [seconda])
+    di_nuovo = _sincronizza(test_client, intestazioni)
+    assert di_nuovo["imported"] == 1 and di_nuovo["recoded"] == 0
+
+
+def test_un_movimento_diverso_dello_stesso_importo_entra(test_client, intestazioni, banca):
+    """Sparito un movimento, uno nuovo dello stesso importo ma da un altro
+    esercente non è lo stesso: entra, e il vecchio resta."""
+    oggi = date.today()
+    banca["transazioni"] = _codici(oggi, oggi - timedelta(days=2), "GEN-1")
+    _abbina(test_client, intestazioni, _collega(test_client, intestazioni))
+    _sincronizza(test_client, intestazioni)
+
+    banca["transazioni"] = [[
+        {**_tx("12.00", "DBIT", (oggi - timedelta(days=3)).isoformat(), "FARMACIA"),
+         "entry_reference": "F-1"},
+        {**_tx("30.00", "DBIT", (oggi - timedelta(days=1)).isoformat(),
+               causale="PAGAMENTO POS CONAD"), "entry_reference": "GEN-2"},
+    ]]
+    di_nuovo = _sincronizza(test_client, intestazioni)
+    assert di_nuovo["imported"] == 1 and di_nuovo["recoded"] == 0
+
+
+def test_lettura_interrotta_non_cerca_codici_cambiati(
+    test_client, intestazioni, banca, monkeypatch
+):
+    """Se la banca non ha mandato tutto, un movimento mancante non vuol
+    dire che sia cambiato."""
+    oggi = date.today()
+    banca["transazioni"] = _codici(oggi, oggi - timedelta(days=2), "GEN-1")
+    _abbina(test_client, intestazioni, _collega(test_client, intestazioni))
+    _sincronizza(test_client, intestazioni)
+
+    monkeypatch.setattr(eb, "MAX_PAGINE", 1)
+    banca["transazioni"] = _codici(oggi, oggi - timedelta(days=1), "GEN-2") + [[]]
+    di_nuovo = _sincronizza(test_client, intestazioni)
+    assert di_nuovo["recoded"] == 0 and di_nuovo["imported"] == 1

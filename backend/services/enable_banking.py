@@ -227,7 +227,15 @@ class EnableBankingClient:
             "POST",
             "/auth",
             json={
-                "access": {"valid_until": valid_until.isoformat()},
+                "access": {
+                    "valid_until": valid_until.isoformat(),
+                    # Senza, le banche che passano da CBI Globe (e Swedbank,
+                    # LHV, Citadele, Artea) fanno autenticare l'utente una
+                    # volta in più per concedere i movimenti oltre i 90
+                    # giorni, che Savy non chiede mai: la prima lettura
+                    # parte al massimo da 90 giorni prima.
+                    "transactions_extended_history": False,
+                },
                 "aspsp": {"name": aspsp_name, "country": country},
                 "state": state,
                 "redirect_url": redirect_url,
@@ -244,9 +252,10 @@ class EnableBankingClient:
 
     async def transactions(
         self, account_uid: str, date_from: date, psu: Optional[dict] = None
-    ) -> list:
+    ) -> tuple[list, bool]:
         """
-        Tutti i movimenti da date_from, seguendo le pagine.
+        Tutti i movimenti da date_from, seguendo le pagine, e se sono
+        davvero tutti: False quando la lettura si è fermata a MAX_PAGINE.
 
         psu sono le intestazioni che dicono alla banca che l'utente è
         presente (indirizzo IP e browser): senza, molte banche concedono
@@ -270,8 +279,8 @@ class EnableBankingClient:
             risultato.extend(dati.get("transactions") or [])
             chiave = dati.get("continuation_key")
             if not chiave:
-                break
-        return risultato
+                return risultato, True
+        return risultato, False
 
     async def balances(self, account_uid: str, psu: Optional[dict] = None) -> list:
         """I saldi che la banca dichiara per un conto, di tutti i tipi."""
@@ -419,6 +428,27 @@ def _giorno(testo) -> Optional[date]:
         return None
 
 
+def descrizione_completa(t: dict, causale: str) -> Optional[str]:
+    """
+    Tutto il testo che la banca scrive sul movimento, per intero.
+
+    Il nome resta corto (la controparte, o la causale tagliata a 255
+    caratteri); qui va la causale completa, seguita dalla nota e dal tipo di
+    operazione se la banca li dà e non sono già scritti nella causale.
+    """
+    codice = t.get("bank_transaction_code")
+    parti: list[str] = []
+    for testo in (
+        causale,
+        t.get("note"),
+        codice.get("description") if isinstance(codice, dict) else None,
+    ):
+        testo = " ".join(str(testo or "").split())
+        if testo and not any(testo.lower() in p.lower() for p in parti):
+            parti.append(testo)
+    return " · ".join(parti) or None
+
+
 def riga_da_transazione(t: dict) -> Optional[RigaBanca]:
     """
     Traduce un movimento di Enable Banking. None se va ignorato.
@@ -473,7 +503,7 @@ def riga_da_transazione(t: dict) -> Optional[RigaBanca]:
     # nella causale («PAGAMENTO POS ESSELUNGA …»): in quel caso l'esercente
     # è la causale stessa, così le regole sui nomi funzionano comunque.
     esercente = (controparte or causale or "Movimento bancario")[:255]
-    descrizione = causale[:1000] if controparte and causale else None
+    descrizione = descrizione_completa(t, causale)
 
     importo = float(abs(grezzo))
     riferimento = str(t.get("entry_reference") or t.get("transaction_id") or "").strip()
