@@ -768,3 +768,52 @@ def test_i_dati_della_banca_si_conservano(test_client, intestazioni, banca, db_s
     db_session.expire_all()
     acme = db_session.query(Transaction).filter(Transaction.merchant == "ACME SPA").one()
     assert acme.extra_data["dati_banca"]["remittance_information"] == ["Stipendio settembre"]
+
+
+def test_l_app_legge_i_dati_originali_della_banca(test_client, intestazioni, banca):
+    _abbina(test_client, intestazioni, _collega(test_client, intestazioni))
+    _sincronizza(test_client, intestazioni)
+    movimenti = test_client.get(
+        "/api/v1/transactions/", headers=intestazioni
+    ).json()["data"]["transactions"]
+    acme = next(m for m in movimenti if m["merchant"] == "ACME SPA")
+
+    r = test_client.get(f"/api/v1/transactions/{acme['id']}/bank-data", headers=intestazioni)
+    assert r.status_code == 200, r.text
+    dati = r.json()["data"]
+    assert dati["bank"] == "Intesa Sanpaolo"
+    assert dati["bank_data"]["remittance_information"] == ["Stipendio settembre"]
+
+    # Un movimento scritto a mano non ne ha; quello di un altro non si vede.
+    a_mano = test_client.post(
+        "/api/v1/transactions/",
+        json={"merchant": "Bar", "amount": 2.0, "date": str(date.today())},
+        headers=intestazioni,
+    ).json()["data"]
+    r = test_client.get(f"/api/v1/transactions/{a_mano['id']}/bank-data", headers=intestazioni)
+    assert r.json()["data"]["bank_data"] is None
+    r = test_client.get("/api/v1/transactions/non-esiste/bank-data", headers=intestazioni)
+    assert r.status_code == 404
+
+
+def test_descrizione_raccoglie_i_testi_dei_campi_sconosciuti():
+    """Se la banca scrive il beneficiario in un campo che Savy non conosce,
+    finisce lo stesso nella descrizione. Il nome e l'IBAN dell'utente, le
+    date e i codici no."""
+    riga = eb.riga_da_transazione({
+        "transaction_amount": {"amount": "250.00", "currency": "EUR"},
+        "credit_debit_indicator": "DBIT",
+        "status": "BOOK",
+        "booking_date": "2026-09-01",
+        "value_date": "2026-09-01",
+        "entry_reference": "ABC123XYZ",
+        "remittance_information": ["BONIFICO DISPOSTO A"],
+        "debtor": {"name": "STEFANO UTENTE"},
+        "debtor_account": {"iban": "IT00A0000000000000000000001"},
+        "debtor_agent": {"bic_fi": "BCITITMM"},
+        "bank_transaction_code": {"code": "PMNT", "sub_code": "ICDT"},
+        "campo_nuovo": {"testo": ["FAVORE DI MARIO ROSSI", "AFFITTO OTTOBRE"]},
+    })
+    assert riga.description == (
+        "BONIFICO DISPOSTO A · FAVORE DI MARIO ROSSI · AFFITTO OTTOBRE"
+    )

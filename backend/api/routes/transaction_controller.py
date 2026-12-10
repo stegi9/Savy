@@ -923,6 +923,33 @@ async def mark_reviewed(
     return {"success": True, "data": {"updated": cambiati}}
 
 
+@router.get("/{transaction_id}/bank-data", response_model=StandardResponse)
+async def get_transaction_bank_data(
+    transaction_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Il movimento così come l'ha mandato la banca, con tutti i campi.
+
+    Serve a vedere cosa scrive davvero la banca quando la descrizione
+    sembra incompleta. None se il movimento non arriva dalla banca o è
+    stato salvato prima che Savy conservasse questi dati, e la banca non
+    l'ha più rimandato.
+    """
+    t = TransactionRepository(db).get_by_id(transaction_id)
+    if not t or t.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Movimento non trovato")
+    extra = t.extra_data or {}
+    return {
+        "success": True,
+        "data": {
+            "bank": extra.get("bank"),
+            "bank_data": extra.get("dati_banca"),
+        },
+    }
+
+
 @router.delete("/{transaction_id}", response_model=StandardResponse)
 async def delete_transaction(
     transaction_id: str,

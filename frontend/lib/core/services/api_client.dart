@@ -441,6 +441,14 @@ class ApiClient {
     return (response.data['data'] as Map).cast<String, dynamic>();
   }
 
+  /// Il movimento come l'ha mandato la banca: {bank, bank_data}. bank_data
+  /// è null se la banca non l'ha più rimandato da quando Savy li conserva.
+  Future<Map<String, dynamic>> getTransactionBankData(
+      String transactionId) async {
+    final response = await _dio.get('/transactions/$transactionId/bank-data');
+    return (response.data['data'] as Map).cast<String, dynamic>();
+  }
+
   Future<void> deleteTransaction(String transactionId) async {
     await _dio.delete('/transactions/$transactionId');
   }

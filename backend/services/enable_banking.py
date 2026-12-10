@@ -448,6 +448,33 @@ def _conto_di(conto) -> str:
     ).strip()
 
 
+# Campi che non descrivono il movimento: date, importi, stato, codici
+# interni. Restano fuori dalla raccolta di tutti gli altri testi.
+_CAMPI_NON_DESCRITTIVI = {
+    "booking_date", "value_date", "transaction_date", "status",
+    "credit_debit_indicator", "currency", "amount", "entry_reference",
+    "transaction_id", "merchant_category_code", "transaction_amount",
+    "balance_after_transaction", "exchange_rate", "code", "sub_code",
+    "bic_fi", "clearing_system_member_id", "scheme_name", "issuer",
+}
+
+
+def _altri_testi(valore, chiave: str = ""):
+    """Tutti i testi dentro un campo, a qualunque profondità."""
+    if chiave in _CAMPI_NON_DESCRITTIVI or chiave.endswith("_date"):
+        return
+    if isinstance(valore, dict):
+        for k, v in valore.items():
+            yield from _altri_testi(v, str(k))
+    elif isinstance(valore, list):
+        for v in valore:
+            yield from _altri_testi(v, chiave)
+    elif isinstance(valore, str) and re.search(r"[A-Za-zÀ-ÿ]", valore):
+        # Solo testi con lettere: un numero da solo è un codice, non una
+        # descrizione.
+        yield valore
+
+
 def descrizione_completa(t: dict, causale: str, uscita: bool) -> Optional[str]:
     """
     Tutto il testo che la banca scrive sul movimento, per intero.
@@ -461,13 +488,21 @@ def descrizione_completa(t: dict, causale: str, uscita: bool) -> Optional[str]:
     Per un bonifico molte banche scrivono nella causale solo «BONIFICO
     DISPOSTO A» e mettono il beneficiario, se lo mettono, in un campo a
     parte: senza questi campi la descrizione si fermava lì.
+
+    Dopo questi, ogni altro testo presente nel movimento, in qualunque
+    campo: così non resta fuori niente che la banca scriva in un campo che
+    Savy non conosce. Restano fuori date, importi, codici e la parte
+    dell'utente (il suo nome e il suo IBAN), che non dicono niente del
+    movimento.
     """
     if uscita:
         controparte, effettivo = t.get("creditor"), t.get("ultimate_creditor")
         conto = t.get("creditor_account")
+        propria = "debtor"
     else:
         controparte, effettivo = t.get("debtor"), t.get("ultimate_debtor")
         conto = t.get("debtor_account")
+        propria = "creditor"
     codice = t.get("bank_transaction_code")
     iban = _conto_di(conto)
     riferimento = str(t.get("reference_number") or "").strip()
@@ -481,6 +516,14 @@ def descrizione_completa(t: dict, causale: str, uscita: bool) -> Optional[str]:
         t.get("note"),
         codice.get("description") if isinstance(codice, dict) else None,
         f"Rif. {riferimento}" if riferimento else "",
+        *(
+            testo
+            for chiave, valore in t.items()
+            # La parte dell'utente: il suo nome, il suo conto, la sua banca.
+            if not str(chiave).startswith(propria)
+            and not str(chiave).startswith(f"ultimate_{propria}")
+            for testo in _altri_testi(valore, str(chiave))
+        ),
     ):
         testo = " ".join(str(testo or "").split())
         if testo and not any(testo.lower() in p.lower() for p in parti):

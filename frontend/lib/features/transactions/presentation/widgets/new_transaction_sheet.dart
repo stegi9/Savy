@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
@@ -558,6 +561,19 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
           loading: _salvataggio,
           onPressed: _salva,
         ),
+        if (_modifica && _originale?.source == 'bank') ...[
+          const SizedBox(height: 12),
+          Center(
+            child: SavyLink(
+              label: 'Dati originali della banca',
+              fontSize: 13.5,
+              onTap: () => showSavySheet<void>(
+                context,
+                builder: (_) => _DatiBanca(movimentoId: _originale!.id),
+              ),
+            ),
+          ),
+        ],
         if (_modifica) ...[
           const SizedBox(height: 8),
           TextButton.icon(
@@ -574,6 +590,88 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
   static bool _isOggi(DateTime d) {
     final o = DateTime.now();
     return d.year == o.year && d.month == o.month && d.day == o.day;
+  }
+}
+
+/// Il movimento così come l'ha mandato la banca, campo per campo.
+///
+/// Quando la descrizione sembra incompleta, qui si vede se la banca ha
+/// scritto altro o se il testo si ferma già da lei.
+class _DatiBanca extends ConsumerWidget {
+  final String movimentoId;
+
+  const _DatiBanca({required this.movimentoId});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.savy;
+    return FutureBuilder<Map<String, dynamic>>(
+      future: ref.read(apiClientProvider).getTransactionBankData(movimentoId),
+      builder: (context, stato) {
+        final Widget corpo;
+        String? testo;
+        if (stato.connectionState != ConnectionState.done) {
+          corpo = const Padding(
+            padding: EdgeInsets.symmetric(vertical: 30),
+            child: Center(child: CircularProgressIndicator(strokeWidth: 2.5)),
+          );
+        } else if (stato.hasError) {
+          corpo = Text(
+            savyErrorMessage(stato.error!, 'Non riesco a leggere i dati.'),
+            style: TextStyle(fontSize: 14, color: p.negative),
+          );
+        } else if (stato.data?['bank_data'] == null) {
+          corpo = Text(
+            'Per questo movimento Savy non ha ancora i dati della banca. '
+            'Arrivano alla prossima sincronizzazione riuscita, se la banca '
+            'rimanda il movimento: tocca «Aggiorna i movimenti ora» in '
+            'Impostazioni › Collegamento banca.',
+            style: TextStyle(fontSize: 14, height: 1.45, color: p.ink2),
+          );
+        } else {
+          testo = const JsonEncoder.withIndent('  ')
+              .convert(stato.data!['bank_data']);
+          corpo = Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: p.chip,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: SelectableText(
+              testo,
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 12.5,
+                height: 1.4,
+                color: p.ink,
+              ),
+            ),
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SavySheetHeader(
+              title: stato.data?['bank'] != null
+                  ? 'Dati originali · ${stato.data!['bank']}'
+                  : 'Dati originali della banca',
+            ),
+            corpo,
+            if (testo != null) ...[
+              const SizedBox(height: 12),
+              TextButton.icon(
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: testo!));
+                  if (context.mounted) savySnack(context, 'Dati copiati');
+                },
+                icon: const Icon(Icons.copy_rounded, size: 18),
+                label: const Text('Copia'),
+              ),
+            ],
+          ],
+        );
+      },
+    );
   }
 }
 
