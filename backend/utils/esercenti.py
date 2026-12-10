@@ -106,6 +106,34 @@ def _nome(corpo: str) -> str:
     return " ".join(parole[:_MAX_PAROLE])
 
 
+# Parole che dicono che tipo di operazione è, non chi c'è dall'altra parte.
+# Si aggiungono a quelle di servizio per capire se un nome è generico.
+_GENERICHE = {
+    "transaction", "transactions", "transazione", "transaktion",
+    "kartentransaktion", "kartenzahlung", "payment", "transfer", "core",
+    "b2b", "movimento", "bancario", "bancaria", "disposizione", "ordine",
+    "ricevuto", "ricevuta", "istantaneo", "sct", "inst", "importato",
+    "ordinario", "uscita", "entrata", "accredito", "fattura",
+}
+
+
+def generica(testo: str) -> bool:
+    """
+    Se un nome dice solo che tipo di operazione è, e non chi è
+    l'esercente o il beneficiario.
+
+    Molti bonifici arrivano dalla banca senza beneficiario, con la causale
+    interrotta: «BONIFICO DISPOSTO A». Una regola su quel nome prenderebbe
+    tutti i bonifici, e categorizzarne uno li sposterebbe tutti.
+    """
+    parole = [
+        p.strip(",;:()[]\"'-.")
+        for p in _RUMORE.sub(" ", normalizza(testo)).split()
+    ]
+    parole = [p for p in parole if p and re.search(r"[a-zàèéìòù]", p)]
+    return all(p in _SERVIZIO or p in _GENERICHE for p in parole)
+
+
 def contiene(testo: str, parola: str, intera: bool = False) -> bool:
     """
     Se `parola` compare in `testo` a inizio di parola.

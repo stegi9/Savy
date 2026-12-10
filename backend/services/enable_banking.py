@@ -370,6 +370,9 @@ class RigaBanca:
     # Le impronte che lo stesso movimento aveva quando la data era quella
     # di contabilizzazione: servono a riconoscerlo invece di raddoppiarlo.
     impronte_precedenti: list = field(default_factory=list)
+    # Il movimento così come l'ha mandato la banca, tutti i campi: si
+    # conserva, così si vede sempre cosa ha scritto davvero.
+    dati_banca: Optional[dict] = None
 
 
 # Un pagamento con carta contabilizzato più di due mesi dopo non esiste: una
@@ -428,24 +431,56 @@ def _giorno(testo) -> Optional[date]:
         return None
 
 
-def descrizione_completa(t: dict, causale: str, controparte: str = "") -> Optional[str]:
+def _nome_di(parte) -> str:
+    return str((parte or {}).get("name") or "").strip() if isinstance(parte, dict) else ""
+
+
+def _conto_di(conto) -> str:
+    """L'IBAN o l'identificativo di un conto, come la banca lo scrive."""
+    if not isinstance(conto, dict):
+        return ""
+    altro = conto.get("other")
+    return str(
+        conto.get("iban")
+        or conto.get("bban")
+        or (altro.get("identification") if isinstance(altro, dict) else "")
+        or ""
+    ).strip()
+
+
+def descrizione_completa(t: dict, causale: str, uscita: bool) -> Optional[str]:
     """
     Tutto il testo che la banca scrive sul movimento, per intero.
 
     Il nome resta corto (la controparte, o la causale tagliata a 255
-    caratteri); qui va la causale completa, seguita dalla controparte, dalla
-    nota e dal tipo di operazione, se la banca li dà e non sono già scritti
-    nella causale. La controparte serve: per un bonifico molte banche
-    scrivono nella causale solo «BONIFICO DISPOSTO A» e mettono il
-    beneficiario in un campo a parte.
+    caratteri). Qui va tutto il resto, nell'ordine: la causale completa, la
+    controparte, il beneficiario o l'ordinante effettivo, l'IBAN della
+    controparte, la nota, il tipo di operazione e il riferimento. Ogni pezzo
+    solo se la banca lo dà e non è già scritto in quelli prima.
+
+    Per un bonifico molte banche scrivono nella causale solo «BONIFICO
+    DISPOSTO A» e mettono il beneficiario, se lo mettono, in un campo a
+    parte: senza questi campi la descrizione si fermava lì.
     """
+    if uscita:
+        controparte, effettivo = t.get("creditor"), t.get("ultimate_creditor")
+        conto = t.get("creditor_account")
+    else:
+        controparte, effettivo = t.get("debtor"), t.get("ultimate_debtor")
+        conto = t.get("debtor_account")
     codice = t.get("bank_transaction_code")
+    iban = _conto_di(conto)
+    riferimento = str(t.get("reference_number") or "").strip()
+
     parti: list[str] = []
     for testo in (
         causale,
-        controparte,
+        _nome_di(controparte),
+        _nome_di(effettivo),
+        f"IBAN {iban}" if iban else "",
         t.get("note"),
         codice.get("description") if isinstance(codice, dict) else None,
+        f"Rif. {riferimento}" if riferimento else "",
     ):
         testo = " ".join(str(testo or "").split())
         if testo and not any(testo.lower() in p.lower() for p in parti):
@@ -511,7 +546,7 @@ def riga_da_transazione(t: dict) -> Optional[RigaBanca]:
     # nella causale («PAGAMENTO POS ESSELUNGA …»): in quel caso l'esercente
     # è la causale stessa, così le regole sui nomi funzionano comunque.
     esercente = (controparte or causale or "Movimento bancario")[:255]
-    descrizione = descrizione_completa(t, causale, controparte)
+    descrizione = descrizione_completa(t, causale, uscita)
 
     importo = float(abs(grezzo))
     riferimento = str(t.get("entry_reference") or t.get("transaction_id") or "").strip()
@@ -522,4 +557,5 @@ def riga_da_transazione(t: dict) -> Optional[RigaBanca]:
         description=descrizione,
         riferimento=riferimento or None,
         data_contabile=contabile,
+        dati_banca=t,
     )

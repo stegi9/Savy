@@ -16,15 +16,36 @@ import '../../data/models/transaction_model.dart';
 const _salvato = 'salvato';
 const _eliminato = 'eliminato';
 
+/// Esito di un salvataggio che ha messo nella stessa categoria anche
+/// altri movimenti dello stesso esercente: «salvato:3».
+String _salvatoConAltri(int altri) => altri > 0 ? '$_salvato:$altri' : _salvato;
+
+/// La conferma di un salvataggio. Se la categoria è passata anche ad altri
+/// movimenti lo dice: senza, quei movimenti cambiavano categoria in
+/// silenzio e sembravano spariti dalla lista.
+String? _messaggioSalvato(String? esito, String base) {
+  if (esito == null || !esito.startsWith(_salvato)) return null;
+  final altri = int.tryParse(esito.split(':').last) ?? 0;
+  if (altri == 0) return base;
+  return altri == 1
+      ? '$base. Stessa categoria anche per un altro movimento dello stesso '
+          'esercente'
+      : '$base. Stessa categoria anche per altri $altri movimenti dello '
+          'stesso esercente';
+}
+
+/// Quanti altri movimenti il server ha messo nella stessa categoria.
+int _altriAggiornati(Map<String, dynamic>? dati) =>
+    (dati?['similar_updated'] as num?)?.toInt() ?? 0;
+
 /// Apre il foglio del nuovo movimento e, se viene salvato, lo conferma.
 Future<void> openNewTransaction(BuildContext context) async {
   final esito = await showSavySheet<String>(
     context,
     builder: (_) => const NewTransactionSheet(),
   );
-  if (esito == _salvato && context.mounted) {
-    savySnack(context, 'Movimento salvato');
-  }
+  final messaggio = _messaggioSalvato(esito, 'Movimento salvato');
+  if (messaggio != null && context.mounted) savySnack(context, messaggio);
 }
 
 /// Apre un movimento esistente per modificarlo o eliminarlo.
@@ -35,7 +56,8 @@ Future<void> openEditTransaction(
     builder: (_) => NewTransactionSheet(movimento: movimento),
   );
   if (!context.mounted) return;
-  if (esito == _salvato) savySnack(context, 'Movimento aggiornato');
+  final messaggio = _messaggioSalvato(esito, 'Movimento aggiornato');
+  if (messaggio != null) savySnack(context, messaggio);
   if (esito == _eliminato) savySnack(context, 'Movimento eliminato');
 }
 
@@ -214,9 +236,10 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
     try {
       final api = ref.read(apiClientProvider);
       final m = _originale;
+      var altri = 0;
       if (m != null) {
         final nota = _nota.text.trim();
-        await api.updateTransaction(m.id, {
+        final dati = await api.updateTransaction(m.id, {
           'merchant': descrizione,
           'amount': _importo,
           'transaction_type': _tipo,
@@ -232,6 +255,7 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
               !(_categoria == null && _tipo != m.transactionType))
             'category_id': _categoria,
         });
+        altri = _altriAggiornati(dati);
       } else {
         final risposta = await api.createTransaction(
           amount: _importo,
@@ -246,12 +270,14 @@ class _NewTransactionSheetState extends ConsumerState<NewTransactionSheet> {
         // creazione accetta solo la categorizzazione automatica.
         final id = (risposta['data'] as Map?)?['id'] as String?;
         if (_categoria != null && id != null) {
-          await api.updateTransactionCategory(id, _categoria!);
+          final esito = await api.updateTransactionCategory(id, _categoria!);
+          altri = _altriAggiornati(
+              (esito['data'] as Map?)?.cast<String, dynamic>());
         }
       }
 
       aggiornaDopoMovimento(ref);
-      if (mounted) Navigator.of(context).pop(_salvato);
+      if (mounted) Navigator.of(context).pop(_salvatoConAltri(altri));
     } catch (e) {
       if (mounted) {
         setState(() {

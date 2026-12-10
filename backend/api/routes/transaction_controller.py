@@ -692,16 +692,19 @@ async def update_transaction_category(
                 merchant=existing_transaction.merchant,
                 category_id=category_id
             )
-            aggiornati = merchant_rule_repo.apply_to_similar(
-                current_user.id, regola, categoria, precedente, transaction_id
-            )
-            logger.info(
-                "merchant_rule_saved",
-                pattern=regola.merchant_pattern,
-                category_id=category_id,
-                user_id=current_user.id,
-                updated=aggiornati,
-            )
+            # Un nome generico («BONIFICO DISPOSTO A») non diventa regola:
+            # la scelta vale solo per questo movimento.
+            if regola is not None:
+                aggiornati = merchant_rule_repo.apply_to_similar(
+                    current_user.id, regola, categoria, precedente, transaction_id
+                )
+                logger.info(
+                    "merchant_rule_saved",
+                    pattern=regola.merchant_pattern,
+                    category_id=category_id,
+                    user_id=current_user.id,
+                    updated=aggiornati,
+                )
         
         logger.info(
             "transaction_category_updated",
@@ -868,9 +871,10 @@ async def update_transaction(
         regola = regole.learn_rule(
             user_id=current_user.id, merchant=t.merchant, category_id=categoria_scelta.id
         )
-        aggiornati = regole.apply_to_similar(
-            current_user.id, regola, categoria_scelta, categoria_precedente, t.id
-        )
+        if regola is not None:
+            aggiornati = regole.apply_to_similar(
+                current_user.id, regola, categoria_scelta, categoria_precedente, t.id
+            )
 
     logger.info(
         "transaction_updated",

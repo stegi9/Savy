@@ -5,7 +5,7 @@ from typing import Optional
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 from models.transaction import MerchantRule, Transaction
-from utils.esercenti import chiave_esercente, contiene, normalizza
+from utils.esercenti import chiave_esercente, contiene, generica, normalizza
 from .base_repository import BaseRepository
 
 
@@ -28,8 +28,11 @@ class MerchantRuleRepository(BaseRepository[MerchantRule]):
         if not merchant_lower:
             return None
 
+        # Una regola generica, salvata prima che si riconoscessero, non vale:
+        # «bonifico disposto a» metterebbe ogni bonifico nella stessa
+        # categoria.
         esatta = self.find_exact(user_id, merchant_lower)
-        if esatta:
+        if esatta and not generica(esatta.merchant_pattern):
             return esatta
 
         # Anche sul nome ripulito dalla causale: in «BAR 1234 CENTRALE» la
@@ -37,7 +40,9 @@ class MerchantRuleRepository(BaseRepository[MerchantRule]):
         testo = f"{merchant_lower} | {chiave_esercente(merchant)}"
         candidate = [
             r for r in self.get_user_rules(user_id)
-            if r.merchant_pattern and contiene(testo, r.merchant_pattern)
+            if r.merchant_pattern
+            and not generica(r.merchant_pattern)
+            and contiene(testo, r.merchant_pattern)
         ]
         if not candidate:
             return None
@@ -73,15 +78,23 @@ class MerchantRuleRepository(BaseRepository[MerchantRule]):
             "category_id": category_id
         })
     
-    def learn_rule(self, user_id: str, merchant: str, category_id: str) -> MerchantRule:
+    def learn_rule(
+        self, user_id: str, merchant: str, category_id: str
+    ) -> Optional[MerchantRule]:
         """
-        La regola che nasce da una correzione dell'utente.
+        La regola che nasce da una correzione dell'utente, o None.
 
         Si salva sull'esercente, non sulla causale: «PAGAMENTO POS … PRESSO
         ELITE SUPERMERCATI» diventa «elite supermercati», che vale anche per
         la spesa della settimana dopo, con data e importo diversi.
+
+        Niente regola se il nome non dice chi è («BONIFICO DISPOSTO A»): la
+        scelta vale solo per quel movimento.
         """
-        return self.save_rule(user_id, chiave_esercente(merchant), category_id)
+        chiave = chiave_esercente(merchant)
+        if generica(chiave) or generica(merchant):
+            return None
+        return self.save_rule(user_id, chiave, category_id)
 
     def apply_to_similar(
         self,
@@ -144,7 +157,11 @@ class MerchantRuleRepository(BaseRepository[MerchantRule]):
             .limit(limit)
             .all()
         )
-        return [(r.merchant_pattern, r.category_id) for r in regole]
+        return [
+            (r.merchant_pattern, r.category_id)
+            for r in regole
+            if not generica(r.merchant_pattern)
+        ]
 
     def get_user_rules(self, user_id: str) -> list[MerchantRule]:
         """Get all rules for a user."""

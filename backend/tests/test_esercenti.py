@@ -1,7 +1,7 @@
 """Il nome dell'esercente ricavato dalle causali bancarie."""
 import pytest
 
-from utils.esercenti import chiave_esercente, contiene
+from utils.esercenti import chiave_esercente, contiene, generica
 
 
 @pytest.mark.parametrize(
@@ -43,3 +43,23 @@ def test_contiene_a_inizio_parola():
     assert not contiene("pagamento presso bar", "esso")
     assert not contiene("iperbole", "iper", intera=True)
     assert contiene("iper la grande i", "iper", intera=True)
+
+
+@pytest.mark.parametrize("nome", [
+    "BONIFICO DISPOSTO A",
+    "Bonifico disposto a favore di",
+    "Card Transaction",
+    "ADDEBITO SDD CORE",
+    "PAGAMENTO POS DEL 12/08/2026 CARTA *1234",
+    "Movimento bancario",
+    "",
+])
+def test_nomi_generici(nome):
+    assert generica(nome)
+
+
+@pytest.mark.parametrize("nome", [
+    "ESSELUNGA", "BONIFICO A MARIO ROSSI", "PRELIEVO BANCOMAT", "Trade Republic",
+])
+def test_nomi_non_generici(nome):
+    assert not generica(nome)

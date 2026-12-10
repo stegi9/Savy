@@ -734,3 +734,37 @@ def test_lettura_interrotta_non_cerca_codici_cambiati(
     banca["transazioni"] = _codici(oggi, oggi - timedelta(days=1), "GEN-2") + [[]]
     di_nuovo = _sincronizza(test_client, intestazioni)
     assert di_nuovo["recoded"] == 0 and di_nuovo["imported"] == 1
+
+
+def test_descrizione_con_tutti_i_campi_della_banca():
+    riga = eb.riga_da_transazione({
+        "transaction_amount": {"amount": "250.00"},
+        "credit_debit_indicator": "DBIT",
+        "booking_date": "2026-09-01",
+        "remittance_information": ["BONIFICO DISPOSTO A"],
+        "ultimate_creditor": {"name": "MARIO ROSSI"},
+        "creditor_account": {"iban": "IT60X0542811101000000123456"},
+        "reference_number": "CRO 0123456789",
+    })
+    assert riga.description == (
+        "BONIFICO DISPOSTO A · MARIO ROSSI · IBAN IT60X0542811101000000123456"
+        " · Rif. CRO 0123456789"
+    )
+
+
+def test_i_dati_della_banca_si_conservano(test_client, intestazioni, banca, db_session):
+    from models.transaction import Transaction
+
+    _abbina(test_client, intestazioni, _collega(test_client, intestazioni))
+    _sincronizza(test_client, intestazioni)
+    acme = db_session.query(Transaction).filter(Transaction.merchant == "ACME SPA").one()
+    assert acme.extra_data["dati_banca"]["debtor"] == {"name": "ACME SPA"}
+    assert acme.extra_data["source"] == "bank"
+
+    # Anche su un movimento salvato prima che si conservassero.
+    acme.extra_data = {"source": "bank"}
+    db_session.commit()
+    _sincronizza(test_client, intestazioni)
+    db_session.expire_all()
+    acme = db_session.query(Transaction).filter(Transaction.merchant == "ACME SPA").one()
+    assert acme.extra_data["dati_banca"]["remittance_information"] == ["Stipendio settembre"]

@@ -237,3 +237,64 @@ def test_due_acquisti_online_unicredit_restano_separati(
 
     db_session.expire_all()
     assert db_session.get(Transaction, prime).category_id == casa["id"]
+
+
+def test_bonifici_con_lo_stesso_titolo_restano_separati(
+    test_client, auth_headers, db_session
+):
+    """Molti bonifici arrivano senza beneficiario, tutti «BONIFICO DISPOSTO
+    A»: categorizzarne uno spostava anche tutti gli altri."""
+    from models.transaction import MerchantRule, Transaction
+
+    casa = _categoria_di_sistema(test_client, auth_headers, "Casa")
+    regali = _categoria(test_client, auth_headers, "Regali", "#9E0102")
+    ids = [
+        _movimento(test_client, auth_headers, "BONIFICO DISPOSTO A", importo)["id"]
+        for importo in (50.0, 120.0, 30.0)
+    ]
+    for id_ in ids:
+        db_session.get(Transaction, id_).category_id = None
+    db_session.commit()
+
+    r = test_client.patch(
+        f"/api/v1/transactions/{ids[0]}/category",
+        json={"category_id": regali["id"]},
+        headers=auth_headers,
+    )
+    assert r.json()["data"]["similar_updated"] == 0
+
+    db_session.expire_all()
+    assert db_session.get(Transaction, ids[0]).category_id == regali["id"]
+    assert db_session.get(Transaction, ids[1]).category_id is None
+    assert db_session.get(Transaction, ids[2]).category_id is None
+    # E nessuna regola che li prenderebbe tutti al prossimo arrivo.
+    assert db_session.query(MerchantRule).filter(
+        MerchantRule.merchant_pattern.like("%bonifico%")
+    ).count() == 0
+
+    # Lo stesso modificando il movimento intero.
+    r = test_client.put(
+        f"/api/v1/transactions/{ids[1]}",
+        json={"category_id": casa["id"]},
+        headers=auth_headers,
+    )
+    assert r.json()["data"]["similar_updated"] == 0
+    db_session.expire_all()
+    assert db_session.get(Transaction, ids[2]).category_id is None
+
+
+def test_una_regola_generica_gia_salvata_non_vale_piu(
+    test_client, auth_headers, db_session
+):
+    from models.transaction import MerchantRule
+
+    regali = _categoria(test_client, auth_headers, "Regali", "#9E0102")
+    utente_id = _movimento(test_client, auth_headers, "ESSELUNGA")["user_id"]
+    db_session.add(MerchantRule(
+        user_id=utente_id, merchant_pattern="bonifico disposto a",
+        category_id=regali["id"],
+    ))
+    db_session.commit()
+
+    tx = _movimento(test_client, auth_headers, "BONIFICO DISPOSTO A")
+    assert tx["category_id"] != regali["id"]

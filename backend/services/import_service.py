@@ -96,6 +96,15 @@ def bank_fingerprint(account_id: str, riferimento: str) -> str:
     ).hexdigest()
 
 
+def _extra(extra: Optional[dict], riga) -> Optional[dict]:
+    """I dati in più di un movimento nuovo, con quelli grezzi della banca."""
+    dati = dict(extra) if extra else {}
+    grezzi = getattr(riga, "dati_banca", None)
+    if grezzi:
+        dati["dati_banca"] = grezzi
+    return dati or None
+
+
 def origine_movimento(provider_transaction_id: Optional[str]) -> str:
     """«bank», «file» o «manual»: da dove arriva un movimento."""
     if not provider_transaction_id:
@@ -225,7 +234,7 @@ class ImportService:
                 category=categoria.name if categoria else None,
                 needs_review=da_rivedere,
                 provider_transaction_id=impronta,
-                extra_data=dict(extra) if extra else None,
+                extra_data=_extra(extra, r),
             ))
             imported += 1
 
@@ -358,7 +367,8 @@ class ImportService:
 
     def _completa_descrizioni(self, user_id: str, righe: list) -> bool:
         """
-        Dà la descrizione completa della banca ai movimenti già salvati.
+        Dà ai movimenti già salvati la descrizione completa della banca e
+        i dati grezzi che la banca ha mandato.
 
         Prima la descrizione restava vuota quando il nome era la causale, e
         a un bonifico mancava il beneficiario («BONIFICO DISPOSTO A»). Si
@@ -366,19 +376,26 @@ class ImportService:
         testo completo: quella la scrisse la banca. Una descrizione che
         l'utente ha cambiato non è un pezzo del testo della banca, e resta.
         """
-        testi = {
-            impronta: r.description.strip()
-            for r, _, _, impronta in righe
-            if (getattr(r, "description", None) or "").strip()
-        }
-        if not testi:
+        per_impronta = {impronta: r for r, _, _, impronta in righe}
+        if not per_impronta:
             return False
         modificati = False
         for t in self.db.query(Transaction).filter(
             Transaction.user_id == user_id,
-            Transaction.provider_transaction_id.in_(testi.keys()),
+            Transaction.provider_transaction_id.in_(per_impronta.keys()),
         ):
-            completa = testi[t.provider_transaction_id]
+            r = per_impronta[t.provider_transaction_id]
+
+            grezzi = getattr(r, "dati_banca", None)
+            if grezzi and (t.extra_data or {}).get("dati_banca") != grezzi:
+                # Un dizionario nuovo: SQLAlchemy non vede le modifiche
+                # fatte dentro quello che c'è.
+                t.extra_data = {**(t.extra_data or {}), "dati_banca": grezzi}
+                modificati = True
+
+            completa = (getattr(r, "description", None) or "").strip()
+            if not completa:
+                continue
             attuale = " ".join((t.description or "").split())
             if attuale == completa:
                 continue
