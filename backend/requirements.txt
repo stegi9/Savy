@@ -31,7 +31,7 @@ argon2-cffi==23.1.0
 # Le versioni qui sotto non sono decorative: sono il minimo che non compare
 # in pip-audit. Il controllo gira in CI (.github/workflows/sicurezza.yml),
 # quindi un downgrade fa fallire la build invece di passare inosservato.
-pyjwt[crypto]==2.13.0
+pyjwt[crypto]==2.15.0
 python-dotenv==1.2.2
 
 # Dipendenza diretta, non di rimbalzo: services/enable_banking.py carica la
