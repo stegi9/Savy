@@ -358,10 +358,13 @@ class ImportService:
 
     def _completa_descrizioni(self, user_id: str, righe: list) -> bool:
         """
-        Dà la descrizione completa della banca ai movimenti già salvati che
-        non ne hanno una. Prima la banca la dava solo quando il nome era la
-        controparte: dove il nome era la causale, la descrizione restava
-        vuota. Una descrizione scritta dall'utente non si tocca.
+        Dà la descrizione completa della banca ai movimenti già salvati.
+
+        Prima la descrizione restava vuota quando il nome era la causale, e
+        a un bonifico mancava il beneficiario («BONIFICO DISPOSTO A»). Si
+        sostituisce una descrizione vuota, o una che è solo un pezzo del
+        testo completo: quella la scrisse la banca. Una descrizione che
+        l'utente ha cambiato non è un pezzo del testo della banca, e resta.
         """
         testi = {
             impronta: r.description.strip()
@@ -374,9 +377,14 @@ class ImportService:
         for t in self.db.query(Transaction).filter(
             Transaction.user_id == user_id,
             Transaction.provider_transaction_id.in_(testi.keys()),
-            or_(Transaction.description.is_(None), Transaction.description == ""),
         ):
-            t.description = testi[t.provider_transaction_id]
+            completa = testi[t.provider_transaction_id]
+            attuale = " ".join((t.description or "").split())
+            if attuale == completa:
+                continue
+            if attuale and attuale.lower() not in completa.lower():
+                continue
+            t.description = completa
             modificati = True
         return modificati
 

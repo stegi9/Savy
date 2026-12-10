@@ -247,7 +247,7 @@ def test_flusso_completo_e_sincronizzazione(test_client, intestazioni, banca):
     assert per_esercente["ESSELUNGA"]["transaction_type"] == "expense"
     assert per_esercente["ESSELUNGA"]["amount"] == 62.4
     assert per_esercente["ACME SPA"]["transaction_type"] == "income"
-    assert per_esercente["ACME SPA"]["description"] == "Stipendio settembre"
+    assert per_esercente["ACME SPA"]["description"] == "Stipendio settembre · ACME SPA"
     # Senza controparte, l'esercente è la causale.
     assert "PAGAMENTO POS TRENITALIA" in per_esercente
 
@@ -573,7 +573,7 @@ def test_descrizione_aggiunge_nota_e_tipo_di_operazione():
         "bank_transaction_code": {"description": "bonifico"},
     })
     assert riga.merchant == "ACME SPA"
-    assert riga.description == "Stipendio settembre 2026 · Bonifico ricevuto"
+    assert riga.description == "Stipendio settembre 2026 · ACME SPA · Bonifico ricevuto"
 
 
 def test_descrizione_assente_se_la_banca_non_scrive_niente():
@@ -581,9 +581,32 @@ def test_descrizione_assente_se_la_banca_non_scrive_niente():
         "transaction_amount": {"amount": "12.00"},
         "credit_debit_indicator": "DBIT",
         "booking_date": "2026-09-01",
-        "creditor": {"name": "FARMACIA"},
     })
     assert riga.description is None
+
+
+def test_bonifico_porta_il_beneficiario_nella_descrizione():
+    """La causale dice solo «BONIFICO DISPOSTO A»: il beneficiario la
+    banca lo manda a parte."""
+    riga = eb.riga_da_transazione({
+        "transaction_amount": {"amount": "250.00"},
+        "credit_debit_indicator": "DBIT",
+        "booking_date": "2026-09-01",
+        "creditor": {"name": "MARIO ROSSI"},
+        "remittance_information": ["BONIFICO DISPOSTO A"],
+    })
+    assert riga.merchant == "MARIO ROSSI"
+    assert riga.description == "BONIFICO DISPOSTO A · MARIO ROSSI"
+
+
+def test_causale_come_testo_unico():
+    riga = eb.riga_da_transazione({
+        "transaction_amount": {"amount": "9.90"},
+        "credit_debit_indicator": "DBIT",
+        "booking_date": "2026-09-01",
+        "remittance_information": "PAGAMENTO POS SPOTIFY",
+    })
+    assert riga.merchant == "PAGAMENTO POS SPOTIFY"
 
 
 def test_la_sincronizzazione_completa_le_descrizioni_mancanti(
@@ -609,6 +632,25 @@ def test_la_sincronizzazione_completa_le_descrizioni_mancanti(
     per_esercente = {t.merchant: t for t in db_session.query(Transaction)}
     assert per_esercente["PAGAMENTO POS TRENITALIA"].description == "PAGAMENTO POS TRENITALIA"
     assert per_esercente["ACME SPA"].description == "La mia nota"
+
+
+def test_la_sincronizzazione_completa_le_descrizioni_troncate(
+    test_client, intestazioni, banca, db_session
+):
+    """Una descrizione che è solo un pezzo del testo della banca la scrisse
+    la banca: si completa."""
+    from models.transaction import Transaction
+
+    _abbina(test_client, intestazioni, _collega(test_client, intestazioni))
+    _sincronizza(test_client, intestazioni)
+    acme = db_session.query(Transaction).filter(Transaction.merchant == "ACME SPA").one()
+    acme.description = "Stipendio settembre"
+    db_session.commit()
+
+    _sincronizza(test_client, intestazioni)
+    db_session.expire_all()
+    acme = db_session.query(Transaction).filter(Transaction.merchant == "ACME SPA").one()
+    assert acme.description == "Stipendio settembre · ACME SPA"
 
 
 def _codici(oggi, esselunga_giorno, esselunga_codice, extra=()):

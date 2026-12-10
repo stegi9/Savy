@@ -428,18 +428,22 @@ def _giorno(testo) -> Optional[date]:
         return None
 
 
-def descrizione_completa(t: dict, causale: str) -> Optional[str]:
+def descrizione_completa(t: dict, causale: str, controparte: str = "") -> Optional[str]:
     """
     Tutto il testo che la banca scrive sul movimento, per intero.
 
     Il nome resta corto (la controparte, o la causale tagliata a 255
-    caratteri); qui va la causale completa, seguita dalla nota e dal tipo di
-    operazione se la banca li dà e non sono già scritti nella causale.
+    caratteri); qui va la causale completa, seguita dalla controparte, dalla
+    nota e dal tipo di operazione, se la banca li dà e non sono già scritti
+    nella causale. La controparte serve: per un bonifico molte banche
+    scrivono nella causale solo «BONIFICO DISPOSTO A» e mettono il
+    beneficiario in un campo a parte.
     """
     codice = t.get("bank_transaction_code")
     parti: list[str] = []
     for testo in (
         causale,
+        controparte,
         t.get("note"),
         codice.get("description") if isinstance(codice, dict) else None,
     ):
@@ -488,8 +492,12 @@ def riga_da_transazione(t: dict) -> Optional[RigaBanca]:
 
     controparte = ((t.get("creditor") if uscita else t.get("debtor")) or {}).get("name")
     controparte = (controparte or "").strip()
+    righe_causale = t.get("remittance_information") or []
+    if not isinstance(righe_causale, list):
+        # Qualche banca la manda come testo unico invece che a righe.
+        righe_causale = [righe_causale]
     causale = " ".join(
-        s.strip() for s in (t.get("remittance_information") or []) if s and s.strip()
+        str(s).strip() for s in righe_causale if s is not None and str(s).strip()
     )
 
     # Il movimento conta il giorno in cui è stato fatto, non quello in cui la
@@ -503,7 +511,7 @@ def riga_da_transazione(t: dict) -> Optional[RigaBanca]:
     # nella causale («PAGAMENTO POS ESSELUNGA …»): in quel caso l'esercente
     # è la causale stessa, così le regole sui nomi funzionano comunque.
     esercente = (controparte or causale or "Movimento bancario")[:255]
-    descrizione = descrizione_completa(t, causale)
+    descrizione = descrizione_completa(t, causale, controparte)
 
     importo = float(abs(grezzo))
     riferimento = str(t.get("entry_reference") or t.get("transaction_id") or "").strip()
